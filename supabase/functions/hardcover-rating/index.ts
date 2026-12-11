@@ -30,6 +30,35 @@ async function hardcover(token: string, query: string, variables: Record<string,
   return json.data;
 }
 
+type Hit = { id: string; title: string; author_names?: string[]; rating?: number; ratings_count?: number; slug?: string };
+
+const norm = (t: string) => t.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+
+async function search(token: string, q: string): Promise<Hit[]> {
+  const data = await hardcover(token,
+    `query Find($q: String!) { search(query: $q, query_type: "Book", per_page: 10, page: 1) { results } }`, { q });
+  return (data?.search?.results?.hits ?? []).map((h: { document: Hit }) => h.document).filter((d: Hit) => d?.id);
+}
+
+// Searching "title author" ranks study guides named "Title by Author" first,
+// so search by title and pick the hit whose author matches, preferring an
+// exact title, then the edition with the most ratings. Search results already
+// carry the rating, count and slug.
+async function bestMatch(token: string, title: string, author: string | null): Promise<Hit | null> {
+  const wantTitle = norm(title);
+  const surname = author ? norm(author).split(" ").pop() ?? "" : "";
+  // With an author, the author must match. Without one, only an exact title will do.
+  const byAuthor = (h: Hit) => surname
+    ? (h.author_names ?? []).some((a) => norm(a).split(" ").includes(surname))
+    : norm(h.title) === wantTitle;
+  const rank = (hits: Hit[]) => hits
+    .filter(byAuthor)
+    .sort((a, b) =>
+      Number(norm(b.title) === wantTitle) - Number(norm(a.title) === wantTitle) ||
+      (b.ratings_count ?? 0) - (a.ratings_count ?? 0))[0] ?? null;
+  return rank(await search(token, title)) ?? (author ? rank(await search(token, `${title} ${author}`)) : null);
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return reply({ ok: false, error: "POST_ONLY" }, 405);
@@ -53,21 +82,12 @@ Deno.serve(async (req) => {
   if (!book) return reply({ ok: false, error: "NO_BOOK" }, 404);
 
   try {
-    const found = await hardcover(token,
-      `query Find($q: String!) { search(query: $q, query_type: "Book", per_page: 5, page: 1) { results } }`,
-      { q: [book.title, book.author].filter(Boolean).join(" ") });
-    const hit = found?.search?.results?.hits?.[0]?.document;
-    if (!hit?.id) return reply({ ok: false, error: "NOT_FOUND" });
-
-    const detail = await hardcover(token,
-      `query Book($id: Int!) { books(where: { id: { _eq: $id } }, limit: 1) { rating ratings_count slug } }`,
-      { id: Number(hit.id) });
-    const b = detail?.books?.[0] ?? hit;
-    const rating = typeof b.rating === "number" ? Math.round(b.rating * 100) / 100 : null;
+    const hit = await bestMatch(token, book.title, book.author);
+    if (!hit) return reply({ ok: false, error: "NOT_FOUND" });
     const row = {
-      hc_rating: rating,
-      hc_ratings_count: Number.isInteger(b.ratings_count) ? b.ratings_count : null,
-      hc_url: b.slug ? `https://hardcover.app/books/${b.slug}` : null,
+      hc_rating: typeof hit.rating === "number" && (hit.ratings_count ?? 0) > 0 ? Math.round(hit.rating * 100) / 100 : null,
+      hc_ratings_count: Number.isInteger(hit.ratings_count) ? hit.ratings_count : null,
+      hc_url: hit.slug ? `https://hardcover.app/books/${hit.slug}` : null,
     };
     const { error } = await db.from("books").update(row).eq("id", book.id);
     if (error) throw error;
