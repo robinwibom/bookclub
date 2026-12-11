@@ -145,12 +145,27 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; letter-spacing: -0.01em; }
 
 .top {
   max-width: 1180px; margin: 0 auto; padding: 40px 20px 28px;
-  display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
 }
 .top h1 { font-size: 34px; font-weight: var(--title-weight); line-height: 1.1; }
 [data-theme="editorial"] .top h1 { font-size: 44px; }
-.stars-left { font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.stars-left .dots { color: var(--star); letter-spacing: 1px; margin-right: 6px; }
+/* Fixed height: the name chip appearing after load never makes the header taller. */
+.top-actions { display: flex; align-items: center; gap: 6px; height: 36px; }
+.account-btn {
+  display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px 0 4px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
+  font: inherit; font-size: 14px; color: var(--ink-2); cursor: pointer; max-width: 180px;
+  transition: transform 160ms var(--ease-out), border-color 150ms ease;
+}
+.account-btn:active { transform: scale(0.97); }
+.account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avatar {
+  width: 28px; height: 28px; border-radius: 50%; flex: none;
+  display: grid; place-items: center; font-weight: 600; font-size: 13px;
+  background: var(--star-soft); color: var(--star);
+}
+@media (hover: hover) and (pointer: fine) { .account-btn:hover { border-color: var(--ink-3); } }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* Two labels in one grid cell: the cell is always as wide as the widest. */
 .stack { display: inline-grid; }
@@ -303,7 +318,7 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .sheet-head .read-fade { bottom: 24px; height: 43px; -webkit-backdrop-filter: blur(3.5px) saturate(1.15); backdrop-filter: blur(3.5px) saturate(1.15); }
 .more { margin-top: 6px; font-size: 13px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; width: fit-content; }
 
-.book-foot { margin-top: auto; padding-top: 10px; margin-right: -44px; display: flex; align-items: center; gap: 2px; }
+.book-foot { margin-top: auto; padding-top: 10px; margin-right: -44px; display: flex; align-items: center; gap: 2px; min-height: 44px; box-sizing: border-box; }
 .book-foot > .btn-quiet:first-child { margin-left: -8px; }
 .book-foot .btn-sm { color: var(--ink-3); white-space: nowrap; }
 .book-foot .btn-primary { color: var(--bg); padding: 6px 14px; }
@@ -352,23 +367,146 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .cover-sm { width: 40px; height: 60px; font-size: 9px; padding: 3px; }
 .cover-sm > span { -webkit-line-clamp: 4; }
 
-/* ---------- star ---------- */
+/* ---------- rank badge on a card ---------- */
 
-.star-btn {
+/* Always the same 34px circle, so a book joining or leaving your list never moves anything. */
+.rank-btn {
   position: absolute; top: 10px; right: 10px; z-index: 2;
-  display: flex; flex-direction: column; align-items: center; gap: 0;
-  min-width: 40px; padding: 4px 6px; border-radius: 10px;
-  font: inherit; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
-  border: 0; background: transparent; color: var(--ink-3); cursor: pointer;
-  transition: transform 160ms var(--ease-out), color 150ms ease;
+  width: 34px; height: 34px; padding: 0; border-radius: 50%;
+  display: grid; place-items: center;
+  font: inherit; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums;
+  border: 1.5px dashed color-mix(in srgb, var(--ink-3) 70%, transparent);
+  background: var(--surface); color: var(--ink-3); cursor: pointer;
+  transition: transform 160ms var(--ease-out), color 150ms ease, background-color 150ms ease, border-color 150ms ease;
 }
-.star-btn:active { transform: scale(0.92); }
-.star-btn .icon { font-size: 24px; line-height: 1.05; display: block; }
-.star-btn .count { display: block; line-height: 1.2; }
-.star-btn[aria-pressed="true"] { color: var(--star); }
+/* A bigger invisible hit area than the circle. */
+.rank-btn::after { content: ""; position: absolute; inset: -6px; }
+.rank-btn .count { display: block; line-height: 1; }
+.rank-btn:active { transform: scale(0.92); }
+.rank-btn.ranked { border: 1.5px solid var(--star); background: var(--star); color: var(--on-star); }
 @media (hover: hover) and (pointer: fine) {
-  .star-btn:hover { color: var(--star); }
+  .rank-btn:not(.ranked):hover { color: var(--star); border-color: var(--star); }
 }
+
+/* ---------- top-3 bar ---------- */
+
+body.has-topbar { padding-bottom: 96px; }
+.topbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+  display: flex; justify-content: center;
+  padding: 0 12px max(12px, env(safe-area-inset-bottom));
+  pointer-events: none;
+}
+.topbar-btn {
+  pointer-events: auto;
+  display: flex; align-items: center; gap: 14px; width: min(460px, 100%);
+  padding: 8px 16px 8px 10px; border-radius: 18px; cursor: pointer;
+  font: inherit; text-align: left; color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  backdrop-filter: blur(16px) saturate(1.6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 8px 28px rgba(40, 30, 20, 0.16);
+  transition: transform 160ms var(--ease-out);
+}
+.topbar-btn:active { transform: scale(0.98); }
+.topbar-slots { display: flex; gap: 6px; flex: none; }
+.mini-slot {
+  position: relative; width: 32px; height: 48px; border-radius: 5px; overflow: hidden;
+  border: 1.5px dashed var(--line); display: grid; place-items: center;
+}
+.mini-slot.filled { border: 0; box-shadow: 0 2px 6px rgba(40, 30, 20, 0.18); }
+.mini-slot .cover-mini { position: absolute; inset: 0; width: 100%; height: 100%; font-size: 0; padding: 0; border-radius: 0; }
+.mini-num { position: relative; font-size: 12px; font-weight: 700; color: var(--ink-3); }
+.mini-slot.filled .mini-num {
+  position: absolute; left: 2px; bottom: 2px; min-width: 15px; height: 15px; border-radius: 8px;
+  display: grid; place-items: center; font-size: 10px; background: var(--star); color: var(--on-star);
+}
+.topbar-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.topbar-text strong { font-family: var(--serif); font-size: 16px; font-weight: var(--title-weight); }
+.topbar-sub { font-size: 13px; color: var(--ink-2); }
+.topbar-cta { font-size: 14px; font-weight: 600; color: var(--star); }
+
+/* ---------- ranking sheet ---------- */
+
+/* A fixed height, so moving books between your list and the suggestions never moves the sheet's edge. */
+.rank-sheet { height: min(88dvh, 760px); }
+.rank-title { font-size: 24px; font-weight: var(--title-weight); }
+.rank-note { margin: 4px 0 16px; font-size: 14px; color: var(--ink-2); }
+.rank-slots { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.slot {
+  position: relative; display: flex; align-items: center; gap: 12px;
+  min-height: 76px; padding: 8px 4px 8px 10px; border-radius: 14px;
+  background: var(--surface); border: 1px solid var(--line);
+  transition: transform 200ms var(--ease-out), box-shadow 200ms ease;
+}
+.slot.empty { border-style: dashed; background: transparent; color: var(--ink-3); font-size: 14px; }
+.slot.unused { opacity: 0.55; }
+.slot.dragging {
+  z-index: 3; transition: box-shadow 200ms ease;
+  box-shadow: 0 14px 34px rgba(40, 30, 20, 0.22);
+}
+.slot-num {
+  width: 26px; height: 26px; flex: none; border-radius: 50%;
+  display: grid; place-items: center; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums;
+  background: var(--star-soft); color: var(--star);
+}
+.slot.filled .slot-num { background: var(--star); color: var(--on-star); }
+.slot-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.slot-title { font-family: var(--serif); font-size: 16px; font-weight: var(--title-weight); line-height: 1.25; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.slot-author { font-size: 13px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot-remove, .slot-handle {
+  width: 44px; height: 44px; flex: none; padding: 0; border: 0; border-radius: 10px;
+  background: transparent; color: var(--ink-3); cursor: pointer; display: grid; place-items: center;
+  font: inherit; font-size: 22px; line-height: 1;
+}
+.slot-handle { cursor: grab; touch-action: none; }
+.slot.dragging .slot-handle { cursor: grabbing; color: var(--ink); }
+@media (hover: hover) and (pointer: fine) {
+  .slot-remove:hover, .slot-handle:hover { color: var(--ink); background: var(--line); }
+}
+.rank-pool-title {
+  margin: 24px 0 8px; font-family: inherit; font-size: 12px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-3);
+}
+.rank-pool, .results-books, .results-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.pool-row, .result-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.pool-row:last-child, .result-row:last-child { border-bottom: 0; }
+.pool-add { min-width: 64px; }
+.pool-add[aria-disabled="true"] { color: var(--ink-3); }
+.pool-empty { font-size: 14px; color: var(--ink-3); padding: 8px 0; }
+
+/* ---------- results (admin) ---------- */
+
+.results-books { counter-reset: r; }
+.results-books .result-row::before {
+  counter-increment: r; content: counter(r);
+  width: 22px; flex: none; font-weight: 700; color: var(--ink-3); font-variant-numeric: tabular-nums;
+}
+.result-points { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink-2); }
+.result-points.lead { color: var(--star); }
+.result-status { font-size: 13px; color: var(--ink-3); white-space: nowrap; }
+.result-status.done { color: var(--read-ink); font-weight: 600; }
+.results-people .slot-author { white-space: normal; }
+
+/* ---------- join ---------- */
+
+.join { width: min(420px, calc(100vw - 32px)); }
+.join form { display: flex; flex-direction: column; gap: 14px; }
+.join .confirm-actions { margin-top: 4px; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 12px; background: var(--line); }
+.seg button {
+  font: inherit; font-size: 14px; border: 0; border-radius: 9px; padding: 8px 6px; cursor: pointer;
+  background: transparent; color: var(--ink-2); transition: background-color 150ms ease, color 150ms ease;
+}
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgba(40, 30, 20, 0.12); }
+#join-pin { letter-spacing: 0.4em; font-variant-numeric: tabular-nums; }
+/* Fixed height so an error never pushes the buttons down. */
+.join-msg { margin: 0; min-height: 40px; font-size: 13px; line-height: 20px; color: var(--ink-3); }
+.join-msg.error { color: #b3261e; }
+@media (prefers-color-scheme: dark) { [data-theme="paper"] .join-msg.error { color: #f0907e; } }
+
+.choose-quiet { cursor: default; color: var(--ink-3); text-align: center; padding: 20px; }
 
 /* ---------- add card ---------- */
 
@@ -533,11 +671,12 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
   backdrop-filter: blur(14px) saturate(1.6);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 24px rgba(0, 0, 0, 0.18);
   padding: 11px 16px; border-radius: 14px; font-size: 15px;
-  max-width: calc(100vw - 32px); z-index: 10;
+  width: max-content; max-width: calc(100vw - 32px); z-index: 10;
   transform: translateX(-50%);
   transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
   @starting-style { opacity: 0; transform: translate(-50%, 12px); }
 }
+body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
 .toast-action {
   font: inherit; font-weight: 600; background: none; border: none; color: var(--star);
   cursor: pointer; padding: 2px 4px;
@@ -556,16 +695,19 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
   .sheet, .sheet.closing { transition: opacity 150ms ease !important; transform: none !important; }
   .card-open, .book { transition: none; }
   .book:has(.card-open:active) { transform: none; }
-  .btn, .star-btn, .add-card, .form-card, .toast, .confirm { transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease; }
-  .btn:active, .star-btn:active, .add-card:active { transform: none; }
+  .btn, .rank-btn, .add-card, .form-card, .toast, .confirm, .topbar-btn, .account-btn { transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease; }
+  .btn:active, .rank-btn:active, .add-card:active, .topbar-btn:active, .account-btn:active { transform: none; }
+  .slot { transition: none; }
 }
 
 /* Without blur support, or when the viewer asks for less transparency, the glass turns solid. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .toast { background: var(--ink); }
+  .topbar-btn { background: var(--surface); }
 }
 @media (prefers-reduced-transparency: reduce) {
   .read-fade { display: none; }
   .toast { background: var(--ink); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .topbar-btn { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .sheet::backdrop, .confirm::backdrop { background: rgba(30, 22, 15, 0.45); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }

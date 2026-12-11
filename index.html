@@ -11,12 +11,15 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261211-1425">
+  <link rel="stylesheet" href="style.css?v=20261211-1700">
 </head>
 <body>
   <header class="top">
     <h1 id="site-name">Next Read</h1>
-    <span id="stars-left" class="stars-left" aria-live="polite" hidden></span>
+    <div class="top-actions">
+      <button id="results-btn" class="btn btn-quiet btn-sm" type="button" hidden>Results</button>
+      <button id="account-btn" class="account-btn" type="button" hidden></button>
+    </div>
   </header>
 
   <main>
@@ -114,6 +117,60 @@
     <div id="sheet-body" class="sheet-body"></div>
   </dialog>
 
+  <div id="topbar" class="topbar" hidden>
+    <button id="topbar-btn" class="topbar-btn" type="button" aria-haspopup="dialog">
+      <span id="topbar-slots" class="topbar-slots" aria-hidden="true"></span>
+      <span class="topbar-text"><strong>Your top 3</strong><span id="topbar-sub" class="topbar-sub"></span></span>
+      <span class="topbar-cta" aria-hidden="true">Open</span>
+    </button>
+  </div>
+
+  <dialog id="rank-sheet" class="sheet rank-sheet" aria-labelledby="rank-title">
+    <div id="rank-grip" class="sheet-grip">
+      <button id="rank-close" class="sheet-handle" type="button" aria-label="Close your top 3"><span></span></button>
+    </div>
+    <div class="sheet-body">
+      <h2 id="rank-title" class="rank-title">Your top 3</h2>
+      <p class="rank-note">Drag to reorder. Only you and the club admin can see your list.</p>
+      <ol id="rank-slots" class="rank-slots"></ol>
+      <p id="rank-live" class="sr-only" aria-live="polite"></p>
+      <h3 class="rank-pool-title">Suggestions</h3>
+      <ul id="rank-pool" class="rank-pool"></ul>
+    </div>
+  </dialog>
+
+  <dialog id="results" class="sheet results-sheet" aria-labelledby="results-title">
+    <div id="results-grip" class="sheet-grip">
+      <button id="results-close" class="sheet-handle" type="button" aria-label="Close results"><span></span></button>
+    </div>
+    <div class="sheet-body">
+      <h2 id="results-title" class="rank-title">Results</h2>
+      <p class="rank-note">Only you can see this. Points: 3 for a 1st place, 2 for 2nd, 1 for 3rd. Only finished top-3 lists count.</p>
+      <div id="results-body"></div>
+    </div>
+  </dialog>
+
+  <dialog id="join" class="confirm join" aria-labelledby="join-title">
+    <form id="join-form" novalidate>
+      <h2 id="join-title">Who's ranking?</h2>
+      <div class="seg" role="group" aria-label="New or returning">
+        <button id="join-new" type="button" aria-pressed="true">I'm new</button>
+        <button id="join-back" type="button" aria-pressed="false">I've been here</button>
+      </div>
+      <label>Name
+        <input id="join-name" maxlength="30" autocomplete="nickname" placeholder="Robin">
+      </label>
+      <label>4-digit PIN
+        <input id="join-pin" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••">
+      </label>
+      <p id="join-msg" class="join-msg" aria-live="polite">Use these to see your list on another phone or computer. Don't reuse a PIN from anywhere else.</p>
+      <div class="confirm-actions">
+        <button id="join-cancel" class="btn btn-quiet" type="button">Cancel</button>
+        <button id="join-ok" class="btn btn-primary" type="submit">Continue</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="confirm" class="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-list">
     <form method="dialog">
       <h2 id="confirm-title"></h2>
@@ -143,6 +200,6 @@
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261211-1425"></script>
+  <script type="module" src="app.js?v=20261211-1700"></script>
 </body>
 </html>

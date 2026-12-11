@@ -1,7 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { CONFIG } from "./config.js";
 
-const MAX = CONFIG.starsPerPerson;
+const TOP = 3;
 const byId = (id) => document.getElementById(id);
 // The form card moves in and out of the board, so look inside it when it's detached.
 const formCard = byId("form-card");
@@ -12,10 +12,11 @@ const db = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
 });
 
 const state = {
-  me: null,
+  me: null,          // this browser's anonymous user id
+  member: null,      // { id, name, is_admin } once this browser has a name
+  ranking: [],       // this member's top 3, book ids in order
   canWrite: false,
   books: [],
-  stars: [],
   marks: [],
   editingId: null,
   formOpen: false,
@@ -74,19 +75,26 @@ function notice(text) {
 /* ---------- data ---------- */
 
 async function load() {
-  const [booksRes, starsRes, marksRes] = await Promise.all([
+  const [booksRes, marksRes, whoRes, ranksRes] = await Promise.all([
     db.from("books")
       .select("id,title,author,pitch,link,cover_url,added_by,created_at,status,started_at,finished_at")
       .is("deleted_at", null)
       .order("created_at", { ascending: true }),
-    db.from("stars").select("device_id,book_id"),
     db.from("read_marks").select("device_id,book_id"),
+    state.canWrite ? db.rpc("whoami") : Promise.resolve({ data: null }),
+    state.canWrite ? db.from("ranks").select("member_id,position,book_id").order("position") : Promise.resolve({ data: [] }),
   ]);
-  const failed = booksRes.error || starsRes.error || marksRes.error;
+  const failed = booksRes.error || marksRes.error;
   if (failed) throw failed;
   state.books = booksRes.data;
-  state.stars = starsRes.data;
   state.marks = marksRes.data;
+  state.member = whoRes.data || null;
+  // The admin can read everyone's rows; keep only this member's own list.
+  if (!rankSaving) {
+    state.ranking = state.member
+      ? (ranksRes.data || []).filter((r) => r.member_id === state.member.id).map((r) => r.book_id)
+      : [];
+  }
   render();
 }
 
@@ -101,7 +109,7 @@ function scheduleReload() {
 function subscribe() {
   db.channel("board")
     .on("postgres_changes", { event: "*", schema: "public", table: "books" }, scheduleReload)
-    .on("postgres_changes", { event: "*", schema: "public", table: "stars" }, scheduleReload)
+    .on("postgres_changes", { event: "*", schema: "public", table: "ranks" }, scheduleReload)
     .on("postgres_changes", { event: "*", schema: "public", table: "read_marks" }, scheduleReload)
     .subscribe();
   document.addEventListener("visibilitychange", () => {
@@ -117,23 +125,23 @@ const finished = () => state.books
   .filter((b) => b.status === "read")
   .sort((a, b) => (b.finished_at || "").localeCompare(a.finished_at || ""));
 
-// Stars only count on suggestions. Stars on books that moved on are given back.
-function tallies() {
+// This member's list, keeping only books that are still suggestions.
+function myRanking() {
   const open = new Set(suggestions().map((b) => b.id));
-  const counts = new Map();
-  const mine = new Set();
-  for (const s of state.stars) {
-    if (!open.has(s.book_id)) continue;
-    counts.set(s.book_id, (counts.get(s.book_id) || 0) + 1);
-    if (s.device_id === state.me) mine.add(s.book_id);
-  }
+  return state.ranking.filter((id) => open.has(id));
+}
+// How many books make a full list: three, or fewer if there aren't three suggestions.
+const needed = () => Math.min(TOP, suggestions().length);
+
+function tallies() {
+  const rankOf = new Map(myRanking().map((id, i) => [id, i + 1]));
   const readers = new Map();
   const iRead = new Set();
   for (const m of state.marks) {
     readers.set(m.book_id, (readers.get(m.book_id) || 0) + 1);
     if (m.device_id === state.me) iRead.add(m.book_id);
   }
-  return { counts, mine, readers, iRead };
+  return { rankOf, readers, iRead };
 }
 
 const monthYear = new Intl.DateTimeFormat("en-GB", { month: "short", year: "numeric" });
@@ -150,21 +158,10 @@ function render() {
   $("loading").hidden = true;
   $("reading").removeAttribute("aria-busy");
   $("board").removeAttribute("aria-busy");
-  const { counts, mine, readers, iRead } = tallies();
+  const { rankOf, readers } = tallies();
 
-  const left = Math.max(0, MAX - mine.size);
-  const pill = $("stars-left");
-  pill.hidden = !state.canWrite;
-  if (state.canWrite) {
-    // The widest label sits hidden in the same cell, so the count changing never resizes the pill.
-    pill.replaceChildren(
-      el("span", { class: "dots", "aria-hidden": "true", text: "★".repeat(left) + "☆".repeat(MAX - left) }),
-      el("span", { class: "stack" },
-        el("span", { text: `${left} ${left === 1 ? "star" : "stars"} left` }),
-        el("span", { class: "ghost", "aria-hidden": "true", text: `${MAX} stars left` }),
-      ),
-    );
-  }
+  renderHeader();
+  renderTopbar();
 
   const containers = [$("reading"), $("board"), $("shelf")];
 
@@ -180,17 +177,12 @@ function render() {
     ? [state.formOpen && state.editingId === now.id ? formCard : readingCard(now)]
     : [chooseCard()]);
 
-  // Suggestions, most stars first
-  const sorted = suggestions().sort((a, b) => {
-    const d = (counts.get(b.id) || 0) - (counts.get(a.id) || 0);
-    if (d !== 0) return d;
-    const r = (readers.get(a.id) || 0) - (readers.get(b.id) || 0);
-    return r !== 0 ? r : a.created_at.localeCompare(b.created_at);
-  });
+  // Suggestions, newest first. Rankings stay private, so they never set the order.
+  const sorted = suggestions().sort((a, b) => b.created_at.localeCompare(a.created_at));
   const nodes = sorted.map((book) =>
-    state.formOpen && state.editingId === book.id ? formCard : card(book, counts.get(book.id) || 0, mine.has(book.id), now, readers.get(book.id) || 0, iRead.has(book.id)));
-  if (state.formOpen && !state.editingId) nodes.push(formCard);
-  else if (state.canWrite) nodes.push(addCard());
+    state.formOpen && state.editingId === book.id ? formCard : card(book, rankOf.get(book.id) || 0, readers.get(book.id) || 0));
+  if (state.formOpen && !state.editingId) nodes.unshift(formCard);
+  else if (state.canWrite) nodes.unshift(addCard());
   placeNodes($("board"), nodes);
 
   // Read shelf, newest first
@@ -200,10 +192,43 @@ function render() {
   placeNodes($("shelf"), done.map(readTile));
 
   if (focusKey) document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
-  for (const c of containers) animateNodes(c, before, counts);
-  prevCounts = counts;
+  for (const c of containers) animateNodes(c, before, rankOf);
+  prevCounts = rankOf;
   firstPaint = false;
   if (sheet.open) renderSheet();
+  if (rankSheet.open) renderRankSheet();
+}
+
+function renderHeader() {
+  const acct = $("account-btn");
+  acct.hidden = !state.member;
+  if (state.member) {
+    acct.replaceChildren(
+      el("span", { class: "avatar", "aria-hidden": "true", text: state.member.name.slice(0, 1).toUpperCase() }),
+      el("span", { class: "account-name", text: state.member.name }),
+    );
+    acct.setAttribute("aria-label", `Signed in as ${state.member.name}`);
+  }
+  $("results-btn").hidden = !state.member?.is_admin;
+}
+
+// The bar at the bottom: your three slots at a glance, and the way into the ranking sheet.
+function renderTopbar() {
+  const show = state.canWrite && suggestions().length > 0;
+  $("topbar").hidden = !show;
+  document.body.classList.toggle("has-topbar", show);
+  if (!show) return;
+  const list = myRanking();
+  const need = needed();
+  $("topbar-slots").replaceChildren(...[0, 1, 2].map((i) => {
+    const book = state.books.find((b) => b.id === list[i]);
+    return el("span", { class: "mini-slot" + (book ? " filled" : "") },
+      book ? coverNode(book.cover_url, book.title, "cover cover-mini") : null,
+      el("span", { class: "mini-num", text: String(i + 1) }));
+  }));
+  const left = need - list.length;
+  $("topbar-sub").textContent = !state.member ? "Rank your three favourites"
+    : left > 0 ? `Pick ${left} more` : "Done. Drag to reorder";
 }
 
 // Put nodes in order without detaching the form card, so typing never loses focus.
@@ -227,7 +252,7 @@ function addCard() {
   );
 }
 
-function animateNodes(container, before, counts) {
+function animateNodes(container, before, ranks) {
   if (reduceMotion.matches) return;
   [...container.children].forEach((node, i) => {
     const id = node.dataset.id;
@@ -258,7 +283,7 @@ function animateNodes(container, before, counts) {
     }
     // Crossfade the number when a book's count changes.
     const count = node.querySelector(".count");
-    if (!firstPaint && count && prevCounts.has(id) && prevCounts.get(id) !== (counts.get(id) || 0)) {
+    if (!firstPaint && count && (prevCounts.get(id) || 0) !== (ranks.get(id) || 0)) {
       count.animate(
         [{ opacity: 0, filter: "blur(2px)", transform: "translateY(3px)" }, { opacity: 1, filter: "blur(0)", transform: "none" }],
         { duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" },
@@ -295,10 +320,8 @@ function quietButton(label, key, onclick, extraClass = "") {
   return el("button", { class: "btn btn-quiet btn-sm " + extraClass, type: "button", "data-key": key, onclick }, label);
 }
 
-function card(book, count, isMine, now, readCount, iHaveRead) {
-  const busy = state.pending.has(book.id);
-
-  // The whole card opens the details sheet. The star sits
+function card(book, rank, readCount) {
+  // The whole card opens the details sheet. The rank button sits
   // above that layer, so tapping it never opens the sheet.
   const openBtn = el("button", {
     class: "card-open", type: "button", "data-key": `open-${book.id}`,
@@ -306,19 +329,16 @@ function card(book, count, isMine, now, readCount, iHaveRead) {
     onclick: () => openSheet(book.id),
   });
 
-  const starBtn = el("button", {
-    class: "star-btn",
-    type: "button",
-    "data-key": `star-${book.id}`,
-    "aria-pressed": String(isMine),
-    "aria-label": `${isMine ? "Take back your star from" : "Star"} ${book.title}. ${count} ${count === 1 ? "star" : "stars"}.`,
-    "aria-disabled": !state.canWrite || busy ? "true" : null,
-    title: isMine ? "Take back your star" : "Give a star",
-    onclick: () => toggleStar(book.id, isMine),
-  },
-    el("span", { class: "icon", "aria-hidden": "true", text: isMine ? "★" : "☆" }),
-    el("span", { class: "count", text: String(count) }),
-  );
+  const rankBtn = state.canWrite
+    ? el("button", {
+        class: "rank-btn" + (rank ? " ranked" : ""),
+        type: "button",
+        "data-key": `rank-${book.id}`,
+        "aria-label": rank ? `Number ${rank} in your top 3: ${book.title}. Open your top 3.` : `Add ${book.title} to your top 3`,
+        title: rank ? `Number ${rank} in your top 3` : "Add to your top 3",
+        onclick: () => (rank ? openRankSheet() : addToRanking(book.id)),
+      }, el("span", { class: "count", text: rank ? String(rank) : "+" }))
+    : null;
 
   return el("article", { class: "book" + (readCount > 0 ? " has-readers" : ""), "data-id": book.id },
     openBtn,
@@ -328,7 +348,7 @@ function card(book, count, isMine, now, readCount, iHaveRead) {
       book.author ? el("p", { class: "author", text: book.author }) : null,
       book.pitch ? el("p", { class: "pitch", text: book.pitch }) : null,
     ),
-    starBtn,
+    rankBtn,
   );
 }
 
@@ -363,100 +383,107 @@ function bookIcon(size = 17) {
 
 /* ---------- details sheet ---------- */
 
-// A bottom sheet on phones and a centred panel on larger screens. It holds
-// everything a card leaves out: the full pitch, the link, labelled buttons,
-// and the rarely used Edit and Remove.
-const sheet = byId("sheet");
-let sheetArmedRemove = false;
-
-function openSheet(id) {
-  state.sheetId = id;
-  sheetArmedRemove = false;
-  renderSheet();
-  sheet.classList.remove("closing");
-  sheet.style.removeProperty("transform");
-  if (!sheet.open) sheet.showModal();
-  sheet.querySelector('[data-key^="sheet-star"]')?.focus({ preventScroll: true });
-}
-
-let closeTimer;
-function closeSheet() {
-  if (!sheet.open || sheet.classList.contains("closing")) return;
-  sheet.classList.add("closing");
-  sheet.style.removeProperty("transform");
-  clearTimeout(closeTimer);
-  closeTimer = setTimeout(() => {
-    sheet.close();
-    sheet.classList.remove("closing");
-    const id = state.sheetId;
-    state.sheetId = null;
-    document.querySelector(`[data-key="open-${CSS.escape(id || "")}"]`)?.focus({ preventScroll: true });
-  }, reduceMotion.matches ? 0 : 220);
-}
-
-sheet.addEventListener("cancel", (e) => { e.preventDefault(); closeSheet(); });
-sheet.addEventListener("click", (e) => {
-  // A click on the backdrop lands on the dialog itself, outside its box.
-  if (e.target !== sheet) return;
-  const r = sheet.getBoundingClientRect();
-  const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-  if (!inside) closeSheet();
-});
-byId("sheet-close").addEventListener("click", closeSheet);
-
-// Drag the top of the sheet down to close it. A quick flick is enough.
-(() => {
+// A bottom sheet on phones and a centred panel on larger screens: the book
+// details, your top 3 and the admin results all use it. Swipe down, tap
+// outside, press Escape or the handle to close.
+function bottomSheet(dialog, gripId, closeId, onClosed) {
+  let closeTimer;
+  const api = {
+    get open() { return dialog.open; },
+    show() {
+      clearTimeout(closeTimer);
+      dialog.classList.remove("closing");
+      dialog.style.removeProperty("transform");
+      if (!dialog.open) dialog.showModal();
+    },
+    close() {
+      if (!dialog.open || dialog.classList.contains("closing")) return;
+      dialog.classList.add("closing");
+      dialog.style.removeProperty("transform");
+      clearTimeout(closeTimer);
+      closeTimer = setTimeout(() => {
+        dialog.close();
+        dialog.classList.remove("closing");
+        onClosed?.();
+      }, reduceMotion.matches ? 0 : 220);
+    },
+  };
+  dialog.addEventListener("cancel", (e) => { e.preventDefault(); api.close(); });
+  dialog.addEventListener("click", (e) => {
+    // A click on the backdrop lands on the dialog itself, outside its box.
+    if (e.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    if (!inside) api.close();
+  });
+  byId(closeId).addEventListener("click", () => api.close());
+  // Drag the top of the sheet down to close it. A quick flick is enough.
   let start = null;
-  const grip = byId("sheet-grip");
+  const grip = byId(gripId);
   grip.addEventListener("pointerdown", (e) => {
     if (!matchMedia("(max-width: 719px)").matches || e.target.closest("button")) return;
     start = { y: e.clientY, t: performance.now() };
     grip.setPointerCapture(e.pointerId);
-    sheet.classList.add("dragging");
+    dialog.classList.add("dragging");
   });
   grip.addEventListener("pointermove", (e) => {
     if (!start) return;
     const dy = e.clientY - start.y;
     // Past the top it moves less the further you pull, instead of stopping dead.
-    const y = dy >= 0 ? dy : -Math.sqrt(-dy) * 2;
-    sheet.style.transform = `translateY(${y}px)`;
+    dialog.style.transform = `translateY(${dy >= 0 ? dy : -Math.sqrt(-dy) * 2}px)`;
   });
   const end = (e) => {
     if (!start) return;
     const dy = e.clientY - start.y;
     const velocity = Math.abs(dy) / Math.max(1, performance.now() - start.t);
     start = null;
-    sheet.classList.remove("dragging");
-    if (dy > 120 || (dy > 10 && velocity > 0.11)) closeSheet();
-    else sheet.style.removeProperty("transform");
+    dialog.classList.remove("dragging");
+    if (dy > 120 || (dy > 10 && velocity > 0.11)) api.close();
+    else dialog.style.removeProperty("transform");
   };
   grip.addEventListener("pointerup", end);
   grip.addEventListener("pointercancel", end);
-})();
+  return api;
+}
+
+const sheet = bottomSheet(byId("sheet"), "sheet-grip", "sheet-close", () => {
+  const id = state.sheetId;
+  state.sheetId = null;
+  document.querySelector(`[data-key="open-${CSS.escape(id || "")}"]`)?.focus({ preventScroll: true });
+});
+const sheetEl = byId("sheet");
+let sheetArmedRemove = false;
+
+function openSheet(id) {
+  state.sheetId = id;
+  sheetArmedRemove = false;
+  renderSheet();
+  sheet.show();
+  sheetEl.querySelector('[data-key="sheet-rank"]')?.focus({ preventScroll: true });
+}
+const closeSheet = () => sheet.close();
 
 function renderSheet() {
   if (!state.sheetId) return;
   const book = state.books.find((b) => b.id === state.sheetId && b.status === "suggested");
   if (!book) { if (sheet.open) closeSheet(); return; }
 
-  const { counts, mine, readers, iRead } = tallies();
-  const count = counts.get(book.id) || 0;
-  const isMine = mine.has(book.id);
+  const { rankOf, readers, iRead } = tallies();
+  const rank = rankOf.get(book.id) || 0;
   const readCount = readers.get(book.id) || 0;
   const iHaveRead = iRead.has(book.id);
-  const focusKey = sheet.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
+  const focusKey = sheetEl.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
 
   const actions = state.canWrite
     ? el("div", { class: "sheet-actions" },
         el("button", {
-          class: "sheet-btn sheet-star", type: "button", "data-key": "sheet-star",
-          "aria-pressed": String(isMine),
-          "aria-label": `${isMine ? "Take back your star from" : "Star"} ${book.title}, ${count} ${count === 1 ? "star" : "stars"}`,
-          onclick: () => toggleStar(book.id, isMine),
+          class: "sheet-btn sheet-star", type: "button", "data-key": "sheet-rank",
+          "aria-pressed": String(!!rank),
+          "aria-label": rank ? `Number ${rank} in your top 3. Remove ${book.title} from your top 3.` : `Add ${book.title} to your top 3`,
+          onclick: () => (rank ? removeFromRanking(book.id) : addToRanking(book.id)),
         },
-          el("span", { class: "icon", "aria-hidden": "true", text: isMine ? "★" : "☆" }),
-          el("span", { class: "label", text: isMine ? "Starred" : "Star" }),
-          el("span", { class: "bubble count", "aria-hidden": "true", text: String(count) }),
+          el("span", { class: "label", text: rank ? "In your top 3" : "Add to top 3" }),
+          el("span", { class: "bubble count", "aria-hidden": "true", text: rank ? `#${rank}` : "+" }),
         ),
         el("button", {
           class: "sheet-btn sheet-read", type: "button", "data-key": "sheet-read",
@@ -496,17 +523,19 @@ function renderSheet() {
     actions,
     manage,
   ].filter(Boolean));
-  if (focusKey) sheet.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+  if (focusKey) sheetEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
 }
 
 function readingCard(book) {
   const foot = state.canWrite
     ? [
-        el("button", { class: "btn btn-primary btn-sm", type: "button", "data-key": `finish-${book.id}`,
-          onclick: () => finishReading(book) }, "Finished it"),
+        state.member?.is_admin
+          ? el("button", { class: "btn btn-primary btn-sm", type: "button", "data-key": `finish-${book.id}`,
+              onclick: () => finishReading(book) }, "Finished it")
+          : null,
         el("span", { class: "spacer" }),
         quietButton("Edit", `edit-${book.id}`, () => openForm(book)),
-      ]
+      ].filter(Boolean)
     : [];
   return el("article", { class: "book book-reading", "data-id": book.id },
     coverNode(book.cover_url, book.title, "cover cover-lg"),
@@ -520,6 +549,11 @@ function readingCard(book) {
 
 function chooseCard() {
   const any = suggestions().length > 0;
+  // Only the admin, who sees the results, starts the next book.
+  if (!state.member?.is_admin) {
+    return el("div", { class: "add-card choose-card choose-quiet", "data-id": "choose" },
+      el("span", { text: "Nothing being read right now. The next book is picked from everyone's top 3." }));
+  }
   return el("button", {
     class: "add-card choose-card", type: "button", "data-id": "choose", "data-key": "choose",
     "aria-disabled": !state.canWrite || !any ? "true" : null,
@@ -583,15 +617,18 @@ $("confirm").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) e.currentTarget.close("cancel");
 });
 
-// Picker for the next book: suggestions in star order, the leader preselected.
-// Nothing happens until "Start reading" is pressed.
-function openPicker() {
-  const { counts, readers } = tallies();
+// Picker for the next book (admin only): suggestions in points order from
+// everyone's top 3, the leader preselected. Nothing happens until "Start reading".
+async function openPicker() {
+  const { readers } = tallies();
+  const { data, error } = await db.rpc("admin_results");
+  if (error) { toast("Couldn't load the results. Try again."); return; }
+  const points = new Map((data?.books || []).map((b) => [b.id, b.points]));
   const list = suggestions().sort((a, b) =>
-    (counts.get(b.id) || 0) - (counts.get(a.id) || 0) || a.created_at.localeCompare(b.created_at));
+    (points.get(b.id) || 0) - (points.get(a.id) || 0) || b.created_at.localeCompare(a.created_at));
   $("picker-error").hidden = true;
   $("picker-list").replaceChildren(...list.map((book, i) => {
-    const n = counts.get(book.id) || 0;
+    const n = points.get(book.id) || 0;
     const r = readers.get(book.id) || 0;
     return el("label", { class: "pick" },
       el("input", { type: "radio", name: "pick", value: book.id, checked: i === 0 }),
@@ -599,10 +636,9 @@ function openPicker() {
       el("span", { class: "pick-text" },
         el("span", { class: "pick-title", text: book.title }),
         book.author ? el("span", { class: "pick-author", text: book.author }) : null,
-        r ? el("span", { class: "read-tag", text: `Read by ${r} ${r === 1 ? "person" : "people"}` }) : null,
+        r ? el("span", { class: "read-tag", text: readByText(r) }) : null,
       ),
-      el("span", { class: "pick-stars", "aria-label": `${n} ${n === 1 ? "star" : "stars"}` },
-        el("span", { "aria-hidden": "true", text: "★" }), ` ${n}`),
+      el("span", { class: "pick-stars", text: `${n} ${n === 1 ? "pt" : "pts"}` }),
     );
   }));
   const dialog = $("picker");
@@ -627,18 +663,18 @@ $("picker").addEventListener("click", (e) => {
 });
 
 async function startReading(book) {
-  if (!state.canWrite || current()) return;
-  const snapshot = { books: state.books, stars: state.stars };
+  if (!state.member?.is_admin || current()) return;
+  const snapshot = { books: state.books, ranking: state.ranking };
   const stamp = new Date().toISOString();
   state.books = state.books.map((b) =>
     b.id === book.id ? { ...b, status: "reading", started_at: stamp, finished_at: null } : b);
-  state.stars = [];
+  state.ranking = [];
   render();
 
   const { error } = await db.rpc("start_reading", { p_book: book.id });
   if (error) {
     state.books = snapshot.books;
-    state.stars = snapshot.stars;
+    state.ranking = snapshot.ranking;
     render();
     const msg = String(error.message);
     toast(msg.includes("ALREADY_READING") ? "Someone already started a book."
@@ -647,11 +683,11 @@ async function startReading(book) {
     scheduleReload();
     return;
   }
-  toast(`Now reading “${book.title}”. Stars are reset.`);
+  toast(`Now reading “${book.title}”. Everyone's top 3 is cleared for the next round.`);
 }
 
 async function finishReading(book) {
-  if (!state.canWrite) return;
+  if (!state.member?.is_admin) return;
   const confirmed = await confirmMove({
     title: `Finished “${book.title}”?`,
     points: [
@@ -666,7 +702,7 @@ async function finishReading(book) {
   const stamp = new Date().toISOString();
   state.books = state.books.map((b) => (b.id === book.id ? { ...b, status: "read", finished_at: stamp } : b));
   render();
-  const { error } = await db.from("books").update({ status: "read", finished_at: stamp }).eq("id", book.id);
+  const { error } = await db.rpc("finish_reading", { p_book: book.id });
   if (error) {
     state.books = snapshot;
     render();
@@ -676,51 +712,374 @@ async function finishReading(book) {
   toast(`“${book.title}” moved to Read`);
 }
 
-/* ---------- stars ---------- */
+/* ---------- your top 3 ---------- */
 
-async function toggleStar(bookId, isMine) {
-  if (!state.canWrite) return;
-  if (!state.canWrite || state.pending.has(bookId)) return;
-  const { mine } = tallies();
-  if (!isMine && mine.size >= MAX) {
-    toast(`You've used all ${MAX} stars. Take one back first.`);
+// Changes show at once and save in the background; a quick run of changes
+// is saved once. A failed save puts the last saved list back.
+let rankSaving = false;
+let rankSaveTimer;
+let lastSavedRanking = null;
+
+function setRanking(list, { announce } = {}) {
+  if (lastSavedRanking === null) lastSavedRanking = [...state.ranking];
+  state.ranking = list;
+  rankSaving = true;
+  render();
+  if (announce) $("rank-live").textContent = announce;
+  clearTimeout(rankSaveTimer);
+  rankSaveTimer = setTimeout(saveRanking, 350);
+}
+
+async function saveRanking() {
+  const list = myRanking();
+  const { error } = await db.rpc("set_ranking", { p_books: list });
+  rankSaving = false;
+  if (error) {
+    state.ranking = lastSavedRanking || [];
+    lastSavedRanking = null;
+    render();
+    toast("Couldn't save your top 3. Try again.");
+    scheduleReload();
     return;
   }
+  lastSavedRanking = null;
+}
 
-  state.pending.add(bookId);
-  const before = state.stars;
-  state.stars = isMine
-    ? state.stars.filter((s) => !(s.device_id === state.me && s.book_id === bookId))
-    : [...state.stars, { device_id: state.me, book_id: bookId }];
-  render();
-  if (!isMine && !reduceMotion.matches) {
-    document.querySelector(`[data-key="star-${bookId}"] .icon`)?.animate(
-      [{ transform: "scale(0.7) rotate(-20deg)" }, { transform: "none" }],
-      { duration: 260, easing: "cubic-bezier(0.23, 1, 0.32, 1)" },
+// Everything that ranks needs a name first. The action runs once you have one.
+function withMember(action) {
+  if (state.member) return action();
+  openJoin(action);
+}
+
+function addToRanking(bookId) {
+  withMember(() => {
+    const list = myRanking();
+    if (list.includes(bookId)) return;
+    if (list.length >= TOP) {
+      toast("Your top 3 is full. Remove one to make room.", { label: "Open", run: openRankSheet });
+      return;
+    }
+    const book = state.books.find((b) => b.id === bookId);
+    setRanking([...list, bookId], { announce: `${book?.title} added as number ${list.length + 1}` });
+    popRank(bookId);
+  });
+}
+
+function removeFromRanking(bookId) {
+  const list = myRanking();
+  const book = state.books.find((b) => b.id === bookId);
+  setRanking(list.filter((id) => id !== bookId), { announce: `${book?.title} removed from your top 3` });
+}
+
+// A small pop on the card's corner when a book joins your list.
+function popRank(bookId) {
+  if (reduceMotion.matches) return;
+  document.querySelector(`[data-key="rank-${CSS.escape(bookId)}"] .count`)?.animate(
+    [{ transform: "scale(0.6)" }, { transform: "none" }],
+    { duration: 260, easing: "cubic-bezier(0.23, 1, 0.32, 1)" },
+  );
+}
+
+const rankSheetEl = byId("rank-sheet");
+const rankSheet = bottomSheet(rankSheetEl, "rank-grip", "rank-close", () => {
+  byId("topbar-btn").focus({ preventScroll: true });
+});
+
+function openRankSheet() {
+  withMember(() => {
+    renderRankSheet();
+    rankSheet.show();
+    rankSheetEl.querySelector(".slot-handle, .pool-add")?.focus({ preventScroll: true });
+  });
+}
+byId("topbar-btn").addEventListener("click", openRankSheet);
+
+const GRIP_PATH = "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01";
+function gripIcon() {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  for (const [k, v] of Object.entries({ width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": "3", "stroke-linecap": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  const p = document.createElementNS(SVG_NS, "path");
+  p.setAttribute("d", GRIP_PATH);
+  svg.append(p);
+  return svg;
+}
+
+function renderRankSheet() {
+  if (drag) return; // never rebuild under a finger
+  const list = myRanking();
+  const need = needed();
+  const { readers } = tallies();
+  const focusKey = rankSheetEl.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
+
+  const slots = [0, 1, 2].map((i) => {
+    const book = state.books.find((b) => b.id === list[i]);
+    if (!book) {
+      return el("li", { class: "slot empty" + (i >= need ? " unused" : "") },
+        el("span", { class: "slot-num", text: String(i + 1) }),
+        el("span", { class: "slot-empty-text", text: i >= need ? "Needs more suggestions" : "Choose a book below" }));
+    }
+    const handle = el("button", {
+      class: "slot-handle", type: "button", "data-key": `handle-${book.id}`,
+      "aria-label": `Move ${book.title}, number ${i + 1} of ${list.length}. Use the up and down arrow keys.`,
+      onpointerdown: (e) => startDrag(e, i),
+      onkeydown: (e) => keyMove(e, i),
+    }, gripIcon());
+    return el("li", { class: "slot filled", "data-book": book.id },
+      el("span", { class: "slot-num", text: String(i + 1) }),
+      coverNode(book.cover_url, book.title, "cover cover-sm"),
+      el("span", { class: "slot-text" },
+        el("span", { class: "slot-title", text: book.title }),
+        book.author ? el("span", { class: "slot-author", text: book.author }) : null),
+      el("button", {
+        class: "slot-remove", type: "button", "data-key": `unrank-${book.id}`,
+        "aria-label": `Remove ${book.title} from your top 3`, onclick: () => removeFromRanking(book.id),
+      }, "×"),
+      handle,
+    );
+  });
+  byId("rank-slots").replaceChildren(...slots);
+
+  const full = list.length >= TOP;
+  const pool = suggestions()
+    .filter((b) => !list.includes(b.id))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .map((book) => {
+      const r = readers.get(book.id) || 0;
+      return el("li", { class: "pool-row" },
+        coverNode(book.cover_url, book.title, "cover cover-sm"),
+        el("span", { class: "slot-text" },
+          el("span", { class: "slot-title", text: book.title }),
+          el("span", { class: "slot-author", text: [book.author, r ? readByText(r) : null].filter(Boolean).join(" · ") })),
+        el("button", {
+          class: "btn btn-sm pool-add", type: "button", "data-key": `add-${book.id}`,
+          "aria-disabled": full ? "true" : null,
+          "aria-label": full ? `Your top 3 is full. Remove one to add ${book.title}.` : `Add ${book.title} to your top 3`,
+          onclick: () => addToRanking(book.id),
+        }, "Add"));
+    });
+  byId("rank-pool").replaceChildren(...(pool.length ? pool
+    : [el("li", { class: "pool-empty", text: "Every suggestion is in your top 3." })]));
+  if (focusKey) rankSheetEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
+
+/* Dragging a slot. The row follows the finger one to one; the others slide
+   aside to show where it will land; past the ends it meets growing
+   resistance instead of a wall. On release it settles into its slot, and it
+   can be grabbed again while it is still settling. */
+let drag = null;
+const SETTLE = "cubic-bezier(0.32, 0.72, 0, 1)";
+
+function currentY(node) {
+  const m = new DOMMatrixReadOnly(getComputedStyle(node).transform);
+  return m.m42 || 0;
+}
+
+function startDrag(e, index) {
+  if (e.button > 0 || drag) return;
+  const rows = [...byId("rank-slots").querySelectorAll(".slot.filled")];
+  const node = rows[index];
+  if (!node) return;
+  // Grabbed while still settling: carry on from where it is now.
+  const already = currentY(node);
+  node.getAnimations().forEach((a) => a.cancel());
+  const step = rows.length > 1
+    ? rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top + (index === 0 ? 0 : 0)
+    : node.getBoundingClientRect().height + 8;
+  drag = { index, node, rows, step, startY: e.clientY - already, target: index, pointerId: e.pointerId, y: already };
+  e.currentTarget.setPointerCapture(e.pointerId);
+  e.currentTarget.addEventListener("pointermove", moveDrag);
+  e.currentTarget.addEventListener("pointerup", endDrag);
+  e.currentTarget.addEventListener("pointercancel", endDrag);
+  node.classList.add("dragging");
+  node.style.transform = `translateY(${already}px) scale(1.02)`;
+  e.preventDefault();
+}
+
+function rubber(over) {
+  // Moves less the further you pull past the end, like iOS.
+  const limit = 60;
+  return (1 - 1 / (over / limit + 1)) * limit;
+}
+
+function moveDrag(e) {
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  const { index, rows, step } = drag;
+  let y = e.clientY - drag.startY;
+  const min = -index * step;
+  const max = (rows.length - 1 - index) * step;
+  if (y < min) y = min - rubber(min - y);
+  if (y > max) y = max + rubber(y - max);
+  drag.y = y;
+  drag.node.style.transform = `translateY(${y}px) scale(1.02)`;
+  const target = Math.max(0, Math.min(rows.length - 1, Math.round(index + y / step)));
+  if (target !== drag.target) {
+    drag.target = target;
+    navigator.vibrate?.(8);
+    rows.forEach((row, j) => {
+      // Numbers belong to the places, not the books: each row shows where it will land.
+      const landing = j === index ? target : j > index && j <= target ? j - 1 : j < index && j >= target ? j + 1 : j;
+      row.querySelector(".slot-num").textContent = String(landing + 1);
+      if (j === index) return;
+      const shift = landing - j;
+      row.style.transform = shift ? `translateY(${shift * step}px)` : "";
+    });
+  }
+}
+
+function endDrag(e) {
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  e.currentTarget.removeEventListener("pointermove", moveDrag);
+  e.currentTarget.removeEventListener("pointerup", endDrag);
+  e.currentTarget.removeEventListener("pointercancel", endDrag);
+  const { index, target, step, y } = drag;
+  const list = myRanking();
+  const moved = list[index];
+  drag = null;
+  const next = [...list];
+  next.splice(index, 1);
+  next.splice(target, 0, moved);
+  const book = state.books.find((b) => b.id === moved);
+  setRanking(next, { announce: target !== index ? `${book?.title} moved to number ${target + 1}` : undefined });
+  // The list has been rebuilt in the new order. Start the dropped row where
+  // the finger left it and let it settle into its slot.
+  const fresh = byId("rank-slots").querySelector(`.slot[data-book="${CSS.escape(moved)}"]`);
+  if (fresh && !reduceMotion.matches) {
+    const from = y - (target - index) * step;
+    fresh.animate(
+      [{ transform: `translateY(${from}px) scale(1.02)` }, { transform: "none" }],
+      { duration: 280, easing: SETTLE },
     );
   }
+}
 
-  const { error } = isMine
-    ? await db.from("stars").delete().match({ device_id: state.me, book_id: bookId })
-    : await db.from("stars").insert({ book_id: bookId });
+// Keyboard: arrow keys move the focused book, with no animation.
+function keyMove(e, index) {
+  const dir = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+  if (!dir) return;
+  e.preventDefault();
+  const list = myRanking();
+  const to = index + dir;
+  if (to < 0 || to >= list.length) return;
+  const next = [...list];
+  [next[index], next[to]] = [next[to], next[index]];
+  const book = state.books.find((b) => b.id === list[index]);
+  setRanking(next, { announce: `${book?.title} moved to number ${to + 1}` });
+  rankSheetEl.querySelector(`[data-key="handle-${CSS.escape(list[index])}"]`)?.focus({ preventScroll: true });
+}
 
-  state.pending.delete(bookId);
-  if (error) {
-    state.stars = before;
-    render();
-    if (String(error.message).includes("NOT_SUGGESTION")) {
-      scheduleReload();
-    } else if (String(error.message).includes("STAR_LIMIT")) {
-      toast(`You've used all ${MAX} stars. Take one back first.`);
-    } else if (error.code === "23505") {
-      scheduleReload();
-    } else {
-      toast("Couldn't save your star. Try again.");
-    }
+/* ---------- names and PINs ---------- */
+
+const joinEl = byId("join");
+let joinMode = "new";
+let afterJoin = null;
+const JOIN_HINT = "Use these to see your list on another phone or computer. Don't reuse a PIN from anywhere else.";
+
+function setJoinMode(mode) {
+  joinMode = mode;
+  byId("join-new").setAttribute("aria-pressed", String(mode === "new"));
+  byId("join-back").setAttribute("aria-pressed", String(mode === "back"));
+  byId("join-title").textContent = mode === "new" ? "Who's ranking?" : "Welcome back";
+  byId("join-ok").textContent = mode === "new" ? "Continue" : "Sign in";
+  joinMessage(JOIN_HINT);
+}
+function joinMessage(text, isError = false) {
+  const m = byId("join-msg");
+  m.textContent = text;
+  m.classList.toggle("error", isError);
+}
+function openJoin(action) {
+  afterJoin = action || null;
+  setJoinMode("new");
+  byId("join-name").value = "";
+  byId("join-pin").value = "";
+  joinEl.showModal();
+  byId("join-name").focus();
+}
+byId("join-new").addEventListener("click", () => setJoinMode("new"));
+byId("join-back").addEventListener("click", () => setJoinMode("back"));
+byId("join-cancel").addEventListener("click", () => { afterJoin = null; joinEl.close(); });
+joinEl.addEventListener("click", (e) => { if (e.target === joinEl) { afterJoin = null; joinEl.close(); } });
+byId("join-pin").addEventListener("input", (e) => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); });
+
+byId("join-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = byId("join-name").value.trim();
+  const pin = byId("join-pin").value;
+  if (!name) { joinMessage("Add your name first.", true); byId("join-name").focus(); return; }
+  if (!/^\d{4}$/.test(pin)) { joinMessage("The PIN needs exactly 4 digits.", true); byId("join-pin").focus(); return; }
+  const btn = byId("join-ok");
+  btn.disabled = true;
+  const { data, error } = await db.rpc(joinMode === "new" ? "join_member" : "claim_member", { p_name: name, p_pin: pin });
+  btn.disabled = false;
+  if (error || !data) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
+  if (!data.ok) {
+    const messages = {
+      NAME_TAKEN: "That name is taken. Pick another, or choose “I've been here” if it's you.",
+      WRONG_NAME_OR_PIN: "That name and PIN don't match. Check both and try again.",
+      LOCKED: "Too many wrong PINs. Wait 15 minutes and try again.",
+      BAD_NAME: "Names can be up to 30 characters.",
+      BAD_PIN: "The PIN needs exactly 4 digits.",
+    };
+    joinMessage(messages[data.error] || "Something went wrong. Try again.", true);
     return;
   }
+  state.member = data.member;
+  joinEl.close();
+  toast(joinMode === "new" ? `Welcome, ${data.member.name}` : `Welcome back, ${data.member.name}`);
+  await load().catch(() => {});
+  const action = afterJoin;
+  afterJoin = null;
+  action?.();
+});
+
+// "Not you?" Unlinks this browser; the list stays saved under the name.
+byId("account-btn").addEventListener("click", async () => {
+  if (!state.member) return;
+  const ok = await confirmMove({
+    title: `Signed in as ${state.member.name}`,
+    points: ["Your top 3 is saved under this name.", "Switch to rank under another name on this device. Your list stays saved."],
+    ok: "Switch name",
+  });
+  if (!ok) return;
+  const { error } = await db.rpc("forget_device");
+  if (error) { toast("Couldn't switch. Try again."); return; }
+  state.member = null;
+  state.ranking = [];
   render();
-}
+  toast("Signed out of your name on this device");
+});
+
+/* ---------- results (admin only) ---------- */
+
+const resultsSheet = bottomSheet(byId("results"), "results-grip", "results-close", () => byId("results-btn").focus({ preventScroll: true }));
+
+byId("results-btn").addEventListener("click", async () => {
+  const { data, error } = await db.rpc("admin_results");
+  if (error) { toast("Couldn't load the results."); return; }
+  const books = data?.books || [];
+  const people = data?.people || [];
+  const top = books[0]?.points || 0;
+  byId("results-body").replaceChildren(
+    el("h3", { class: "rank-pool-title", text: "Books" }),
+    books.length
+      ? el("ol", { class: "results-books" }, ...books.map((b) => el("li", { class: "result-row" },
+          el("span", { class: "slot-text" },
+            el("span", { class: "slot-title", text: b.title }),
+            el("span", { class: "slot-author", text: `1st ×${b.firsts} · 2nd ×${b.seconds} · 3rd ×${b.thirds}` })),
+          el("span", { class: "result-points" + (top && b.points === top ? " lead" : ""), text: `${b.points} ${b.points === 1 ? "pt" : "pts"}` }))))
+      : el("p", { class: "rank-note", text: "No suggestions yet." }),
+    el("h3", { class: "rank-pool-title", text: `People (${people.filter((p) => p.complete).length} of ${people.length} done)` }),
+    people.length
+      ? el("ul", { class: "results-people" }, ...people.map((p) => el("li", { class: "result-row" },
+          el("span", { class: "slot-text" },
+            el("span", { class: "slot-title", text: p.name }),
+            el("span", { class: "slot-author", text: p.ranking.length ? p.ranking.map((t, i) => `${i + 1}. ${t}`).join("  ·  ") : "Hasn't ranked yet" })),
+          el("span", { class: "result-status" + (p.complete ? " done" : ""), text: p.complete ? "Done" : "Not finished" }))))
+      : el("p", { class: "rank-note", text: "Nobody has picked a name yet." }),
+  );
+  resultsSheet.show();
+});
 
 /* ---------- remove / undo ---------- */
 
@@ -914,7 +1273,7 @@ async function start() {
     state.canWrite = true;
   } catch {
     state.canWrite = false;
-    notice("You can look, but adding books and starring is switched off right now.");
+    notice("You can look, but adding and ranking books is switched off right now.");
   }
 
   try {
