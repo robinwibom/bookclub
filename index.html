@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261212-0018">
+  <link rel="stylesheet" href="style.css?v=20261212-0101">
 </head>
 <body>
   <header class="top">
@@ -34,12 +34,12 @@
               <label><span class="label-row"><span>Link <span class="optional">(optional)</span></span><span id="f-link-error" class="field-error" hidden>Start with https://</span></span>
                 <input id="f-link" name="link" maxlength="500" inputmode="url" autocomplete="off" placeholder="Paste a Goodreads or Hardcover link" aria-describedby="link-status">
               </label>
-              <p id="link-status" class="link-status" role="status">Fills in the title, author, pages, cover and description.</p>
+              <p id="link-status" class="link-status" role="status"></p>
             </div>
-            <div class="field-pair field-trio">
-              <label><span class="label-row">Title <span id="f-title-error" class="field-error" hidden>Add a title first.</span></span>
-                <input id="f-title" name="title" maxlength="200" autocomplete="off" placeholder="The Left Hand of Darkness" required>
-              </label>
+            <label><span class="label-row">Title <span id="f-title-error" class="field-error" hidden>Add a title first.</span></span>
+              <input id="f-title" name="title" maxlength="200" autocomplete="off" placeholder="The Left Hand of Darkness" required>
+            </label>
+            <div class="field-pair author-pages">
               <label>Author
                 <input id="f-author" name="author" maxlength="200" autocomplete="off" placeholder="Ursula K. Le Guin">
               </label>
@@ -62,7 +62,7 @@
           </div>
           <div class="cover-pick">
             <div id="cover-preview" class="cover cover-lg"><span>No cover</span></div>
-            <p id="cover-status" class="cover-status">The cover is looked up from the title.</p>
+            <p id="cover-status" class="cover-status"></p>
             <button id="cover-toggle" class="btn btn-quiet btn-sm" type="button" style="visibility: hidden">Don't use cover</button>
           </div>
         </div>
@@ -217,6 +217,6 @@
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261212-0018"></script>
+  <script type="module" src="app.js?v=20261212-0101"></script>
 </body>
 </html>
