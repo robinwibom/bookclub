@@ -16,10 +16,12 @@ const state = {
   canWrite: false,
   books: [],
   stars: [],
+  marks: [],
   editingId: null,
   formOpen: false,
   armedDelete: null,
   armedStart: null,
+  moreOpen: null,
   pending: new Set(),
 };
 
@@ -73,18 +75,19 @@ function notice(text) {
 /* ---------- data ---------- */
 
 async function load() {
-  const [booksRes, starsRes] = await Promise.all([
+  const [booksRes, starsRes, marksRes] = await Promise.all([
     db.from("books")
       .select("id,title,author,pitch,link,cover_url,added_by,created_at,status,started_at,finished_at")
       .is("deleted_at", null)
       .order("created_at", { ascending: true }),
     db.from("stars").select("device_id,book_id"),
+    db.from("read_marks").select("device_id,book_id"),
   ]);
-  if (booksRes.error || starsRes.error) {
-    throw booksRes.error || starsRes.error;
-  }
+  const failed = booksRes.error || starsRes.error || marksRes.error;
+  if (failed) throw failed;
   state.books = booksRes.data;
   state.stars = starsRes.data;
+  state.marks = marksRes.data;
   render();
 }
 
@@ -100,6 +103,7 @@ function subscribe() {
   db.channel("board")
     .on("postgres_changes", { event: "*", schema: "public", table: "books" }, scheduleReload)
     .on("postgres_changes", { event: "*", schema: "public", table: "stars" }, scheduleReload)
+    .on("postgres_changes", { event: "*", schema: "public", table: "read_marks" }, scheduleReload)
     .subscribe();
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") scheduleReload();
@@ -124,7 +128,13 @@ function tallies() {
     counts.set(s.book_id, (counts.get(s.book_id) || 0) + 1);
     if (s.device_id === state.me) mine.add(s.book_id);
   }
-  return { counts, mine };
+  const readers = new Map();
+  const iRead = new Set();
+  for (const m of state.marks) {
+    readers.set(m.book_id, (readers.get(m.book_id) || 0) + 1);
+    if (m.device_id === state.me) iRead.add(m.book_id);
+  }
+  return { counts, mine, readers, iRead };
 }
 
 const monthYear = new Intl.DateTimeFormat("en-GB", { month: "short", year: "numeric" });
@@ -139,7 +149,7 @@ let prevCounts = new Map();
 
 function render() {
   $("loading").hidden = true;
-  const { counts, mine } = tallies();
+  const { counts, mine, readers, iRead } = tallies();
 
   const left = Math.max(0, MAX - mine.size);
   const pill = $("stars-left");
@@ -169,10 +179,12 @@ function render() {
   // Suggestions, most stars first
   const sorted = suggestions().sort((a, b) => {
     const d = (counts.get(b.id) || 0) - (counts.get(a.id) || 0);
-    return d !== 0 ? d : a.created_at.localeCompare(b.created_at);
+    if (d !== 0) return d;
+    const r = (readers.get(a.id) || 0) - (readers.get(b.id) || 0);
+    return r !== 0 ? r : a.created_at.localeCompare(b.created_at);
   });
   const nodes = sorted.map((book) =>
-    state.formOpen && state.editingId === book.id ? formCard : card(book, counts.get(book.id) || 0, mine.has(book.id), now));
+    state.formOpen && state.editingId === book.id ? formCard : card(book, counts.get(book.id) || 0, mine.has(book.id), now, readers.get(book.id) || 0, iRead.has(book.id)));
   if (state.formOpen && !state.editingId) nodes.push(formCard);
   else if (state.canWrite) nodes.push(addCard());
   placeNodes($("board"), nodes);
@@ -278,7 +290,7 @@ function quietButton(label, key, onclick, extraClass = "") {
   return el("button", { class: "btn btn-quiet btn-sm " + extraClass, type: "button", "data-key": key, onclick }, label);
 }
 
-function card(book, count, isMine, now) {
+function card(book, count, isMine, now, readCount, iHaveRead) {
   const busy = state.pending.has(book.id);
   const armedRemove = state.armedDelete === book.id;
   const armedStart = state.armedStart === book.id;
@@ -297,21 +309,43 @@ function card(book, count, isMine, now) {
     el("span", { class: "count", text: String(count) }),
   );
 
-  const foot = state.canWrite
-    ? [
-        quietButton(armedStart ? "Finish current and start?" : "Start reading", `start-${book.id}`,
-          () => startReading(book), armedStart ? "btn-armed-ok" : ""),
-        el("span", { class: "spacer" }),
-        quietButton("Edit", `edit-${book.id}`, () => openForm(book)),
-        quietButton(armedRemove ? "Remove?" : "Remove", `remove-${book.id}`,
-          () => (armedRemove ? removeBook(book) : armDelete(book.id)), armedRemove ? "btn-armed" : ""),
-      ]
-    : [];
+  // The footer shows the everyday actions. "⋯" swaps them for Edit and Remove.
+  const more = state.moreOpen === book.id;
+  let foot = [];
+  if (state.canWrite && more) {
+    foot = [
+      quietButton("Edit", `edit-${book.id}`, () => openForm(book)),
+      quietButton(armedRemove ? "Remove?" : "Remove", `remove-${book.id}`,
+        () => (armedRemove ? removeBook(book) : armDelete(book.id)), armedRemove ? "btn-armed" : ""),
+      el("span", { class: "spacer" }),
+      quietButton("Done", `more-${book.id}`, () => toggleMore(book.id)),
+    ];
+  } else if (state.canWrite) {
+    foot = [
+      el("button", {
+        class: "btn btn-quiet btn-sm read-toggle", type: "button", "data-key": `mark-${book.id}`,
+        "aria-pressed": String(iHaveRead),
+        onclick: () => toggleMark(book.id, iHaveRead),
+      }, iHaveRead ? "✓ I've read it" : "I've read it"),
+      quietButton(armedStart ? "Finish current and start?" : "Start reading", `start-${book.id}`,
+        () => startReading(book), armedStart ? "btn-armed-ok" : ""),
+      el("span", { class: "spacer" }),
+      el("button", {
+        class: "btn btn-quiet btn-sm more-btn", type: "button", "data-key": `more-${book.id}`,
+        "aria-label": `More actions for ${book.title}`, onclick: () => toggleMore(book.id),
+      }, "⋯"),
+    ];
+  }
 
-  return el("article", { class: "book", "data-id": book.id },
+  const readTag = readCount > 0
+    ? el("p", { class: "read-tag", text: `Read by ${readCount} ${readCount === 1 ? "person" : "people"}` })
+    : null;
+
+  return el("article", { class: "book" + (readCount > 0 ? " has-readers" : ""), "data-id": book.id },
     starBtn,
     coverNode(book.cover_url, book.title),
     el("div", { class: "book-body" },
+      readTag,
       ...bookText(book),
       foot.length ? el("div", { class: "book-foot" }, ...foot) : null,
     ),
@@ -346,6 +380,35 @@ function readTile(book) {
       book.finished_at ? el("p", { class: "since", text: fmt(monthYear, book.finished_at) }) : null,
     ),
   );
+}
+
+function toggleMore(id) {
+  state.moreOpen = state.moreOpen === id ? null : id;
+  state.armedDelete = null;
+  render();
+  // Keep keyboard focus on the button that toggles the row.
+  document.querySelector(`[data-key="more-${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+}
+
+/* ---------- "I've read it" ---------- */
+
+async function toggleMark(bookId, has) {
+  if (!state.canWrite || state.pending.has("m" + bookId)) return;
+  state.pending.add("m" + bookId);
+  const before = state.marks;
+  state.marks = has
+    ? state.marks.filter((m) => !(m.device_id === state.me && m.book_id === bookId))
+    : [...state.marks, { device_id: state.me, book_id: bookId }];
+  render();
+  const { error } = has
+    ? await db.from("read_marks").delete().match({ device_id: state.me, book_id: bookId })
+    : await db.from("read_marks").insert({ book_id: bookId });
+  state.pending.delete("m" + bookId);
+  if (error && error.code !== "23505") {
+    state.marks = before;
+    render();
+    toast("Couldn't save that. Try again.");
+  }
 }
 
 /* ---------- reading ---------- */
@@ -519,6 +582,7 @@ function openForm(book = null) {
   $("f-link-error").hidden = true;
   state.formOpen = true;
   state.armedDelete = null;
+  state.moreOpen = null;
   formCard.hidden = false;
   render();
   showCover(form.cover ? "Cover from Open Library" : "The cover is looked up from the title.");

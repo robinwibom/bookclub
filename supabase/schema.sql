@@ -188,3 +188,28 @@ $$;
 
 revoke execute on function public.start_reading(uuid) from public, anon;
 grant execute on function public.start_reading(uuid) to authenticated;
+
+-- ---------- "I've read it" marks ----------
+
+create table public.read_marks (
+  device_id   uuid not null default auth.uid(),
+  book_id     uuid not null references public.books(id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  primary key (device_id, book_id)
+);
+create index read_marks_book_id_idx on public.read_marks (book_id);
+
+alter table public.read_marks enable row level security;
+revoke all on public.read_marks from anon, authenticated;
+grant select on public.read_marks to anon, authenticated;
+grant insert (book_id) on public.read_marks to authenticated;
+grant delete on public.read_marks to authenticated;
+
+create policy "Anyone can read read marks"
+  on public.read_marks for select to anon, authenticated using (true);
+create policy "Devices add their own read marks"
+  on public.read_marks for insert to authenticated with check (device_id = (select auth.uid()));
+create policy "Devices remove their own read marks"
+  on public.read_marks for delete to authenticated using (device_id = (select auth.uid()));
+
+alter publication supabase_realtime add table public.read_marks;

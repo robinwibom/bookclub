@@ -1,6 +1,8 @@
 /* ---------- themes ---------- */
 
 :root {
+  --read-soft: #ebe4f4;
+  --read-ink: #5a3d86;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -22,6 +24,8 @@
   --star: #c8790d;
   --on-star: #ffffff;
   --star-soft: #f6e5c4;
+  --read-soft: #e9e1f3;
+  --read-ink: #5a3d86;
   --serif: "Fraunces", Georgia, serif;
   color-scheme: light;
 }
@@ -36,6 +40,8 @@
     --star: #f0a93a;
     --on-star: #1a1612;
     --star-soft: #46341a;
+    --read-soft: #352b45;
+    --read-ink: #cdb8f0;
     --focus: #7fb2ec;
     color-scheme: dark;
   }
@@ -69,6 +75,8 @@
   --star: #e9b949;
   --on-star: #1d1606;
   --star-soft: #3a3220;
+  --read-soft: #2f2a40;
+  --read-ink: #c9b6ee;
   --serif: "Fraunces", Georgia, serif;
   --focus: #8ab8f0;
   color-scheme: dark;
@@ -212,9 +220,9 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 }
 .more { margin-top: 6px; font-size: 13px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; width: fit-content; }
 
-.book-foot { margin-top: auto; padding-top: 10px; margin-right: -44px; display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.book-foot { margin-top: auto; padding-top: 10px; margin-right: -44px; display: flex; align-items: center; gap: 2px; }
 .book-foot > .btn-quiet:first-child { margin-left: -8px; }
-.book-foot .btn-sm { color: var(--ink-3); }
+.book-foot .btn-sm { color: var(--ink-3); white-space: nowrap; }
 .book-foot .btn-primary { color: var(--bg); padding: 6px 14px; }
 .btn-armed { color: #b3261e !important; }
 
@@ -241,6 +249,17 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .book-reading .book-foot { margin-right: 0; justify-content: flex-start; align-items: center; }
 .since { margin: 0 0 4px; font-size: 13px; color: var(--star); font-weight: 500; }
 .btn-armed-ok { color: var(--star) !important; }
+
+/* Someone has already read this suggestion */
+.read-tag {
+  align-self: flex-start; margin: 0 0 6px;
+  font-size: 12px; font-weight: 600; line-height: 1;
+  padding: 4px 8px; border-radius: 999px;
+  background: var(--read-soft); color: var(--read-ink);
+}
+.book.has-readers .cover { opacity: 0.8; }
+.read-toggle[aria-pressed="true"] { color: var(--read-ink) !important; }
+.more-btn { font-size: 16px !important; line-height: 1; padding: 4px 10px !important; letter-spacing: 1px; }
 
 /* Read shelf: compact tiles */
 .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
