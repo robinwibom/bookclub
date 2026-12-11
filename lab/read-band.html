@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Read by band · V3 vs V9</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    /* A test page for the "Read by" band. Not linked from the site. */
+    body { margin: 0; background: #f5efe3; color: #2a211b; font: 15px/1.5 Inter, system-ui, sans-serif; }
+    main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+    h1 { font: 600 26px/1.2 Fraunces, Georgia, serif; margin: 0 0 4px; }
+    .note { margin: 0 0 24px; color: #6b5c4e; }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 22px; }
+    .colhead { font-weight: 600; font-size: 15px; }
+    .card { position: relative; background: #fffaf0; border: 1px solid #e7dcc8; border-radius: 16px; padding: 18px; display: flex; gap: 16px; }
+    .card h3 { margin: 0; font: 600 20px/1.2 Fraunces, Georgia, serif; }
+    .card .author { margin: 3px 0 0; font-size: 14px; color: #6b5c4e; }
+    .card .body { flex: 1; min-width: 0; padding-right: 36px; }
+    .star { position: absolute; top: 14px; right: 16px; text-align: center; color: #c8790d; font-size: 24px; line-height: 1.05; }
+    .star span { display: block; font-size: 13px; font-weight: 600; color: #2a211b; }
+
+    .cover { position: relative; flex: none; width: 88px; height: 132px; border-radius: 3px 6px 6px 3px; overflow: hidden; background: #e7dcc8; }
+    .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    /* The solid strip, shared by all three versions. */
+    .strip {
+      position: absolute; left: 0; right: 0; bottom: 0; height: 20px;
+      background: #4a2e74; color: #fff;
+      display: flex; align-items: center; justify-content: center; gap: 4px;
+      font-size: 11px; font-weight: 600;
+    }
+    .edge .strip { box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 -1px 5px rgba(74,46,116,0.35); }
+
+    /* V3: frosted haze above the strip. */
+    .haze {
+      position: absolute; left: 0; right: 0; bottom: 20px; height: 56px;
+      background: linear-gradient(to bottom, rgba(255,255,255,0) 0%, rgba(255,255,255,0.28) 100%);
+      -webkit-backdrop-filter: blur(7px) saturate(1.3); backdrop-filter: blur(7px) saturate(1.3);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 60%); mask-image: linear-gradient(to bottom, transparent 0%, #000 60%);
+    }
+    /* V9: a plain blur ramp, paired with the glass edge on the strip. */
+    .ramp {
+      position: absolute; left: 0; right: 0; bottom: 20px; height: 38px;
+      -webkit-backdrop-filter: blur(5px) saturate(1.4); backdrop-filter: blur(5px) saturate(1.4);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 70%); mask-image: linear-gradient(to bottom, transparent 0%, #000 70%);
+    }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } .colhead { margin-top: 12px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>"Read by" on real covers</h1>
+    <p class="note">Five real covers from Open Library, each shown in V3, V9 and both together, at the size cards use on the site.</p>
+    <div class="grid" id="grid">
+      <div class="colhead">V3 · Frosted haze</div>
+      <div class="colhead">V9 · Glass edge</div>
+      <div class="colhead">V3 + V9 · Haze with glass edge</div>
+    </div>
+  </main>
+  <script>
+    const books = [
+      { title: "Klara and the Sun", author: "Kazuo Ishiguro", isbn: "9780571364879" },
+      { title: "Piranesi", author: "Susanna Clarke", isbn: "9781635575637" },
+      { title: "The Left Hand of Darkness", author: "Ursula K. Le Guin", isbn: "9780441478125" },
+      { title: "Station Eleven", author: "Emily St. John Mandel", isbn: "9780385353304" },
+      { title: "Tomorrow, and Tomorrow, and Tomorrow", author: "Gabrielle Zevin", isbn: "9780593321201" },
+    ];
+    const versions = [
+      { layer: "haze", edge: false },
+      { layer: "ramp", edge: true },
+      { layer: "haze", edge: true },
+    ];
+    const icon = '<svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20"/><path d="M9 10.5l2 2 4-4"/></svg>';
+    const grid = document.getElementById("grid");
+    for (const b of books) {
+      for (const v of versions) {
+        const card = document.createElement("article");
+        card.className = "card";
+        card.innerHTML = `
+          <div class="cover${v.edge ? " edge" : ""}">
+            <img alt="" src="https://covers.openlibrary.org/b/isbn/${b.isbn}-M.jpg">
+            <div class="${v.layer}"></div>
+            <div class="strip">${icon}Read by 2</div>
+          </div>
+          <div class="body"><h3></h3><p class="author"></p></div>
+          <div class="star" aria-hidden="true">★<span>2</span></div>`;
+        card.querySelector("h3").textContent = b.title;
+        card.querySelector(".author").textContent = b.author;
+        card.querySelector("img").alt = `Cover of ${b.title}`;
+        grid.append(card);
+      }
+    }
+  </script>
+</body>
+</html>
