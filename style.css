@@ -784,6 +784,16 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
 .score-sub { font-size: 13px; color: var(--ink-3); }
 .score-box .more { display: inline-block; margin-top: 4px; font-size: 13px; }
 
+.tile-hint { color: var(--ink-3); }
+.compare-hidden {
+  margin-top: 20px; padding: 16px; border: 1px dashed var(--line); border-radius: 14px;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+}
+.compare-hidden p { margin: 0; font-size: 14px; color: var(--ink-2); }
+.compare-hidden .btn { margin-left: -12px; }
+/* The scores fade up once, right after you rate. */
+.compare.reveal { animation: reveal 260ms var(--ease-out) both; }
+@keyframes reveal { from { opacity: 0; transform: translateY(6px); } }
 .rate-actions { margin-top: 22px; display: flex; justify-content: flex-end; gap: 8px; }
 .hc-fields { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
 .hc-fields label { align-self: stretch; }

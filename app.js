@@ -474,6 +474,7 @@ function openSheet(id, { prompt = false } = {}) {
   state.sheetId = id;
   state.sheetPrompt = prompt;
   sheetArmedRemove = false;
+  revealPending = null;
   renderSheet();
   sheet.show();
   sheetEl.querySelector('[data-key="sheet-rank"], [data-key="rate-stars"]')?.focus({ preventScroll: true });
@@ -585,10 +586,14 @@ function chooseCard() {
 function readTile(book) {
   const club = state.scores.get(book.id);
   const mine = state.myRatings.get(book.id);
-  const parts = [
-    club ? `Club ${oneDecimal(club.average)}` : null,
-    book.hc_rating != null ? `Hardcover ${oneDecimal(book.hc_rating)}` : null,
-  ].filter(Boolean);
+  const parts = scoresVisible(book.id)
+    ? [
+        mine?.score != null ? `You ${scoreText(mine.score)}` : null,
+        club ? `Club ${oneDecimal(club.average)}` : null,
+        book.hc_rating != null ? `Hardcover ${oneDecimal(book.hc_rating)}` : null,
+      ].filter(Boolean)
+    : [];
+  const hint = !parts.length && state.canWrite && !scoresVisible(book.id) ? "Rate it to compare" : null;
   return el("article", { class: "read-tile", "data-id": book.id },
     el("button", {
       class: "card-open", type: "button", "data-key": `open-${book.id}`,
@@ -601,6 +606,7 @@ function readTile(book) {
       book.author ? el("p", { class: "author", text: book.author }) : null,
       book.finished_at ? el("p", { class: "since", text: fmt(monthYear, book.finished_at) }) : null,
       parts.length ? el("p", { class: "tile-scores" }, starGlyph(), el("span", { text: parts.join(" · ") })) : null,
+      hint ? el("p", { class: "tile-scores tile-hint", text: hint }) : null,
     ),
   );
 }
@@ -650,6 +656,12 @@ const starGlyph = () => el("span", { class: "star-glyph", "aria-hidden": "true" 
 let ratingSaving = false;
 let rateDragging = false;
 
+// The club's and Hardcover's scores stay hidden until you've rated the book
+// (or said you didn't read it), so they can't sway your own rating.
+const scoresVisible = (bookId) => state.myRatings.has(bookId);
+// The book whose scores were hidden when its sheet opened, so they can fade in once.
+let revealPending = null;
+
 function rememberLater(bookId) {
   try { sessionStorage.setItem(`rate-later-${bookId}`, "1"); } catch { /* private mode: it just asks again */ }
 }
@@ -697,10 +709,10 @@ function rateBook(bookId, score) {
   });
 }
 
-async function skipRating(book) {
+async function skipRating(book, { close = true } = {}) {
   const snapshot = new Map(state.myRatings);
   state.myRatings.set(book.id, { score: null, skipped: true });
-  closeSheet();
+  if (close) closeSheet();
   render();
   const { error } = await db.rpc("skip_rating", { p_book: book.id });
   if (error) {
@@ -709,7 +721,7 @@ async function skipRating(book) {
     toast("Couldn't save that. Try again.");
     return;
   }
-  toast(`Got it. You won't be asked about “${book.title}” again.`);
+  if (close) toast(`Got it. You won't be asked about “${book.title}” again.`);
 }
 
 // Five stars: tap the left or right half of a star, drag across, or use the
@@ -809,10 +821,25 @@ function renderReadSheet(book) {
 
   const hcSub = book.hc_rating == null ? "Not looked up yet"
     : book.hc_ratings_count != null ? countText(book.hc_ratings_count, "rating") : "Typed in by hand";
-  const compare = el("div", { class: "compare" },
-    scoreBox("Our club", club?.average ?? null, club ? countText(club.ratings, "rating") : "No ratings yet"),
-    scoreBox("Hardcover", book.hc_rating, hcSub, book.hc_url && isHttps(book.hc_url) ? book.hc_url : null),
-  );
+  const visible = scoresVisible(book.id);
+  let compare;
+  if (visible) {
+    const reveal = revealPending === book.id;
+    revealPending = null;
+    compare = el("div", { class: "compare" + (reveal && !reduceMotion.matches ? " reveal" : "") },
+      scoreBox("Our club", club?.average ?? null, club ? countText(club.ratings, "rating") : "No ratings yet"),
+      scoreBox("Hardcover", book.hc_rating, hcSub, book.hc_url && isHttps(book.hc_url) ? book.hc_url : null),
+    );
+  } else {
+    revealPending = book.id;
+    compare = el("div", { class: "compare-hidden" },
+      el("p", { text: "Rate it first. Then you'll see how the club and Hardcover rated it." }),
+      !prompt && state.canWrite
+        ? el("button", { class: "btn btn-quiet btn-sm", type: "button", "data-key": "rate-skip-inline",
+            onclick: () => withMember(() => skipRating(book, { close: false })) }, "I didn't read it")
+        : null,
+    );
+  }
 
   const rated = mine?.score != null;
   const promptActions = prompt && state.canWrite
@@ -1447,8 +1474,9 @@ function openForm(book = null) {
   form.coverOff = false;
   // Read books also carry the Hardcover rating, which anyone can correct here.
   const isRead = book?.status === "read";
-  $("hc-fields").hidden = !isRead;
-  $("hc-lookup").hidden = !(isRead && state.member?.is_admin);
+  const showHc = isRead && scoresVisible(book.id);
+  $("hc-fields").hidden = !showHc;
+  $("hc-lookup").hidden = !(showHc && state.member?.is_admin);
   form.hcRating.value = isRead && book.hc_rating != null ? String(Number(book.hc_rating)) : "";
   form.hcLink.value = isRead ? book.hc_url || "" : "";
   $("f-title-error").hidden = true;
@@ -1528,7 +1556,8 @@ async function saveForm(event) {
   const hcRaw = form.hcRating.value.trim().replace(",", ".");
   const hcRating = hcRaw === "" ? null : Number(hcRaw);
   const hcLink = form.hcLink.value.trim();
-  if (editing?.status === "read") {
+  const hcShown = editing?.status === "read" && !$("hc-fields").hidden;
+  if (hcShown) {
     const ratingBad = hcRating != null && !(Number.isFinite(hcRating) && hcRating >= 0 && hcRating <= 5);
     const hcLinkBad = hcLink && !hcLink.startsWith("https://hardcover.app/");
     $("f-hc-error").hidden = !ratingBad;
@@ -1544,7 +1573,7 @@ async function saveForm(event) {
     link: link || null,
     cover_url: !form.coverOff && isCoverUrl(form.cover) ? form.cover : null,
   };
-  if (editing?.status === "read") {
+  if (hcShown) {
     const rounded = hcRating == null ? null : Math.round(hcRating * 100) / 100;
     row.hc_rating = rounded;
     row.hc_url = hcLink || null;
