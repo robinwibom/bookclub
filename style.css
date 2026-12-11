@@ -278,13 +278,20 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 
 .cover-wrap { position: relative; flex: none; pointer-events: none; }
 .book .cover-wrap .cover { width: 88px; height: 132px; font-size: 12px; }
+/* A small pane of frosted glass over the cover. The dark tint behind the blur
+   keeps white text readable on any cover, light or dark (about 5:1 on white). */
 .read-band {
-  position: absolute; left: 0; right: 0; bottom: 0;
-  padding: 5px 4px; border-radius: 0 0 6px 3px;
-  background: var(--read-ink); color: #ffffff;
-  font-size: 11px; font-weight: 600; line-height: 1.2; text-align: center;
+  position: absolute; left: 5px; right: 5px; bottom: 5px;
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  padding: 4px 6px; border-radius: 999px;
+  background: rgba(22, 16, 10, 0.58);
+  -webkit-backdrop-filter: blur(8px) saturate(1.6);
+  backdrop-filter: blur(8px) saturate(1.6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 1px 3px rgba(0, 0, 0, 0.18);
+  color: #ffffff; font-size: 11px; font-weight: 600; line-height: 1.2; white-space: nowrap;
 }
-.sheet-head .read-band { font-size: 12px; padding: 6px 4px; border-radius: 0 0 8px 4px; }
+.read-band svg { flex: none; opacity: 0.9; }
+.sheet-head .read-band { left: 6px; right: 6px; bottom: 6px; padding: 5px 8px; font-size: 12px; }
 .more { margin-top: 6px; font-size: 13px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; width: fit-content; }
 
 .book-foot { margin-top: auto; padding-top: 10px; margin-right: -44px; display: flex; align-items: center; gap: 2px; }
@@ -388,7 +395,9 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 }
 .confirm:not([open]) { opacity: 0; transform: scale(0.98); transition-duration: 120ms; }
 .confirm::backdrop {
-  background: rgba(30, 22, 15, 0.35);
+  background: rgba(30, 22, 15, 0.26);
+  -webkit-backdrop-filter: blur(6px) saturate(1.15);
+  backdrop-filter: blur(6px) saturate(1.15);
   transition: opacity 200ms ease, overlay 200ms allow-discrete, display 200ms allow-discrete;
   @starting-style { opacity: 0; }
 }
@@ -414,7 +423,9 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .sheet.closing { transform: translateY(100%); transition-duration: 220ms; transition-timing-function: var(--ease-out); }
 .sheet.dragging { transition: none; }
 .sheet::backdrop {
-  background: rgba(30, 22, 15, 0.4); opacity: 1;
+  background: rgba(30, 22, 15, 0.3); opacity: 1;
+  -webkit-backdrop-filter: blur(6px) saturate(1.15);
+  backdrop-filter: blur(6px) saturate(1.15);
   transition: opacity 300ms ease, overlay 300ms allow-discrete, display 300ms allow-discrete;
   @starting-style { opacity: 0; }
 }
@@ -424,7 +435,8 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .sheet-handle span { width: 40px; height: 5px; border-radius: 999px; background: var(--line); }
 .sheet-body { padding: 6px 22px max(26px, env(safe-area-inset-bottom)); overflow-y: auto; }
 .sheet-head { display: flex; gap: 18px; align-items: flex-start; }
-.sheet-cover { width: 112px; height: 168px; box-shadow: 0 6px 16px rgba(40, 30, 20, 0.2); }
+/* Beats the small-screen .cover-lg size, so the glass label always fits. */
+.sheet-head .cover.sheet-cover { width: 112px; height: 168px; box-shadow: 0 6px 16px rgba(40, 30, 20, 0.2); }
 .sheet-meta { flex: 1; min-width: 0; padding-top: 4px; display: flex; flex-direction: column; }
 .sheet-meta h2 { font-size: 24px; font-weight: var(--title-weight); line-height: 1.15; overflow-wrap: anywhere; }
 .sheet-meta .author { font-size: 15px; margin-top: 4px; }
@@ -453,6 +465,7 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .sheet-manage { margin-top: 22px; padding-top: 12px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 4px; }
 .sheet-manage .btn:last-child { margin-right: -12px; }
 .sheet-remove { color: #a3392b; }
+@media (prefers-color-scheme: dark) { [data-theme="paper"] .sheet-remove { color: #f0907e; } [data-theme="paper"] .sheet-remove.armed { background: #4a2620; } }
 .sheet-remove.armed { background: #f7e1dc; }
 
 @media (min-width: 720px) {
@@ -506,8 +519,11 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .toast {
   position: fixed; left: 50%; bottom: 24px;
   display: flex; align-items: center; gap: 14px;
-  background: var(--ink); color: var(--bg);
-  padding: 11px 16px; border-radius: 12px; font-size: 15px;
+  background: color-mix(in srgb, var(--ink) 80%, transparent); color: var(--bg);
+  -webkit-backdrop-filter: blur(14px) saturate(1.6);
+  backdrop-filter: blur(14px) saturate(1.6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 24px rgba(0, 0, 0, 0.18);
+  padding: 11px 16px; border-radius: 14px; font-size: 15px;
   max-width: calc(100vw - 32px); z-index: 10;
   transform: translateX(-50%);
   transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
@@ -533,4 +549,15 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
   .book:has(.card-open:active) { transform: none; }
   .btn, .star-btn, .add-card, .form-card, .toast, .confirm { transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease; }
   .btn:active, .star-btn:active, .add-card:active { transform: none; }
+}
+
+/* Without blur support, or when the viewer asks for less transparency, the glass turns solid. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .read-band { background: rgba(22, 16, 10, 0.82); }
+  .toast { background: var(--ink); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .read-band { background: rgba(22, 16, 10, 0.88); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .toast { background: var(--ink); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .sheet::backdrop, .confirm::backdrop { background: rgba(30, 22, 15, 0.45); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
