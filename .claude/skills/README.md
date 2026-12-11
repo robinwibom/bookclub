@@ -12,11 +12,12 @@ Don't also install the `mattpocock-skills` plugin, or every skill shows twice.
 
 ## Emil Kowalski's skills
 
-`prototype`, `review-animations`, `pick-ui-library`, `learn-taste` and `ask-emil`
-come from https://github.com/emilkowalski/skills (MIT, see
+All 22 of Emil's skills (`prototype`, `animate`, `choreograph`,
+`fix-layout-shift`, `emil-design-eng`, `review-animations` and the rest) come
+from https://github.com/emilkowalski/skills (MIT, see
 `LICENSE-emilkowalski-skills`), commit 8191efe18fc813cc77854c0b7dc10960d18130fa.
+To update, copy that repo's `skills/*` folders over these.
 
 Emil's `prototype` (a live picker of UI variants) replaces Matt's skill of the
 same name. When updating Matt's skills, don't copy his `prototype` back in.
-Emil's other skills (animate, choreograph, fix-layout-shift and the rest) are
-installed as account plugins instead, so they are not copied here.
+Don't also install Emil's skills as plugins, or every skill shows twice.
