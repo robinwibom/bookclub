@@ -81,7 +81,7 @@ function notice(text) {
 async function load() {
   const [booksRes, marksRes, whoRes, ranksRes, scoresRes, ratingsRes] = await Promise.all([
     db.from("books")
-      .select("id,title,author,pitch,description,link,cover_url,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url")
+      .select("id,title,author,description,link,cover_url,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url")
       .is("deleted_at", null)
       .order("created_at", { ascending: true }),
     db.from("read_marks").select("device_id,book_id"),
@@ -320,11 +320,12 @@ function coverNode(url, title, cls = "cover") {
   return el("div", { class: cls, "aria-hidden": "true" }, el("span", { text: title }));
 }
 
+// Cards show the start of the description, clamped to a few lines.
 function bookText(book, { pitch = true } = {}) {
   return [
     el("h3", { text: book.title }),
     book.author ? el("p", { class: "author", text: book.author }) : null,
-    pitch && book.pitch ? el("p", { class: "pitch", text: book.pitch }) : null,
+    pitch && book.description ? el("p", { class: "pitch", text: book.description }) : null,
     book.link && isHttps(book.link)
       ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
       : null,
@@ -361,7 +362,7 @@ function card(book, rank, readCount) {
     el("div", { class: "book-body" },
       el("h3", { text: book.title }),
       book.author ? el("p", { class: "author", text: book.author }) : null,
-      book.pitch ? el("p", { class: "pitch", text: book.pitch }) : null,
+      book.description ? el("p", { class: "pitch", text: book.description }) : null,
     ),
     rankBtn,
   );
@@ -540,7 +541,6 @@ function renderSheet() {
           : null,
       ),
     ),
-    book.pitch ? el("p", { class: "sheet-pitch", text: book.pitch }) : null,
     aboutBook(book),
     actions,
     manage,
@@ -548,7 +548,7 @@ function renderSheet() {
   if (focusKey) sheetEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
 }
 
-// Hardcover's description, under the member's own pitch. A long one opens
+// The description, from Hardcover or typed in. A long one opens
 // with "Show more"; the choice holds while the sheet re-renders.
 let aboutOpenFor = null;
 function aboutBook(book) {
@@ -1471,7 +1471,6 @@ async function restoreBook(id) {
 const form = {
   title: $("f-title"),
   author: $("f-author"),
-  pitch: $("f-pitch"),
   description: $("f-description"),
   link: $("f-link"),
   hcRating: $("f-hc-rating"),
@@ -1499,7 +1498,6 @@ function openForm(book = null) {
   $("save-form").textContent = book ? "Save changes" : "Add book";
   form.title.value = book?.title || "";
   form.author.value = book?.author || "";
-  form.pitch.value = book?.pitch || "";
   form.description.value = book?.description || "";
   form.link.value = book?.link || "";
   form.cover = book?.cover_url || null;
@@ -1677,7 +1675,6 @@ async function saveForm(event) {
   const row = {
     title,
     author: form.author.value.trim() || null,
-    pitch: form.pitch.value.trim() || null,
     description: form.description.value.trim() || null,
     link: link || null,
     cover_url: !form.coverOff && isCoverUrl(form.cover) ? form.cover : null,
