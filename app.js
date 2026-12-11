@@ -148,15 +148,21 @@ let prevCounts = new Map();
 
 function render() {
   $("loading").hidden = true;
+  $("reading").removeAttribute("aria-busy");
+  $("board").removeAttribute("aria-busy");
   const { counts, mine, readers, iRead } = tallies();
 
   const left = Math.max(0, MAX - mine.size);
   const pill = $("stars-left");
   pill.hidden = !state.canWrite;
   if (state.canWrite) {
+    // The widest label sits hidden in the same cell, so the count changing never resizes the pill.
     pill.replaceChildren(
       el("span", { class: "dots", "aria-hidden": "true", text: "★".repeat(left) + "☆".repeat(MAX - left) }),
-      `${left} ${left === 1 ? "star" : "stars"} left`,
+      el("span", { class: "stack" },
+        el("span", { text: `${left} ${left === 1 ? "star" : "stars"} left` }),
+        el("span", { class: "ghost", "aria-hidden": "true", text: `${MAX} stars left` }),
+      ),
     );
   }
 
@@ -465,7 +471,9 @@ function renderSheet() {
           onclick: () => {
             if (!sheetArmedRemove) { sheetArmedRemove = true; renderSheet(); return; }
             const b = book; closeSheet(); removeBook(b);
-          } }, sheetArmedRemove ? "Remove?" : "Remove"),
+          } }, el("span", { class: "stack" },
+            el("span", { text: sheetArmedRemove ? "Remove?" : "Remove" }),
+            el("span", { class: "ghost", "aria-hidden": "true", text: "Remove?" }))),
       )
     : null;
 
@@ -793,7 +801,8 @@ function showCover(status) {
   preview.replaceWith(fresh);
   $("cover-status").textContent = status;
   const toggle = $("cover-toggle");
-  toggle.hidden = !form.cover;
+  // Kept in the layout either way, so the button appearing moves nothing.
+  toggle.style.visibility = form.cover ? "visible" : "hidden";
   toggle.textContent = form.coverOff ? "Use cover" : "Don't use cover";
 }
 
@@ -908,6 +917,9 @@ async function start() {
   try {
     await load();
   } catch {
+    $("reading").replaceChildren();
+    $("board").replaceChildren();
+    $("loading").hidden = false;
     $("loading").textContent = "Couldn't load the shelf. The database may be asleep. Try again in a minute.";
     return;
   }

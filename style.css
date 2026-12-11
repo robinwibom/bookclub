@@ -1,3 +1,26 @@
+/* ---------- font fallbacks ---------- */
+
+/* Fallbacks sized to the web fonts' measured metrics, so the page lays out the
+   same before and after Fraunces and Inter arrive. Numbers come from the font
+   files (Fraunces 600 vs Georgia Bold, Inter 400 vs Arial); don't guess them. */
+@font-face {
+  font-family: "Fraunces Fallback";
+  src: local("Georgia Bold"), local("Georgia-Bold"), local("Gelasio Bold"), local("Gelasio");
+  font-weight: 100 900;
+  size-adjust: 92.92%;
+  ascent-override: 105.25%;
+  descent-override: 27.44%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("LiberationSans");
+  size-adjust: 107.16%;
+  ascent-override: 90.40%;
+  descent-override: 22.51%;
+  line-gap-override: 0%;
+}
+
 /* ---------- themes ---------- */
 
 :root {
@@ -5,7 +28,7 @@
   --read-ink: #5a3d86;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
-  --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --sans: "Inter", "Inter Fallback", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --focus: #2f6fb5;
   --radius: 10px;
   --card-radius: 14px;
@@ -26,7 +49,7 @@
   --star-soft: #f6e5c4;
   --read-soft: #e9e1f3;
   --read-ink: #5a3d86;
-  --serif: "Fraunces", Georgia, serif;
+  --serif: "Fraunces", "Fraunces Fallback", Georgia, serif;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -77,7 +100,7 @@
   --star-soft: #3a3220;
   --read-soft: #2f2a40;
   --read-ink: #c9b6ee;
-  --serif: "Fraunces", Georgia, serif;
+  --serif: "Fraunces", "Fraunces Fallback", Georgia, serif;
   --focus: #8ab8f0;
   color-scheme: dark;
 }
@@ -129,6 +152,24 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; letter-spacing: -0.01em; }
 .stars-left { font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stars-left .dots { color: var(--star); letter-spacing: 1px; margin-right: 6px; }
 
+/* Two labels in one grid cell: the cell is always as wide as the widest. */
+.stack { display: inline-grid; }
+.stack > * { grid-area: 1 / 1; }
+.stack > .ghost { visibility: hidden; }
+
+/* ---------- loading skeletons ---------- */
+
+/* Built from the real card markup with real text sizes, so they are the cards' size. */
+.skeleton { pointer-events: none; }
+.skeleton .cover { background: var(--line); box-shadow: none; }
+.skeleton .sk {
+  color: transparent; background: var(--line); border-radius: 4px;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.skeleton .book-foot .sk-btn { color: transparent; background: var(--line); border-color: transparent; }
+.skeleton .pitch { color: transparent; }
+.skeleton .read-badge-dot { display: none; }
+
 /* ---------- buttons ---------- */
 
 .btn {
@@ -167,6 +208,7 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; letter-spacing: -0.01em; }
 .form-grid { display: grid; grid-template-columns: minmax(0, 1fr) 140px; gap: 20px; }
 .form-fields { display: flex; flex-direction: column; gap: 12px; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 500; color: var(--ink-2); }
+.label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .optional { font-weight: 400; color: var(--ink-3); }
 input, textarea {
   font: inherit; font-size: 16px; color: var(--ink);
@@ -175,9 +217,10 @@ input, textarea {
 }
 textarea { resize: vertical; min-height: 76px; }
 input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0; border-color: transparent; }
-.field-error { color: #b3261e; font-size: 13px; margin-top: -6px; }
+.field-error { color: #b3261e; font-size: 13px; font-weight: 500; }
 .cover-pick { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
-.cover-status { margin: 0; font-size: 12px; color: var(--ink-3); }
+/* Room for the longest status (three lines), so the text changing moves nothing. */
+.cover-status { margin: 0; width: 100%; font-size: 12px; line-height: 16px; min-height: 48px; color: var(--ink-3); }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 
 /* ---------- covers ---------- */

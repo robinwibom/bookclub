@@ -27,25 +27,23 @@
       <form id="book-form" novalidate>
         <div class="form-grid">
           <div class="form-fields">
-            <label>Title
+            <label><span class="label-row">Title <span id="f-title-error" class="field-error" hidden>Add a title first.</span></span>
               <input id="f-title" name="title" maxlength="200" autocomplete="off" placeholder="The Left Hand of Darkness" required>
             </label>
-            <span id="f-title-error" class="field-error" hidden>Add a title first.</span>
             <label>Author
               <input id="f-author" name="author" maxlength="200" autocomplete="off" placeholder="Ursula K. Le Guin">
             </label>
             <label>Why read it?
               <textarea id="f-pitch" name="pitch" maxlength="1000" rows="3" placeholder="A short pitch for the group"></textarea>
             </label>
-            <label><span>Link <span class="optional">(optional)</span></span>
+            <label><span class="label-row"><span>Link <span class="optional">(optional)</span></span><span id="f-link-error" class="field-error" hidden>Start with https://</span></span>
               <input id="f-link" name="link" maxlength="500" inputmode="url" autocomplete="off" placeholder="https://www.goodreads.com/…">
             </label>
-            <span id="f-link-error" class="field-error" hidden>Links need to start with https://</span>
           </div>
           <div class="cover-pick">
             <div id="cover-preview" class="cover cover-lg"><span>No cover</span></div>
             <p id="cover-status" class="cover-status">The cover is looked up from the title.</p>
-            <button id="cover-toggle" class="btn btn-quiet btn-sm" type="button" hidden>Don't use cover</button>
+            <button id="cover-toggle" class="btn btn-quiet btn-sm" type="button" style="visibility: hidden">Don't use cover</button>
           </div>
         </div>
         <div class="form-actions">
@@ -55,16 +53,52 @@
       </form>
     </section>
 
-    <div id="loading" class="loading">Loading…</div>
+    <div id="loading" class="loading" role="status" hidden></div>
 
     <section id="reading-section" class="section" aria-labelledby="reading-title">
       <h2 id="reading-title" class="section-title">Reading now</h2>
-      <div id="reading" class="reading"></div>
+      <div id="reading" class="reading" aria-busy="true">
+        <article class="book book-reading skeleton" data-id="skeleton-reading" aria-hidden="true">
+          <div class="cover cover-lg"></div>
+          <div class="book-body">
+            <p class="since"><span class="sk">Since 2 Dec</span></p>
+            <h3><span class="sk">Station Eleven</span></h3>
+            <p class="author"><span class="sk">Emily St. John Mandel</span></p>
+            <p class="pitch"><span class="sk">A travelling theatre troupe after the collapse, our pick for this month and the next</span></p>
+            <div class="book-foot"><span class="btn btn-primary btn-sm sk-btn">Finished it</span></div>
+          </div>
+        </article>
+      </div>
     </section>
 
     <section class="section" aria-labelledby="board-title">
       <h2 id="board-title" class="section-title">Suggestions</h2>
-      <div id="board" class="board"></div>
+      <div id="board" class="board" aria-busy="true">
+        <article class="book skeleton" data-id="skeleton-1" aria-hidden="true">
+          <div class="cover-wrap"><div class="cover"></div></div>
+          <div class="book-body">
+            <h3><span class="sk">The Left Hand of</span></h3>
+            <p class="author"><span class="sk">Ursula K. Le Guin</span></p>
+            <p class="pitch"><span class="sk">A short pitch for the group about why this one is worth reading next month</span></p>
+          </div>
+        </article>
+        <article class="book skeleton" data-id="skeleton-2" aria-hidden="true">
+          <div class="cover-wrap"><div class="cover"></div></div>
+          <div class="book-body">
+            <h3><span class="sk">Klara and the Sun</span></h3>
+            <p class="author"><span class="sk">Kazuo Ishiguro</span></p>
+            <p class="pitch"><span class="sk">A short pitch for the group about why this one is worth reading next month</span></p>
+          </div>
+        </article>
+        <article class="book skeleton" data-id="skeleton-3" aria-hidden="true">
+          <div class="cover-wrap"><div class="cover"></div></div>
+          <div class="book-body">
+            <h3><span class="sk">Piranesi</span></h3>
+            <p class="author"><span class="sk">Susanna Clarke</span></p>
+            <p class="pitch"><span class="sk">A short pitch for the group about why this one is worth reading next month</span></p>
+          </div>
+        </article>
+      </div>
     </section>
 
     <section id="shelf-section" class="section" aria-labelledby="shelf-title" hidden>
