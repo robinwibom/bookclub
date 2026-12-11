@@ -951,3 +951,22 @@ a.trio-label { width: fit-content; margin-inline: auto; text-decoration: underli
 
 @media (prefers-reduced-motion: reduce) {
     }
+
+/* ---------- phone header ---------- */
+
+/* On phones the title stays on one line and the header gives its height back to the page:
+   a smaller title, less air above, and the name chip shrinks to its avatar (the name stays in its aria-label). */
+@media (max-width: 560px) {
+  .top { padding: 18px 20px 16px; gap: 12px; }
+  .top h1 { font-size: 26px; white-space: nowrap; }
+  [data-theme="editorial"] .top h1 { font-size: 34px; }
+  .top-actions { flex: none; }
+  .account-btn { width: 36px; padding: 0; justify-content: center; }
+  .account-name { display: none; }
+}
+/* The smallest phones: a step smaller again, so a header button added later still fits. */
+@media (max-width: 350px) {
+  .top { gap: 8px; }
+  .top h1 { font-size: 22px; }
+  [data-theme="editorial"] .top h1 { font-size: 28px; }
+}
