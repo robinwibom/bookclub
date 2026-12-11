@@ -795,6 +795,15 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
 .score-box .more { display: inline-block; margin-top: 4px; font-size: 13px; }
 
 .tile-hint { color: var(--ink-3); }
+.tile-blurb {
+  margin: 3px 0 0; font-size: 12px; line-height: 16px; color: var(--ink-2); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+/* Step one of rating: the pick, then the button that locks it in. */
+.lock-row { margin-top: 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.lock-row .btn:disabled { opacity: 0.45; cursor: default; }
+.lock-note { margin: 0; font-size: 13px; color: var(--ink-3); }
+.stars-locked { cursor: default; }
 .compare-hidden {
   margin-top: 20px; padding: 16px; border: 1px dashed var(--line); border-radius: 14px;
   display: flex; flex-direction: column; align-items: flex-start; gap: 6px;

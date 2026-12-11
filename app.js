@@ -623,6 +623,7 @@ function readTile(book) {
       el("h3", { text: book.title }),
       book.author ? el("p", { class: "author", text: book.author }) : null,
       book.finished_at ? el("p", { class: "since", text: fmt(monthYear, book.finished_at) }) : null,
+      book.description ? el("p", { class: "tile-blurb", text: book.description }) : null,
       parts.length ? el("p", { class: "tile-scores" }, starGlyph(), el("span", { text: parts.join(" · ") })) : null,
       hint ? el("p", { class: "tile-scores tile-hint", text: hint }) : null,
     ),
@@ -674,11 +675,15 @@ const starGlyph = () => el("span", { class: "star-glyph", "aria-hidden": "true" 
 let ratingSaving = false;
 let rateDragging = false;
 
-// The club's and Hardcover's scores stay hidden until you've rated the book
-// (or said you didn't read it), so they can't sway your own rating.
+// Rating is two steps. First you pick stars, which only you see; then "Lock in"
+// saves them. The club's and Hardcover's scores stay hidden until you've
+// locked in (or said you didn't read it), so they can't sway your own rating.
+// A locked rating can't be changed from the sheet.
 const scoresVisible = (bookId) => state.myRatings.has(bookId);
 // The book whose scores were hidden when its sheet opened, so they can fade in once.
 let revealPending = null;
+// Stars picked but not locked in yet, for one book.
+let draft = { bookId: null, score: null };
 
 function rememberLater(bookId) {
   try { sessionStorage.setItem(`rate-later-${bookId}`, "1"); } catch { /* private mode: it just asks again */ }
@@ -743,9 +748,9 @@ async function skipRating(book, { close = true } = {}) {
 }
 
 // Five stars: tap the left or right half of a star, drag across, or use the
-// arrow keys in steps of 0.5. The 0 button gives a real zero; Clear takes the
-// rating back.
-function starControl(book, value) {
+// arrow keys in steps of 0.5. The 0 button gives a real zero; Clear empties
+// the pick. onPick gets each settled choice.
+function starControl(book, value, onPick) {
   const stars = (cls) => el("span", { class: cls }, ...Array.from({ length: 5 }, () => starSvg(34)));
   const fill = stars("stars-fill");
   const num = el("span", { class: "rate-num", "aria-hidden": "true" });
@@ -779,7 +784,7 @@ function starControl(book, value) {
   const release = (e, keep) => {
     if (!rateDragging) return;
     rateDragging = false;
-    if (keep && shown !== value) rateBook(book.id, shown);
+    if (keep && shown !== value) onPick(shown);
     else if (!keep) show(value);
   };
   slider.addEventListener("pointerup", (e) => release(e, true));
@@ -796,20 +801,32 @@ function starControl(book, value) {
     e.preventDefault();
     show(v);
     clearTimeout(keyTimer);
-    keyTimer = setTimeout(() => { if (shown !== value) rateBook(book.id, shown); }, 500);
+    keyTimer = setTimeout(() => { if (shown !== value) onPick(shown); }, 500);
   });
 
   return el("div", { class: "rate-row" },
     el("button", {
       class: "zero-btn", type: "button", "data-key": "rate-zero", "aria-pressed": String(value === 0),
-      "aria-label": "Rate 0 out of 5", onclick: () => rateBook(book.id, 0),
+      "aria-label": "Rate 0 out of 5", onclick: () => onPick(0),
     }, "0"),
     slider,
     num,
     value != null
       ? el("button", { class: "btn btn-quiet btn-sm rate-clear", type: "button", "data-key": "rate-clear",
-          onclick: () => rateBook(book.id, null) }, "Clear")
+          onclick: () => onPick(null) }, "Clear")
       : null,
+  );
+}
+
+// A locked-in rating: the same stars, read-only.
+function lockedStars(score) {
+  const stars = (cls) => el("span", { class: cls }, ...Array.from({ length: 5 }, () => starSvg(34)));
+  const fill = stars("stars-fill");
+  fill.style.clipPath = `inset(0 ${100 - (score / 5) * 100}% 0 0)`;
+  return el("div", { class: "rate-row" },
+    el("div", { class: "stars stars-locked", role: "img", "aria-label": `You rated it ${scoreText(score)} out of 5` },
+      stars("stars-base"), fill),
+    el("span", { class: "rate-num", "aria-hidden": "true", text: scoreText(score) }),
   );
 }
 
@@ -829,11 +846,27 @@ function renderReadSheet(book) {
   const { readers } = tallies();
   const focusKey = sheetEl.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
 
+  const locked = mine?.score != null;
+  const picked = draft.bookId === book.id ? draft.score : null;
+  const pick = (v) => { draft = { bookId: book.id, score: v }; renderSheet(); };
+  const lockIn = () => {
+    if (picked == null) return;
+    draft = { bookId: null, score: null };
+    rateBook(book.id, picked);
+  };
   const rate = el("section", { class: "rate", "aria-labelledby": "rate-title" },
-    el("h3", { id: "rate-title", class: "rate-title", text: prompt ? "What did you think?" : "Your rating" }),
-    state.canWrite
-      ? starControl(book, mine?.score ?? null)
-      : el("p", { class: "rate-note", text: "Rating is switched off right now." }),
+    el("h3", { id: "rate-title", class: "rate-title", text: locked ? "Your rating" : prompt ? "What did you think?" : "Your rating" }),
+    !state.canWrite
+      ? el("p", { class: "rate-note", text: "Rating is switched off right now." })
+      : locked
+        ? lockedStars(mine.score)
+        : starControl(book, picked, pick),
+    state.canWrite && !locked
+      ? el("div", { class: "lock-row" },
+          el("button", { class: "btn btn-primary", type: "button", "data-key": "rate-lock", disabled: picked == null,
+            onclick: lockIn }, picked == null ? "Pick your stars" : `Lock in ${scoreText(picked)}`),
+          el("p", { class: "lock-note", text: "Once locked in, you'll see the club's and Hardcover's ratings. You can't change it after." }))
+      : null,
     mine?.skipped && !prompt ? el("p", { class: "rate-note", text: "You said you didn't read it. Rate it any time if you do." }) : null,
   );
 
@@ -851,7 +884,7 @@ function renderReadSheet(book) {
   } else {
     revealPending = book.id;
     compare = el("div", { class: "compare-hidden" },
-      el("p", { text: "Rate it first. Then you'll see how the club and Hardcover rated it." }),
+      el("p", { text: "Lock in your rating to see how the club and Hardcover rated it." }),
       !prompt && state.canWrite
         ? el("button", { class: "btn btn-quiet btn-sm", type: "button", "data-key": "rate-skip-inline",
             onclick: () => withMember(() => skipRating(book, { close: false })) }, "I didn't read it")
@@ -862,7 +895,7 @@ function renderReadSheet(book) {
   const rated = mine?.score != null;
   const promptActions = prompt && state.canWrite
     ? el("div", { class: "rate-actions" },
-        el("button", { class: "btn btn-quiet", type: "button", "data-key": "rate-skip", onclick: () => skipRating(book) }, "I didn't read it"),
+        rated ? null : el("button", { class: "btn btn-quiet", type: "button", "data-key": "rate-skip", onclick: () => skipRating(book) }, "I didn't read it"),
         el("button", { class: "btn btn-primary", type: "button", "data-key": "rate-done",
           onclick: () => { if (!rated) rememberLater(book.id); closeSheet(); } }, rated ? "Done" : "Later"),
       )
