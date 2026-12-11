@@ -1550,8 +1550,6 @@ const form = {
   linkSeq: 0,
 };
 
-const LINK_HINT = "Fills in the title, author, pages, cover and description.";
-const coverSource = (url) => (url?.startsWith("https://assets.hardcover.app/") ? "Cover from the link" : "Cover from Open Library");
 
 function openForm(book = null) {
   if (!state.canWrite) return;
@@ -1570,7 +1568,7 @@ function openForm(book = null) {
   form.hcUrl = null;
   form.linkSeq++;
   clearTimeout(linkTimer);
-  $("link-status").textContent = LINK_HINT;
+  $("link-status").textContent = "";
   // Read books also carry the Hardcover rating, which anyone can correct here.
   const isRead = book?.status === "read";
   const showHc = isRead && scoresVisible(book.id);
@@ -1587,7 +1585,7 @@ function openForm(book = null) {
   state.armedDelete = null;
   formCard.hidden = false;
   render();
-  showCover(form.cover ? coverSource(form.cover) : "The cover is looked up from the title.");
+  showCover("");
   formCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
   // A new suggestion starts at the link, the quickest way in.
   (book ? form.title : form.link).focus({ preventScroll: true });
@@ -1636,7 +1634,7 @@ async function lookupCover(title, author) {
     const hit = (data.docs || []).find((d) => Number.isInteger(d.cover_i));
     form.cover = hit ? `https://covers.openlibrary.org/b/id/${hit.cover_i}-M.jpg` : null;
     form.coverOff = false;
-    showCover(hit ? "Cover from Open Library" : "No cover found. You can save without one.");
+    showCover(hit ? "" : "No cover found. You can save without one.");
   } catch {
     if (seq !== form.lookupSeq) return;
     showCover("Couldn't reach Open Library. You can save without a cover.");
@@ -1657,7 +1655,7 @@ function onLinkInput(e) {
   const url = form.link.value.trim();
   if (!BOOK_LINK.test(url)) {
     form.linkSeq++;
-    $("link-status").textContent = url && isHttps(url) ? "Only Goodreads and Hardcover links fill in the form." : LINK_HINT;
+    $("link-status").textContent = url && isHttps(url) ? "Only Goodreads and Hardcover links fill in the form." : "";
     // The link that gave the cover is gone: the title picks the cover again.
     if (form.coverFromLink && !url) {
       form.coverFromLink = false;
@@ -1702,7 +1700,7 @@ async function lookupLink(url) {
     form.cover = data.cover_url;
     form.coverOff = false;
     form.coverFromLink = true;
-    showCover("Cover from the link");
+    showCover("");
   } else {
     form.coverFromLink = false;
     queueCoverLookup();
@@ -1803,7 +1801,7 @@ $("hc-lookup").addEventListener("click", async () => {
 });
 $("cover-toggle").addEventListener("click", () => {
   form.coverOff = !form.coverOff;
-  showCover(form.coverOff ? "Saving without a cover" : coverSource(form.cover));
+  showCover(form.coverOff ? "Saving without a cover" : "");
 });
 $("book-form").addEventListener("submit", saveForm);
 $("cancel-form").addEventListener("click", closeForm);
