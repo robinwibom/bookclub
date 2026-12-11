@@ -1284,8 +1284,12 @@ function addToRanking(bookId) {
       return;
     }
     const book = state.books.find((b) => b.id === bookId);
+    // Read the cover before render moves anything, so the copy starts where it really is.
+    const from = document.querySelector(`#board article.book[data-id="${CSS.escape(bookId)}"] .cover`);
+    const fromRect = from?.getBoundingClientRect();
     setRanking([...list, bookId], { announce: `${book?.title} added as number ${list.length + 1}` });
     popRank(bookId);
+    if (from) flyToSlot(bookId, from, fromRect);
   });
 }
 
@@ -1302,6 +1306,63 @@ function popRank(bookId) {
     [{ transform: "scale(0.6)" }, { transform: "none" }],
     { duration: 260, easing: "cubic-bezier(0.23, 1, 0.32, 1)" },
   );
+}
+
+// A copy of the cover glides from the card into its slot in the bar, so you
+// see where your pick went. The slot stays empty until the copy lands.
+const inFlight = new Set();
+const slotFor = (bookId) => {
+  const i = myRanking().indexOf(bookId);
+  return i < 0 ? null : $("topbar-slots").children[i] || null;
+};
+// Re-renders redraw the bar mid-flight; keep the waiting slot looking empty.
+afterRender.push(() => {
+  for (const id of inFlight) slotFor(id)?.classList.replace("filled", "awaiting");
+});
+
+function flyToSlot(bookId, from, r) {
+  const slot = slotFor(bookId);
+  if (reduceMotion.matches || !slot || $("topbar").hidden || !r?.width) return;
+  const t = slot.getBoundingClientRect();
+  if (r.bottom < 0 || r.top > innerHeight) return;
+  // Lands a touch large, then the slot settles down to size: the second beat.
+  const LAND = 1.08;
+  const k = (t.width / r.width) * LAND;
+  const dx = t.left + t.width / 2 - (r.left + r.width / 2);
+  const dy = t.top + t.height / 2 - (r.top + r.height / 2);
+
+  // Two layers so x and y can ease differently: the path bends gently downward.
+  const ghost = from.cloneNode(true);
+  ghost.removeAttribute("aria-hidden");
+  Object.assign(ghost.style, { width: `${r.width}px`, height: `${r.height}px`, margin: "0" });
+  const inner = el("div", { class: "rank-flight-y" }, ghost);
+  const outer = el("div", { class: "rank-flight", "aria-hidden": "true" }, inner);
+  Object.assign(outer.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+  document.body.append(outer);
+
+  inFlight.add(bookId);
+  slot.classList.replace("filled", "awaiting");
+
+  const TRAVEL = 600;
+  outer.animate([{ transform: "none" }, { transform: `translateX(${dx}px)` }],
+    { duration: TRAVEL, easing: "cubic-bezier(0.33, 0, 0.2, 1)", fill: "forwards" });
+  const fly = inner.animate([
+    { transform: "none" },
+    { transform: `translateY(${dy}px) scale(${k})` },
+  ], { duration: TRAVEL, easing: "cubic-bezier(0.5, 0, 0.25, 1)", fill: "forwards" });
+
+  const land = () => {
+    inFlight.delete(bookId);
+    outer.remove();
+    const now = slotFor(bookId);
+    if (!now) return;
+    now.classList.replace("awaiting", "filled");
+    now.animate([{ transform: `scale(${LAND})` }, { transform: "none" }],
+      { duration: 380, easing: "cubic-bezier(0.33, 0, 0.2, 1)" });
+    now.querySelector(".mini-num")?.animate([{ opacity: 0 }, { opacity: 1 }],
+      { duration: 240, delay: 90, easing: "ease-out", fill: "backwards" });
+  };
+  fly.finished.then(land, land);
 }
 
 const rankSheetEl = byId("rank-sheet");
