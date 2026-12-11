@@ -20,7 +20,7 @@ const state = {
   editingId: null,
   formOpen: false,
   armedDelete: null,
-  moreOpen: null,
+  sheetId: null,
   pending: new Set(),
 };
 
@@ -197,6 +197,7 @@ function render() {
   for (const c of containers) animateNodes(c, before, counts);
   prevCounts = counts;
   firstPaint = false;
+  if (sheet.open) renderSheet();
 }
 
 // Put nodes in order without detaching the form card, so typing never loses focus.
@@ -290,7 +291,14 @@ function quietButton(label, key, onclick, extraClass = "") {
 
 function card(book, count, isMine, now, readCount, iHaveRead) {
   const busy = state.pending.has(book.id);
-  const armedRemove = state.armedDelete === book.id;
+
+  // The whole card opens the details sheet. The star and the read badge sit
+  // above that layer, so tapping them never opens the sheet.
+  const openBtn = el("button", {
+    class: "card-open", type: "button", "data-key": `open-${book.id}`,
+    "aria-label": `Open ${book.title}`, "aria-haspopup": "dialog",
+    onclick: () => openSheet(book.id),
+  });
 
   const starBtn = el("button", {
     class: "star-btn",
@@ -306,45 +314,178 @@ function card(book, count, isMine, now, readCount, iHaveRead) {
     el("span", { class: "count", text: String(count) }),
   );
 
-  // The footer shows the everyday actions. "⋯" swaps them for Edit and Remove.
-  const more = state.moreOpen === book.id;
-  let foot = [];
-  if (state.canWrite && more) {
-    foot = [
-      quietButton("Edit", `edit-${book.id}`, () => openForm(book)),
-      quietButton(armedRemove ? "Remove?" : "Remove", `remove-${book.id}`,
-        () => (armedRemove ? removeBook(book) : armDelete(book.id)), armedRemove ? "btn-armed" : ""),
-      el("span", { class: "spacer" }),
-      quietButton("Done", `more-${book.id}`, () => toggleMore(book.id)),
-    ];
-  } else if (state.canWrite) {
-    foot = [
-      el("button", {
-        class: "btn btn-quiet btn-sm read-toggle", type: "button", "data-key": `mark-${book.id}`,
+  const badge = state.canWrite
+    ? el("button", {
+        class: "read-badge", type: "button", "data-key": `mark-${book.id}`,
         "aria-pressed": String(iHaveRead),
+        "aria-label": iHaveRead ? `You've read ${book.title}. Tap to undo.` : `I've read ${book.title}`,
+        title: iHaveRead ? "You've read this" : "I've read this",
         onclick: () => toggleMark(book.id, iHaveRead),
-      }, iHaveRead ? "✓ I've read it" : "I've read it"),
-      el("span", { class: "spacer" }),
-      el("button", {
-        class: "btn btn-quiet btn-sm more-btn", type: "button", "data-key": `more-${book.id}`,
-        "aria-label": `More actions for ${book.title}`, onclick: () => toggleMore(book.id),
-      }, "⋯"),
-    ];
-  }
-
-  const readTag = readCount > 0
-    ? el("p", { class: "read-tag", text: `Read by ${readCount} ${readCount === 1 ? "person" : "people"}` })
+      }, el("span", { class: "read-badge-dot" }, bookIcon()))
     : null;
 
   return el("article", { class: "book" + (readCount > 0 ? " has-readers" : ""), "data-id": book.id },
-    starBtn,
-    coverNode(book.cover_url, book.title),
+    openBtn,
+    el("div", { class: "cover-wrap" }, coverNode(book.cover_url, book.title), badge),
     el("div", { class: "book-body" },
-      readTag,
-      ...bookText(book),
-      foot.length ? el("div", { class: "book-foot" }, ...foot) : null,
+      readCount > 0 ? el("p", { class: "read-tag", text: readByText(readCount) }) : null,
+      el("h3", { text: book.title }),
+      book.author ? el("p", { class: "author", text: book.author }) : null,
+      book.pitch ? el("p", { class: "pitch", text: book.pitch }) : null,
     ),
+    starBtn,
   );
+}
+
+const readByText = (n) => `Read by ${n} ${n === 1 ? "person" : "people"}`;
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+function bookIcon(size = 17) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  for (const [k, v] of Object.entries({ width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": "1.8", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  for (const d of ["M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z", "M4 20.5A2.5 2.5 0 0 0 6.5 23H20", "M9 10.5l2 2 4-4"]) {
+    const p = document.createElementNS(SVG_NS, "path");
+    p.setAttribute("d", d);
+    svg.append(p);
+  }
+  return svg;
+}
+
+/* ---------- details sheet ---------- */
+
+// A bottom sheet on phones and a centred panel on larger screens. It holds
+// everything a card leaves out: the full pitch, the link, labelled buttons,
+// and the rarely used Edit and Remove.
+const sheet = byId("sheet");
+let sheetArmedRemove = false;
+
+function openSheet(id) {
+  state.sheetId = id;
+  sheetArmedRemove = false;
+  renderSheet();
+  sheet.classList.remove("closing");
+  sheet.style.removeProperty("transform");
+  if (!sheet.open) sheet.showModal();
+  sheet.querySelector('[data-key^="sheet-star"]')?.focus({ preventScroll: true });
+}
+
+let closeTimer;
+function closeSheet() {
+  if (!sheet.open || sheet.classList.contains("closing")) return;
+  sheet.classList.add("closing");
+  sheet.style.removeProperty("transform");
+  clearTimeout(closeTimer);
+  closeTimer = setTimeout(() => {
+    sheet.close();
+    sheet.classList.remove("closing");
+    const id = state.sheetId;
+    state.sheetId = null;
+    document.querySelector(`[data-key="open-${CSS.escape(id || "")}"]`)?.focus({ preventScroll: true });
+  }, reduceMotion.matches ? 0 : 220);
+}
+
+sheet.addEventListener("cancel", (e) => { e.preventDefault(); closeSheet(); });
+sheet.addEventListener("click", (e) => {
+  // A click on the backdrop lands on the dialog itself, outside its box.
+  if (e.target !== sheet) return;
+  const r = sheet.getBoundingClientRect();
+  const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  if (!inside) closeSheet();
+});
+byId("sheet-close").addEventListener("click", closeSheet);
+
+// Drag the top of the sheet down to close it. A quick flick is enough.
+(() => {
+  let start = null;
+  const grip = byId("sheet-grip");
+  grip.addEventListener("pointerdown", (e) => {
+    if (!matchMedia("(max-width: 719px)").matches || e.target.closest("button")) return;
+    start = { y: e.clientY, t: performance.now() };
+    grip.setPointerCapture(e.pointerId);
+    sheet.classList.add("dragging");
+  });
+  grip.addEventListener("pointermove", (e) => {
+    if (!start) return;
+    const dy = e.clientY - start.y;
+    // Past the top it moves less the further you pull, instead of stopping dead.
+    const y = dy >= 0 ? dy : -Math.sqrt(-dy) * 2;
+    sheet.style.transform = `translateY(${y}px)`;
+  });
+  const end = (e) => {
+    if (!start) return;
+    const dy = e.clientY - start.y;
+    const velocity = Math.abs(dy) / Math.max(1, performance.now() - start.t);
+    start = null;
+    sheet.classList.remove("dragging");
+    if (dy > 120 || (dy > 10 && velocity > 0.11)) closeSheet();
+    else sheet.style.removeProperty("transform");
+  };
+  grip.addEventListener("pointerup", end);
+  grip.addEventListener("pointercancel", end);
+})();
+
+function renderSheet() {
+  if (!state.sheetId) return;
+  const book = state.books.find((b) => b.id === state.sheetId && b.status === "suggested");
+  if (!book) { if (sheet.open) closeSheet(); return; }
+
+  const { counts, mine, readers, iRead } = tallies();
+  const count = counts.get(book.id) || 0;
+  const isMine = mine.has(book.id);
+  const readCount = readers.get(book.id) || 0;
+  const iHaveRead = iRead.has(book.id);
+  const focusKey = sheet.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
+
+  const actions = state.canWrite
+    ? el("div", { class: "sheet-actions" },
+        el("button", {
+          class: "sheet-btn sheet-star", type: "button", "data-key": "sheet-star",
+          "aria-pressed": String(isMine),
+          "aria-label": `${isMine ? "Take back your star from" : "Star"} ${book.title}, ${count} ${count === 1 ? "star" : "stars"}`,
+          onclick: () => toggleStar(book.id, isMine),
+        },
+          el("span", { class: "icon", "aria-hidden": "true", text: isMine ? "★" : "☆" }),
+          el("span", { class: "label", text: isMine ? "Starred" : "Star" }),
+          el("span", { class: "bubble count", "aria-hidden": "true", text: String(count) }),
+        ),
+        el("button", {
+          class: "sheet-btn sheet-read", type: "button", "data-key": "sheet-read",
+          "aria-pressed": String(iHaveRead),
+          onclick: () => toggleMark(book.id, iHaveRead),
+        }, bookIcon(18), el("span", { text: iHaveRead ? "You've read it" : "I've read it" })),
+      )
+    : null;
+
+  const manage = state.canWrite
+    ? el("div", { class: "sheet-manage" },
+        el("button", { class: "btn btn-quiet", type: "button", "data-key": "sheet-edit",
+          onclick: () => { const b = book; closeSheet(); setTimeout(() => openForm(b), reduceMotion.matches ? 0 : 230); } }, "Edit"),
+        el("button", { class: "btn btn-quiet sheet-remove" + (sheetArmedRemove ? " armed" : ""), type: "button", "data-key": "sheet-remove",
+          onclick: () => {
+            if (!sheetArmedRemove) { sheetArmedRemove = true; renderSheet(); return; }
+            const b = book; closeSheet(); removeBook(b);
+          } }, sheetArmedRemove ? "Remove?" : "Remove"),
+      )
+    : null;
+
+  byId("sheet-body").replaceChildren(
+    el("div", { class: "sheet-head" },
+      coverNode(book.cover_url, book.title, "cover cover-lg sheet-cover"),
+      el("div", { class: "sheet-meta" },
+        readCount > 0 ? el("p", { class: "read-tag", text: readByText(readCount) }) : null,
+        el("h2", { id: "sheet-title", text: book.title }),
+        book.author ? el("p", { class: "author", text: book.author }) : null,
+        book.link && isHttps(book.link)
+          ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
+          : null,
+      ),
+    ),
+    book.pitch ? el("p", { class: "sheet-pitch", text: book.pitch }) : null,
+    actions,
+    manage,
+  );
+  if (focusKey) sheet.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
 }
 
 function readingCard(book) {
@@ -387,14 +528,6 @@ function readTile(book) {
       book.finished_at ? el("p", { class: "since", text: fmt(monthYear, book.finished_at) }) : null,
     ),
   );
-}
-
-function toggleMore(id) {
-  state.moreOpen = state.moreOpen === id ? null : id;
-  state.armedDelete = null;
-  render();
-  // Keep keyboard focus on the button that toggles the row.
-  document.querySelector(`[data-key="more-${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
 }
 
 /* ---------- "I've read it" ---------- */
@@ -489,7 +622,6 @@ async function startReading(book) {
   state.books = state.books.map((b) =>
     b.id === book.id ? { ...b, status: "reading", started_at: stamp, finished_at: null } : b);
   state.stars = [];
-  state.moreOpen = null;
   render();
 
   const { error } = await db.rpc("start_reading", { p_book: book.id });
@@ -638,7 +770,6 @@ function openForm(book = null) {
   $("f-link-error").hidden = true;
   state.formOpen = true;
   state.armedDelete = null;
-  state.moreOpen = null;
   formCard.hidden = false;
   render();
   showCover(form.cover ? "Cover from Open Library" : "The cover is looked up from the title.");
