@@ -812,7 +812,7 @@ function starControl(book, value, onPick, { caption = "Tap or drag the stars", t
 
   return el("div", { class: "rate-stars" },
     slider,
-    el("p", { class: "rate-caption" }, num, trailing),
+    el("p", { class: "rate-caption" }, num, ...[trailing].flat()),
   );
 }
 
@@ -857,12 +857,18 @@ function renderReadSheet(book) {
         disabled: picked == null, onclick: confirm }, "Vote"),
     ];
   } else {
-    // Changing your stars after voting puts a small Update button on the caption line.
-    const update = changed
+    // The caption line names your score and carries its one action: Update
+    // when you've changed the stars, otherwise a small Remove that takes the
+    // rating back (the sheet returns to step one, scores hidden).
+    const trailing = changed
       ? el("button", { class: "btn btn-primary btn-sm rate-update", type: "button", "data-key": "rate-confirm", onclick: confirm },
           saved == null ? "Vote" : "Update")
-      : null;
-    body = [starControl(book, picked ?? saved, pick, { caption: "You said you didn't read it", trailing: update })];
+      : saved != null
+        ? [el("span", { class: "rate-sep", "aria-hidden": "true", text: "·" }),
+           el("button", { class: "rate-remove", type: "button", "data-key": "rate-remove", "aria-label": "Remove my rating",
+             onclick: () => { draft = { bookId: null, score: null }; rateBook(book.id, null); } }, "Remove")]
+        : null;
+    body = [starControl(book, picked ?? saved, pick, { caption: "You said you didn't read it", trailing })];
   }
 
   let trio = null;
@@ -897,15 +903,9 @@ function renderReadSheet(book) {
               onclick: () => { rememberLater(book.id); closeSheet(); } }, "Later")
           : null,
       )
-    : step === "result" && (prompt || saved != null)
+    : step === "result" && prompt
       ? el("div", { class: "rate-actions" },
-          // Taking your rating back returns the sheet to step one, scores hidden.
-          saved != null
-            ? el("button", { class: "btn btn-quiet", type: "button", "data-key": "rate-remove",
-                onclick: () => { draft = { bookId: null, score: null }; rateBook(book.id, null); } }, "Remove my rating")
-            : null,
-          el("span", { class: "spacer" }),
-          prompt ? el("button", { class: "btn btn-primary", type: "button", "data-key": "rate-done", onclick: closeSheet }, "Done") : null)
+          el("button", { class: "btn btn-primary", type: "button", "data-key": "rate-done", onclick: closeSheet }, "Done"))
       : null;
 
   const manage = state.canWrite && !prompt
