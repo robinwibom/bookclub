@@ -243,8 +243,9 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
    author in a narrow column, on phones too. */
 .field-pair.author-pages { grid-template-columns: minmax(0, 1fr) 120px; }
 .link-field { display: flex; flex-direction: column; gap: 4px; }
-/* Two lines kept free, so a longer message moves nothing below it. */
-.link-status { margin: 0; font-size: 12px; line-height: 16px; min-height: 32px; color: var(--ink-3); }
+/* Only shows while a pasted link is looked up, or when it can't be. */
+.link-status { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.link-status:empty { display: none; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 
 /* ---------- covers ---------- */
