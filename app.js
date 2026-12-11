@@ -372,13 +372,14 @@ const readByText = (n) => `Read by ${n} ${n === 1 ? "person" : "people"}`;
 
 // "Read by" sits on the cover, which never changes size, so it can appear and
 // disappear without moving anything around it.
-function coverWithReaders(book, readCount, cls) {
+function coverWithReaders(book, readCount, cls, reveal = null) {
+  const rise = reveal ? " " + reveal : "";
   return el("div", { class: "cover-wrap" },
     coverNode(book.cover_url, book.title, cls),
     ...(readCount > 0
       ? [
-          el("span", { class: "read-fade", "aria-hidden": "true" }),
-          el("span", { class: "read-band", title: readByText(readCount) }, bookIcon(12), el("span", { text: `Read by ${readCount}` })),
+          el("span", { class: "read-fade" + rise, "aria-hidden": "true" }),
+          el("span", { class: "read-band" + rise, title: readByText(readCount) }, bookIcon(12), el("span", { text: `Read by ${readCount}` })),
         ]
       : []),
   );
@@ -478,7 +479,7 @@ function openSheet(id, { prompt = false } = {}) {
   state.sheetPrompt = prompt;
   sheetArmedRemove = false;
   revealPending = null;
-  revealReaders(600);
+  readersReveal = "rise";
   renderSheet();
   sheet.show();
   sheetEl.querySelector('[data-key="sheet-rank"], [data-key="rate-stars"]')?.focus({ preventScroll: true });
@@ -486,14 +487,14 @@ function openSheet(id, { prompt = false } = {}) {
 const closeSheet = () => sheet.close();
 
 // The "Read by" band rises onto the sheet's cover as a second beat after the
-// sheet itself. The sheet re-renders on every change, so the class that runs
-// the animation is only on for one pass and then taken off again.
-let readersRevealTimer;
-function revealReaders(ms, { now = false } = {}) {
-  clearTimeout(readersRevealTimer);
-  sheetEl.classList.add("reveal-readers");
-  sheetEl.classList.toggle("reveal-now", now);
-  readersRevealTimer = setTimeout(() => sheetEl.classList.remove("reveal-readers", "reveal-now"), ms);
+// sheet itself. The sheet re-renders on every change (a live update can land
+// mid-rise), so only the next render's band gets the animation; later renders
+// draw it settled instead of replaying it.
+let readersReveal = null;
+function takeReadersReveal() {
+  const r = readersReveal;
+  readersReveal = null;
+  return r;
 }
 
 function renderSheet() {
@@ -544,7 +545,7 @@ function renderSheet() {
   // replaceChildren would print a null child as the word "null", so drop empty parts first.
   byId("sheet-body").replaceChildren(...[
     el("div", { class: "sheet-head" },
-      coverWithReaders(book, readCount, "cover cover-lg sheet-cover"),
+      coverWithReaders(book, readCount, "cover cover-lg sheet-cover", takeReadersReveal()),
       el("div", { class: "sheet-meta" },
         el("h2", { id: "sheet-title", text: book.title }),
         book.author ? el("p", { class: "author", text: book.author }) : null,
@@ -649,7 +650,7 @@ async function toggleMark(bookId, has) {
   state.pending.add("m" + bookId);
   const before = state.marks;
   // Marking a book nobody had read yet puts the band on the cover: let it rise.
-  if (!has && sheet.open && state.sheetId === bookId && !before.some((m) => m.book_id === bookId)) revealReaders(500, { now: true });
+  if (!has && sheet.open && state.sheetId === bookId && !before.some((m) => m.book_id === bookId)) readersReveal = "rise now";
   state.marks = has
     ? state.marks.filter((m) => !(m.device_id === state.me && m.book_id === bookId))
     : [...state.marks, { device_id: state.me, book_id: bookId }];
@@ -930,7 +931,7 @@ function renderReadSheet(book) {
 
   byId("sheet-body").replaceChildren(...[
     el("div", { class: "sheet-head" },
-      coverWithReaders(book, readers.get(book.id) || 0, "cover cover-lg sheet-cover"),
+      coverWithReaders(book, readers.get(book.id) || 0, "cover cover-lg sheet-cover", takeReadersReveal()),
       el("div", { class: "sheet-meta" },
         prompt ? el("p", { class: "since", text: "Just finished" }) : null,
         el("h2", { id: "sheet-title", text: book.title }),
