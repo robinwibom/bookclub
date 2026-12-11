@@ -13,6 +13,7 @@ create table public.members (
   locked_until    timestamptz,
   created_at      timestamptz not null default now()
 );
+alter table public.members add column if not exists hidden boolean not null default false;
 create unique index members_name_unique on public.members (lower(btrim(name)));
 
 create table public.member_devices (
@@ -149,8 +150,10 @@ begin
   if not public.is_admin() then raise exception 'NOT_ADMIN' using errcode = 'P0001'; end if;
   with live as (
     select r.member_id, r.position, r.book_id
-    from public.ranks r join public.books b on b.id = r.book_id
-    where b.status = 'suggested' and b.deleted_at is null
+    from public.ranks r
+    join public.books b on b.id = r.book_id
+    join public.members m on m.id = r.member_id
+    where b.status = 'suggested' and b.deleted_at is null and not m.hidden
   ), complete as (
     select member_id from live group by member_id
     having count(*) >= least(3, (select count(*) from public.books where status = 'suggested' and deleted_at is null))
@@ -173,6 +176,7 @@ begin
                m.id in (select member_id from complete) as complete,
                coalesce((select json_agg(b.title order by l.position) from live l join public.books b on b.id = l.book_id where l.member_id = m.id), '[]'::json) as ranking
         from public.members m
+        where not m.hidden
       ) p), '[]'::json)
   ) into result;
   return result;
@@ -220,3 +224,10 @@ grant execute on function public.current_member(), public.is_admin(), public.who
   public.start_reading(uuid), public.finish_reading(uuid) to authenticated;
 
 alter publication supabase_realtime add table public.ranks;
+
+-- ---------- Hidden members ----------
+-- A hidden member (the helper "admin" account) can see results but never
+-- counts: not in the people list, the done count or the points.
+-- admin_results above already skips hidden members.
+alter table public.members add column if not exists hidden boolean not null default false;
+update public.members set hidden = true where lower(btrim(name)) = 'admin';
