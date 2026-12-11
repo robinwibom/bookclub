@@ -73,6 +73,17 @@
     </section>
   </main>
 
+  <dialog id="confirm" class="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-list">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <ul id="confirm-list" class="confirm-list"></ul>
+      <div class="confirm-actions">
+        <button value="cancel" class="btn btn-quiet" type="submit" autofocus>Cancel</button>
+        <button id="confirm-ok" value="ok" class="btn btn-primary" type="submit"></button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast" role="status" aria-live="polite" hidden>
     <span id="toast-text"></span>
     <button id="toast-action" class="toast-action" type="button" hidden></button>

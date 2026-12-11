@@ -20,7 +20,6 @@ const state = {
   editingId: null,
   formOpen: false,
   armedDelete: null,
-  armedStart: null,
   moreOpen: null,
   pending: new Set(),
 };
@@ -293,7 +292,6 @@ function quietButton(label, key, onclick, extraClass = "") {
 function card(book, count, isMine, now, readCount, iHaveRead) {
   const busy = state.pending.has(book.id);
   const armedRemove = state.armedDelete === book.id;
-  const armedStart = state.armedStart === book.id;
 
   const starBtn = el("button", {
     class: "star-btn",
@@ -327,8 +325,7 @@ function card(book, count, isMine, now, readCount, iHaveRead) {
         "aria-pressed": String(iHaveRead),
         onclick: () => toggleMark(book.id, iHaveRead),
       }, iHaveRead ? "✓ I've read it" : "I've read it"),
-      quietButton(armedStart ? "Finish current and start?" : "Start reading", `start-${book.id}`,
-        () => startReading(book), armedStart ? "btn-armed-ok" : ""),
+      quietButton("Start reading", `start-${book.id}`, () => startReading(book)),
       el("span", { class: "spacer" }),
       el("button", {
         class: "btn btn-quiet btn-sm more-btn", type: "button", "data-key": `more-${book.id}`,
@@ -413,49 +410,77 @@ async function toggleMark(bookId, has) {
 
 /* ---------- reading ---------- */
 
-let startTimer;
+// A modal that spells out what a move does. Cancel has focus, so a stray
+// Enter or tap never moves a book.
+function confirmMove({ title, points, ok }) {
+  const dialog = $("confirm");
+  $("confirm-title").textContent = title;
+  $("confirm-list").replaceChildren(...points.map((p) => el("li", { text: p })));
+  $("confirm-ok").textContent = ok;
+  dialog.returnValue = "";
+  dialog.showModal();
+  dialog.querySelector('[value="cancel"]').focus();
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true });
+  });
+}
+$("confirm").addEventListener("click", (e) => {
+  // Clicking the backdrop cancels.
+  if (e.target === e.currentTarget) e.currentTarget.close("cancel");
+});
+
 async function startReading(book) {
   if (!state.canWrite) return;
   const prev = current();
-  if (prev && state.armedStart !== book.id) {
-    state.armedStart = book.id;
-    render();
-    clearTimeout(startTimer);
-    startTimer = setTimeout(() => { state.armedStart = null; render(); }, 5000);
-    return;
-  }
-  clearTimeout(startTimer);
-  state.armedStart = null;
+  const starCount = state.stars.length;
+  const confirmed = await confirmMove({
+    title: `Start reading “${book.title}”?`,
+    points: [
+      `It moves to Reading now.`,
+      prev ? `“${prev.title}” moves to Read.` : null,
+      starCount ? `All stars are cleared and everyone gets 3 new ones for the next round.` : `Everyone keeps 3 stars for the next round.`,
+    ].filter(Boolean),
+    ok: "Start reading",
+  });
+  if (!confirmed) return;
 
-  const snapshot = state.books;
+  const snapshot = { books: state.books, stars: state.stars };
   const stamp = new Date().toISOString();
   state.books = state.books.map((b) => {
     if (b.id === book.id) return { ...b, status: "reading", started_at: stamp, finished_at: null };
     if (prev && b.id === prev.id) return { ...b, status: "read", finished_at: stamp };
     return b;
   });
+  state.stars = [];
+  state.moreOpen = null;
   render();
 
   const { error } = await db.rpc("start_reading", { p_book: book.id });
   if (error) {
-    state.books = snapshot;
+    state.books = snapshot.books;
+    state.stars = snapshot.stars;
     render();
-    toast("Couldn't start the book. Try again.");
+    toast(String(error.message).includes("NOT_SUGGESTION")
+      ? "That book isn't a suggestion anymore."
+      : "Couldn't start the book. Try again.");
+    scheduleReload();
     return;
   }
-  toast(prev ? `Reading “${book.title}”. “${prev.title}” moved to Read.` : `Reading “${book.title}”`, {
-    label: "Undo",
-    run: async () => {
-      // Order matters: only one book may be "reading" at a time.
-      await db.from("books").update({ status: "suggested", started_at: null }).eq("id", book.id);
-      if (prev) await db.from("books").update({ status: "reading", finished_at: null }).eq("id", prev.id);
-      scheduleReload();
-    },
-  });
+  toast(`Now reading “${book.title}”. Stars are reset.`);
 }
 
 async function finishReading(book) {
   if (!state.canWrite) return;
+  const confirmed = await confirmMove({
+    title: `Finished “${book.title}”?`,
+    points: [
+      "It moves to Read.",
+      "Reading now stays empty until you start the next book.",
+    ],
+    ok: "Move to Read",
+  });
+  if (!confirmed) return;
+
   const snapshot = state.books;
   const stamp = new Date().toISOString();
   state.books = state.books.map((b) => (b.id === book.id ? { ...b, status: "read", finished_at: stamp } : b));
@@ -467,14 +492,7 @@ async function finishReading(book) {
     toast("Couldn't move the book. Try again.");
     return;
   }
-  toast(`“${book.title}” moved to Read`, {
-    label: "Undo",
-    run: async () => {
-      const { error: e } = await db.from("books").update({ status: "reading", finished_at: null }).eq("id", book.id);
-      if (e) toast("Couldn't undo, another book is being read now.");
-      scheduleReload();
-    },
-  });
+  toast(`“${book.title}” moved to Read`);
 }
 
 /* ---------- stars ---------- */

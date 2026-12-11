@@ -213,3 +213,53 @@ create policy "Devices remove their own read marks"
   on public.read_marks for delete to authenticated using (device_id = (select auth.uid()));
 
 alter publication supabase_realtime add table public.read_marks;
+
+-- ---------- Fresh round when a book is chosen ----------
+
+-- Stars cleared when a book is chosen are kept here, readable only from the dashboard.
+create table public.cleared_stars (
+  device_id   uuid not null,
+  book_id     uuid not null,
+  chosen_book uuid not null,
+  cleared_at  timestamptz not null default now()
+);
+alter table public.cleared_stars enable row level security;
+revoke all on public.cleared_stars from anon, authenticated;
+
+-- Choosing a book: the current read moves to Read, the chosen book starts,
+-- and every star is cleared so the next round starts fresh. One transaction.
+create or replace function public.start_reading(p_book uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'NOT_SIGNED_IN' using errcode = 'P0001';
+  end if;
+
+  if not exists (
+    select 1 from public.books
+    where id = p_book and deleted_at is null and status = 'suggested'
+  ) then
+    raise exception 'NOT_SUGGESTION' using errcode = 'P0001';
+  end if;
+
+  update public.books
+     set status = 'read', finished_at = now()
+   where status = 'reading' and deleted_at is null;
+
+  update public.books
+     set status = 'reading', started_at = now(), finished_at = null
+   where id = p_book;
+
+  insert into public.cleared_stars (device_id, book_id, chosen_book)
+  select device_id, book_id, p_book from public.stars;
+
+  delete from public.stars where true;
+end;
+$$;
+
+revoke execute on function public.start_reading(uuid) from public, anon;
+grant execute on function public.start_reading(uuid) to authenticated;
