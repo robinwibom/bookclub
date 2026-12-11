@@ -238,7 +238,8 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .cover-status { margin: 0; width: 100%; font-size: 12px; line-height: 16px; min-height: 48px; color: var(--ink-3); }
 /* Title and author share a row, and stack on narrow screens. */
 .field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
-.field-trio { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 96px; }
+/* Pages is short, so it gets a narrow third column. */
+.field-trio { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 128px; }
 @media (max-width: 560px) { .field-pair { grid-template-columns: minmax(0, 1fr); } }
 .link-field { display: flex; flex-direction: column; gap: 4px; }
 /* Two lines kept free, so a longer message moves nothing below it. */

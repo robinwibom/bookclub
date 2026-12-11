@@ -1706,9 +1706,10 @@ async function saveForm(event) {
   const linkBad = link && !isHttps(link);
   $("f-link-error").hidden = !linkBad;
   if (linkBad) ok = false;
-  const pagesRaw = form.pages.value.trim();
+  // "1,200" and "1 200" are fine; "1e3" or "300.5" are not.
+  const pagesRaw = form.pages.value.replace(/[\s,]/g, "");
   const pages = pagesRaw === "" ? null : Number(pagesRaw);
-  const pagesBad = pages != null && !(Number.isInteger(pages) && pages >= 1 && pages <= 20000);
+  const pagesBad = pages != null && !(/^\d+$/.test(pagesRaw) && pages >= 1 && pages <= 20000);
   $("f-pages-error").hidden = !pagesBad;
   if (pagesBad) ok = false;
 
