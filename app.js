@@ -119,41 +119,84 @@ function tallies() {
 
 /* ---------- rendering ---------- */
 
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+let firstPaint = true;
+let prevCounts = new Map();
+
 function render() {
   $("loading").hidden = true;
-  const { counts, mine, total } = tallies();
+  const { counts, mine } = tallies();
 
   const left = Math.max(0, MAX - mine.size);
   const pill = $("stars-left");
+  pill.hidden = !state.canWrite;
   if (state.canWrite) {
-    pill.hidden = false;
     pill.replaceChildren(
-      el("span", { class: "pips", "aria-hidden": "true", text: "★".repeat(left) + "☆".repeat(MAX - left) }),
-      el("span", { text: `${left} of ${MAX} stars left` }),
+      el("span", { class: "dots", "aria-hidden": "true", text: "★".repeat(left) + "☆".repeat(MAX - left) }),
+      `${left} ${left === 1 ? "star" : "stars"} left`,
     );
-  } else {
-    pill.hidden = true;
   }
 
   const sorted = [...state.books].sort((a, b) => {
     const d = (counts.get(b.id) || 0) - (counts.get(a.id) || 0);
     return d !== 0 ? d : a.created_at.localeCompare(b.created_at);
   });
-
-  const top = sorted.length ? counts.get(sorted[0].id) || 0 : 0;
-  const tiedAtTop = sorted.filter((b) => (counts.get(b.id) || 0) === top).length;
-
   $("empty").hidden = sorted.length > 0;
-  const board = $("board");
-  board.replaceChildren(
-    ...sorted.map((book, i) => card(book, i, counts.get(book.id) || 0, total, mine.has(book.id),
-      top > 0 && i === 0 && tiedAtTop === 1)),
-  );
 
-  const people = new Set(state.stars.map((s) => s.device_id)).size;
-  $("total-line").textContent = sorted.length
-    ? `${sorted.length} ${sorted.length === 1 ? "book" : "books"} · ${total} ${total === 1 ? "star" : "stars"} from ${people} ${people === 1 ? "device" : "devices"} · updates live`
-    : "";
+  // Remember where each card was and which control had focus, so the
+  // rebuilt board can slide cards to their new places and keep focus.
+  const board = $("board");
+  const before = new Map();
+  for (const node of board.children) before.set(node.dataset.id, node.getBoundingClientRect());
+  const active = document.activeElement;
+  const focusKey = active?.dataset?.key;
+
+  board.replaceChildren(...sorted.map((book) =>
+    card(book, counts.get(book.id) || 0, mine.has(book.id))));
+
+  if (focusKey) board.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+  animateBoard(board, before, counts);
+  prevCounts = counts;
+  firstPaint = false;
+}
+
+function animateBoard(board, before, counts) {
+  if (reduceMotion.matches) return;
+  [...board.children].forEach((node, i) => {
+    const id = node.dataset.id;
+    const old = before.get(id);
+    if (firstPaint) {
+      // Short stagger on first load only.
+      node.animate(
+        [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }],
+        { duration: 260, delay: Math.min(i, 8) * 40, easing: "cubic-bezier(0.23, 1, 0.32, 1)", fill: "backwards" },
+      );
+    } else if (old) {
+      // Slide from the old position to the new one when the order changes.
+      const now = node.getBoundingClientRect();
+      const dx = old.left - now.left;
+      const dy = old.top - now.top;
+      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+        node.animate(
+          [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
+          { duration: 280, easing: "cubic-bezier(0.77, 0, 0.175, 1)" },
+        );
+      }
+    } else {
+      node.animate(
+        [{ opacity: 0, transform: "scale(0.97)" }, { opacity: 1, transform: "none" }],
+        { duration: 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" },
+      );
+    }
+    // Crossfade the number when a book's count changes.
+    const count = node.querySelector(".count");
+    if (!firstPaint && count && prevCounts.has(id) && prevCounts.get(id) !== (counts.get(id) || 0)) {
+      count.animate(
+        [{ opacity: 0, filter: "blur(2px)", transform: "translateY(3px)" }, { opacity: 1, filter: "blur(0)", transform: "none" }],
+        { duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" },
+      );
+    }
+  });
 }
 
 function coverNode(url, title, cls = "cover") {
@@ -169,72 +212,54 @@ function coverNode(url, title, cls = "cover") {
   return el("div", { class: cls, "aria-hidden": "true" }, el("span", { text: title }));
 }
 
-function card(book, index, count, total, isMine, leading) {
-  const pct = total ? Math.round((count / total) * 100) : 0;
+function card(book, count, isMine) {
   const busy = state.pending.has(book.id);
+  const armed = state.armedDelete === book.id;
 
   const starBtn = el("button", {
     class: "star-btn",
     type: "button",
+    "data-key": `star-${book.id}`,
     "aria-pressed": String(isMine),
-    "aria-label": isMine ? `Take back your star from ${book.title}` : `Star ${book.title}`,
-    disabled: !state.canWrite || busy,
-    onclick: () => toggleStar(book.id, isMine),
+    "aria-label": `${isMine ? "Take back your star from" : "Star"} ${book.title}. ${count} ${count === 1 ? "star" : "stars"}.`,
+    "aria-disabled": !state.canWrite || busy ? "true" : null,
+    onclick: (e) => toggleStar(book.id, isMine, e.currentTarget),
   },
     el("span", { class: "icon", "aria-hidden": "true", text: isMine ? "★" : "☆" }),
-    el("span", { text: isMine ? "Starred" : "Star" }),
+    el("span", { class: "count", text: String(count) }),
   );
 
-  const armed = state.armedDelete === book.id;
-  const removeBtn = el("button", {
-    class: "btn btn-sm " + (armed ? "btn-danger-armed" : "btn-ghost"),
-    type: "button",
-    disabled: !state.canWrite,
-    onclick: () => (armed ? removeBook(book) : armDelete(book.id)),
-  }, armed ? "Remove this book?" : "Remove");
+  const foot = state.canWrite
+    ? [
+        el("button", {
+          class: "btn btn-quiet btn-sm", type: "button", "data-key": `edit-${book.id}`,
+          onclick: () => openForm(book),
+        }, "Edit"),
+        el("button", {
+          class: "btn btn-quiet btn-sm" + (armed ? " btn-armed" : ""), type: "button", "data-key": `remove-${book.id}`,
+          onclick: () => (armed ? removeBook(book) : armDelete(book.id)),
+        }, armed ? "Remove?" : "Remove"),
+      ]
+    : [];
 
-  const editBtn = el("button", {
-    class: "btn btn-ghost btn-sm",
-    type: "button",
-    disabled: !state.canWrite,
-    onclick: () => openForm(book),
-  }, "Edit");
-
-  const textChildren = [
-    el("div", { class: "rank-row" },
-      el("span", { class: "rank", text: `#${index + 1}` }),
-      leading ? el("span", { class: "badge", text: "Leading" }) : null,
+  return el("article", { class: "book", "data-id": book.id },
+    coverNode(book.cover_url, book.title),
+    el("div", { class: "book-body" },
+      el("h3", { text: book.title }),
+      book.author ? el("p", { class: "author", text: book.author }) : null,
+      book.pitch ? el("p", { class: "pitch", text: book.pitch }) : null,
+      book.link && isHttps(book.link)
+        ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
+        : null,
+      el("div", { class: "book-foot" }, starBtn, el("span", { class: "spacer" }), ...foot),
     ),
-    el("h3", { text: book.title }),
-    book.author ? el("p", { class: "author", text: book.author }) : null,
-    book.pitch ? el("p", { class: "pitch", text: book.pitch }) : null,
-    book.link && isHttps(book.link)
-      ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about this book" })
-      : null,
-  ];
-
-  const bar = el("span");
-  bar.style.width = pct + "%";
-
-  return el("article", { class: "book" + (isMine ? " is-mine" : "") },
-    el("div", { class: "book-main" },
-      coverNode(book.cover_url, book.title),
-      el("div", { class: "book-text" }, ...textChildren),
-    ),
-    el("div", { class: "tally" },
-      el("div", { class: "tally-label" },
-        el("span", {}, el("strong", { text: String(count) }), ` ${count === 1 ? "star" : "stars"}`),
-        el("span", { text: total ? `${pct}% of all stars` : "No stars yet" }),
-      ),
-      el("div", { class: "bar", role: "img", "aria-label": `${count} of ${total} stars` }, bar),
-    ),
-    el("div", { class: "book-actions" }, starBtn, el("span", { class: "spacer" }), editBtn, removeBtn),
   );
 }
 
 /* ---------- stars ---------- */
 
 async function toggleStar(bookId, isMine) {
+  if (!state.canWrite) return;
   if (!state.canWrite || state.pending.has(bookId)) return;
   const { mine } = tallies();
   if (!isMine && mine.size >= MAX) {
@@ -248,6 +273,12 @@ async function toggleStar(bookId, isMine) {
     ? state.stars.filter((s) => !(s.device_id === state.me && s.book_id === bookId))
     : [...state.stars, { device_id: state.me, book_id: bookId }];
   render();
+  if (!isMine && !reduceMotion.matches) {
+    document.querySelector(`[data-key="star-${bookId}"] .icon`)?.animate(
+      [{ transform: "scale(0.7) rotate(-20deg)" }, { transform: "none" }],
+      { duration: 260, easing: "cubic-bezier(0.23, 1, 0.32, 1)" },
+    );
+  }
 
   const { error } = isMine
     ? await db.from("stars").delete().match({ device_id: state.me, book_id: bookId })
@@ -326,7 +357,7 @@ function openForm(book = null) {
   form.coverOff = false;
   $("f-title-error").hidden = true;
   $("f-link-error").hidden = true;
-  showCover(form.cover ? "Cover found" : "Covers are found automatically from the title.");
+  showCover(form.cover ? "Cover from Open Library" : "The cover is looked up from the title.");
   $("form-card").hidden = false;
   $("form-card").scrollIntoView({ behavior: "smooth", block: "start" });
   form.title.focus({ preventScroll: true });
@@ -370,7 +401,7 @@ async function lookupCover(title, author) {
     const hit = (data.docs || []).find((d) => Number.isInteger(d.cover_i));
     form.cover = hit ? `https://covers.openlibrary.org/b/id/${hit.cover_i}-M.jpg` : null;
     form.coverOff = false;
-    showCover(hit ? "Cover found on Open Library" : "No cover found. That's fine.");
+    showCover(hit ? "Cover from Open Library" : "No cover found. You can save without one.");
   } catch {
     if (seq !== form.lookupSeq) return;
     showCover("Couldn't reach Open Library. You can save without a cover.");
@@ -418,7 +449,7 @@ form.author.addEventListener("input", queueCoverLookup);
 form.link.addEventListener("input", () => { $("f-link-error").hidden = true; });
 $("cover-toggle").addEventListener("click", () => {
   form.coverOff = !form.coverOff;
-  showCover(form.coverOff ? "Saving without a cover" : "Cover found on Open Library");
+  showCover(form.coverOff ? "Saving without a cover" : "Cover from Open Library");
 });
 $("book-form").addEventListener("submit", saveForm);
 $("cancel-form").addEventListener("click", closeForm);
@@ -438,7 +469,15 @@ async function signIn() {
   return data.user;
 }
 
+const THEMES = ["paper", "sage", "midnight", "editorial"];
+function applyTheme() {
+  const asked = new URLSearchParams(location.search).get("theme");
+  const theme = THEMES.includes(asked) ? asked : THEMES.includes(CONFIG.theme) ? CONFIG.theme : "paper";
+  document.documentElement.dataset.theme = theme;
+}
+
 async function start() {
+  applyTheme();
   document.title = CONFIG.siteName;
   $("site-name").textContent = CONFIG.siteName;
   $("tagline").textContent = CONFIG.tagline;

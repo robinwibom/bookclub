@@ -4,6 +4,9 @@ export const CONFIG = {
   siteName: "Next Read",
   tagline: "Suggest books and star your favorites",
   starsPerPerson: 3,
+  // One of: "paper", "sage", "midnight", "editorial".
+  // Try others on the live site by adding ?theme=sage to the address.
+  theme: "paper",
   supabaseUrl: "https://qsaoilwlnczdqjflhlnk.supabase.co",
   supabaseKey: "sb_publishable_yvdEUiY5omu4lVL9cfXXAA_HUDZXRw9",
 };
