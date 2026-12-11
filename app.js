@@ -776,27 +776,30 @@ function chooseCard() {
 function readTile(book) {
   const club = state.scores.get(book.id);
   const mine = state.myRatings.get(book.id);
-  const parts = scoresVisible(book.id)
-    ? [
-        mine?.score != null ? `You ${scoreText(mine.score)}` : null,
-        club ? `Group ${oneDecimal(club.average)}` : null,
-        book.hc_rating != null ? `Other ${oneDecimal(book.hc_rating)}` : null,
-      ].filter(Boolean)
-    : [];
-  const hint = !parts.length && state.canWrite && !scoresVisible(book.id) ? "Not rated yet" : null;
+  // The group score is the one thing the shelf shows, and only after you voted.
+  const shown = scoresVisible(book.id);
+  const score = shown && club
+    ? el("p", { class: "tile-scores shelf-score" },
+        starGlyph(),
+        el("span", { class: "shelf-avg", text: oneDecimal(club.average) }),
+        mine?.score != null ? el("span", { class: "shelf-mine", text: `you ${scoreText(mine.score)}` }) : null)
+    : null;
+  const hint = !shown && state.canWrite ? "Not rated yet" : null;
+  const said = [
+    `Open ${book.title}`,
+    score ? `group score ${oneDecimal(club.average)}` : null,
+    mine?.score != null ? `you rated it ${mine.score}` : null,
+  ].filter(Boolean).join(", ");
   return el("article", { class: "read-tile", "data-id": book.id },
     el("button", {
       class: "card-open", type: "button", "data-key": `open-${book.id}`,
-      "aria-label": `Open ${book.title}${mine?.score != null ? `, you rated it ${mine.score}` : ""}`, "aria-haspopup": "dialog",
+      "aria-label": said, "aria-haspopup": "dialog",
       onclick: () => openSheet(book.id),
     }),
-    coverNode(book.cover_url, book.title, "cover cover-sm"),
+    coverNode(book.cover_url, book.title, "cover cover-shelf"),
     el("div", { class: "read-text" },
       el("h3", { text: book.title }),
-      authorLine(book),
-      book.finished_at ? el("p", { class: "since", text: fmt(monthYear, book.finished_at) }) : null,
-      book.description ? el("p", { class: "tile-blurb", text: book.description }) : null,
-      parts.length ? el("p", { class: "tile-scores" }, starGlyph(), el("span", { text: parts.join(" · ") })) : null,
+      score,
       hint ? el("p", { class: "tile-scores tile-hint", text: hint }) : null,
     ),
   );

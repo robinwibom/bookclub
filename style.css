@@ -951,3 +951,50 @@ a.trio-label { width: fit-content; margin-inline: auto; text-decoration: underli
 
 @media (prefers-reduced-motion: reduce) {
     }
+
+/* ---------- read-shelf: the Read section as a shelf of covers ---------- */
+/* Big covers, newest first, title and the group score under each. */
+.shelf { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 28px 24px; }
+.read-tile { display: block; padding: 0; transition: none; }
+.read-tile .card-open { inset: -6px; border-radius: 10px; }
+.read-tile:has(.card-open:active) { transform: none; }
+.read-tile .cover-shelf {
+  width: 100%; height: auto; aspect-ratio: 2 / 3; border-radius: 3px 7px 7px 3px;
+  font-size: 15px; padding: 12px;
+  /* Calm lift under the pointer, a press when tapped */
+  transition: transform 320ms cubic-bezier(0.33, 0, 0.2, 1), box-shadow 320ms cubic-bezier(0.33, 0, 0.2, 1);
+}
+.read-tile .cover-shelf.has-img { padding: 0; }
+.read-tile .cover-shelf > span { -webkit-line-clamp: 6; }
+.read-tile:has(.card-open:active) .cover-shelf { transform: scale(0.97); transition-duration: 160ms; }
+.read-tile .read-text { margin-top: 12px; }
+.read-tile h3 {
+  font-size: 15px; line-height: 1.3;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.shelf-score { margin: 6px 0 0; gap: 5px; align-items: baseline; }
+.shelf-score .star-glyph { align-self: center; }
+.shelf-avg { font-size: 17px; font-weight: 600; line-height: 1; color: var(--ink); letter-spacing: -0.01em; }
+.shelf-mine { font-size: 12px; color: var(--ink-3); margin-left: 3px; }
+.read-tile .tile-hint { margin-top: 6px; font-size: 13px; }
+@media (hover: hover) and (pointer: fine) {
+  .read-tile:has(.card-open:hover) .cover-shelf {
+    transform: translateY(-6px);
+    box-shadow: inset 3px 0 0 rgba(0, 0, 0, 0.07), var(--shadow-md);
+  }
+}
+.read-tile .card-open:focus-visible { outline-offset: 0; }
+/* Phones: a three-column grid, so every finished book is in view without sideways scrolling. */
+@media (max-width: 560px) {
+  .shelf { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 14px; }
+  .read-tile .cover-shelf { font-size: 11px; padding: 6px; }
+  .read-tile .read-text { margin-top: 8px; }
+  .read-tile h3 { font-size: 13px; }
+  .shelf-avg { font-size: 15px; }
+  .shelf-mine { display: none; }
+  .read-tile .tile-hint { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .read-tile .cover-shelf { transition: box-shadow 200ms ease; }
+  .read-tile:has(.card-open:hover) .cover-shelf, .read-tile:has(.card-open:active) .cover-shelf { transform: none; }
+}
