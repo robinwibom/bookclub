@@ -750,11 +750,14 @@ async function skipRating(book, { close = true } = {}) {
 
 // Five stars: tap the left or right half of a star, drag across, or use the
 // arrow keys in steps of 0.5. Dragging to the left edge gives 0. onPick gets
-// each settled choice; trailing (the Vote button) sits at the end of the row.
-function starControl(book, value, onPick, trailing = null) {
-  const stars = (cls) => el("span", { class: cls }, ...Array.from({ length: 5 }, () => starSvg(34)));
+// each settled choice. The caption under the stars follows the score live;
+// `caption` replaces its text while nothing is picked, and `trailing` (the
+// Update button) sits at the end of that line.
+const RATE_WORDS = ["Didn't like it", "Didn't like it", "It was OK", "Liked it", "Really liked it", "Loved it"];
+function starControl(book, value, onPick, { caption = "Tap or drag the stars", trailing = null } = {}) {
+  const stars = (cls) => el("span", { class: cls }, ...Array.from({ length: 5 }, () => starSvg(40)));
   const fill = stars("stars-fill");
-  const num = el("span", { class: "rate-num", "aria-hidden": "true" });
+  const num = el("span", { "aria-hidden": "true" });
   const slider = el("div", {
     class: "stars", role: "slider", tabindex: "0", "data-key": "rate-stars",
     "aria-label": `Your rating for ${book.title}`, "aria-valuemin": "0", "aria-valuemax": "5",
@@ -764,7 +767,7 @@ function starControl(book, value, onPick, trailing = null) {
   const show = (v) => {
     shown = v;
     fill.style.clipPath = `inset(0 ${100 - ((v ?? 0) / 5) * 100}% 0 0)`;
-    num.textContent = v == null ? "–" : scoreText(v);
+    num.textContent = v == null ? caption : `${scoreText(v)} · ${RATE_WORDS[Math.floor(v)]}`;
     slider.setAttribute("aria-valuenow", v == null ? "0" : String(v));
     slider.setAttribute("aria-valuetext", v == null ? "Not rated" : `${scoreText(v)} out of 5`);
   };
@@ -807,19 +810,20 @@ function starControl(book, value, onPick, trailing = null) {
     keyTimer = setTimeout(() => { if (shown !== value) onPick(shown); }, 500);
   });
 
-  return el("div", { class: "rate-row" },
+  return el("div", { class: "rate-stars" },
     slider,
-    num,
-    trailing,
+    el("p", { class: "rate-caption" }, num, trailing),
   );
 }
 
-function scoreBox(label, value, sub, link) {
-  return el("div", { class: "score-box" },
-    el("p", { class: "score-label", text: label }),
-    el("p", { class: "score-value" }, value == null ? el("span", { class: "score-none", text: "–" }) : el("span", { text: oneDecimal(value) })),
-    el("p", { class: "score-sub", text: sub }),
-    link ? el("a", { class: "more", href: link, target: "_blank", rel: "noopener noreferrer", text: "On Hardcover" }) : null,
+// One of the three numbers under the stars: You, Club, Hardcover.
+function trioCell(label, value, cls = null, link = null) {
+  return el("div", { class: "trio-cell" + (cls ? " " + cls : "") },
+    el("p", { class: "trio-value" + (value == null ? " trio-none" : "") },
+      value == null ? "–" : cls === "rate-you" ? scoreText(value) : oneDecimal(value)),
+    link
+      ? el("a", { class: "trio-label", href: link, target: "_blank", rel: "noopener noreferrer", text: label })
+      : el("p", { class: "trio-label", text: label }),
   );
 }
 
@@ -843,33 +847,46 @@ function renderReadSheet(book) {
     rateBook(book.id, picked);
   };
 
-  const idle = saved != null && (picked == null || picked === saved);
-  const voteBtn = el("button", { class: "btn btn-primary rate-vote" + (idle ? " is-idle" : ""), type: "button",
-    "aria-hidden": idle ? "true" : null, tabindex: idle ? "-1" : null, "data-key": "rate-confirm",
-    disabled: picked == null || picked === saved, onclick: confirm }, saved == null ? "Vote" : "Update");
-  const rate = el("section", { class: "rate", "aria-labelledby": "rate-title" },
-    el("h3", { id: "rate-title", class: "rate-title", text: saved != null ? "Your rating" : "What did you think?" }),
-    step === "off" ? el("p", { class: "rate-note", text: "Rating is switched off right now." })
-      : starControl(book, picked ?? saved, pick, voteBtn),
-    step === "result" && saved == null ? el("p", { class: "rate-note", text: "You said you didn't read it." }) : null,
-  );
+  const changed = picked != null && picked !== saved;
+  let body;
+  if (step === "off") body = [el("p", { class: "rate-note", text: "Rating is switched off right now." })];
+  else if (step === "pick") {
+    body = [
+      starControl(book, picked, pick),
+      el("button", { class: "btn btn-primary rate-vote", type: "button", "data-key": "rate-confirm",
+        disabled: picked == null, onclick: confirm }, "Vote"),
+    ];
+  } else {
+    // Changing your stars after voting puts a small Update button on the caption line.
+    const update = changed
+      ? el("button", { class: "btn btn-primary btn-sm rate-update", type: "button", "data-key": "rate-confirm", onclick: confirm },
+          saved == null ? "Vote" : "Update")
+      : null;
+    body = [starControl(book, picked ?? saved, pick, { caption: "You said you didn't read it", trailing: update })];
+  }
 
-  let compare = null;
+  let trio = null;
   if (step === "pick") revealPending = book.id;
   if (step === "result") {
     if (revealPending === book.id) revealStart = { bookId: book.id, at: performance.now() };
     revealPending = null;
     const elapsed = revealStart.bookId === book.id ? performance.now() - revealStart.at : Infinity;
     const reveal = elapsed < 400;
-    const hcSub = book.hc_rating == null ? "Not looked up yet"
-      : book.hc_ratings_count != null ? countText(book.hc_ratings_count, "rating") : "Typed in by hand";
-    compare = el("div", { class: "compare" + (reveal ? " reveal" : "") },
-      scoreBox("Our club", club?.average ?? null, club ? countText(club.ratings, "rating") : "No ratings yet"),
-      scoreBox("Hardcover", book.hc_rating, hcSub, book.hc_url && isHttps(book.hc_url) ? book.hc_url : null),
+    const hcLink = book.hc_url && isHttps(book.hc_url) ? book.hc_url : null;
+    trio = el("div", { class: "rate-trio" + (reveal ? " reveal" : "") },
+      trioCell("You", saved, "rate-you"),
+      trioCell(club ? `Club · ${club.ratings}` : "Club", club?.average ?? null),
+      trioCell("Hardcover", book.hc_rating, null, hcLink),
     );
-    // A negative delay starts a rebuilt box at the point its animation had reached.
-    if (reveal) [...compare.children].forEach((box, i) => { box.style.animationDelay = `${i * 70 - elapsed}ms`; });
+    // A negative delay starts a rebuilt cell at the point its animation had reached.
+    if (reveal) [...trio.children].forEach((cell, i) => { cell.style.animationDelay = `${[0, 60, 110][i] - elapsed}ms`; });
   }
+
+  const rate = el("section", { class: "rate", "aria-labelledby": "rate-title" },
+    el("h3", { id: "rate-title", class: "rate-title", text: "What did you think?" }),
+    ...body,
+    trio,
+  );
 
   const actions = step === "pick"
     ? el("div", { class: "rate-actions" },
@@ -903,7 +920,6 @@ function renderReadSheet(book) {
       ),
     ),
     rate,
-    compare,
     actions,
     prompt ? null : aboutBook(book),
     manage,

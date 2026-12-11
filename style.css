@@ -764,9 +764,9 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
 /* ---------- ratings ---------- */
 
 .sheet-meta .finished { margin: 6px 0 0; font-size: 13px; color: var(--ink-3); }
-.rate { margin-top: 22px; }
-.rate-title { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
-.rate-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rate { margin-top: 22px; padding: 22px 16px 18px; border-radius: 16px; background: var(--bg); text-align: center; }
+.rate-title { font-size: 18px; font-weight: 600; margin: 0 0 10px; }
+.rate-stars { display: flex; flex-direction: column; align-items: center; }
 /* The stars are one slider: grey stars underneath, filled ones on top, cut at the score. */
 .stars { position: relative; display: inline-flex; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; border-radius: 8px; padding: 2px 0; }
 .stars:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
@@ -774,31 +774,34 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
 .stars-base svg { fill: var(--line); }
 .stars-fill { position: absolute; inset: 2px 0; pointer-events: none; }
 .stars-fill svg { fill: var(--star); }
-.rate-num { min-width: 2.4em; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
-.rate-vote { margin-left: auto; }
-.rate-vote.is-idle { visibility: hidden; }
+/* Fixed height, so the Update button can appear on this line without moving anything. */
+.rate-caption { margin: 6px 0 0; min-height: 32px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 15px; font-weight: 500; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.rate-update { padding: 5px 12px; }
+.rate-vote { display: block; width: 100%; margin-top: 10px; padding: 12px; font-weight: 600; }
 .rate-vote:disabled { opacity: 0.4; cursor: default; transform: none; }
 .rate-note { margin: 10px 0 0; font-size: 14px; color: var(--ink-2); }
 
-.compare { margin-top: 20px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.score-box { padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
-.score-box p { margin: 0; }
-.score-label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
-.score-value { margin-top: 2px !important; font-size: 28px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.score-none { color: var(--ink-3); }
-.score-sub { font-size: 13px; color: var(--ink-3); }
-.score-box .more { display: inline-block; margin-top: 4px; font-size: 13px; }
+/* Your score, the club's and Hardcover's, side by side. Numbers use the sans
+   with lining, tabular figures: the serif's old-style figures hide the decimal point. */
+.rate-trio { margin-top: 14px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.trio-cell { padding: 4px 6px; min-width: 0; }
+.trio-cell + .trio-cell { border-left: 1px solid var(--line); }
+.trio-value { margin: 0; font-family: var(--sans); font-size: 30px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; font-variant-numeric: lining-nums tabular-nums; color: var(--ink); }
+.rate-you .trio-value { color: var(--star); }
+.trio-none { color: var(--ink-3); }
+.trio-label { display: block; margin: 2px 0 0; font-size: 12px; color: var(--ink-3); }
+a.trio-label { text-decoration: underline; text-underline-offset: 3px; }
 
 .tile-hint { color: var(--ink-3); }
 .tile-blurb {
   margin: 3px 0 0; font-size: 12px; line-height: 16px; color: var(--ink-2); overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
-/* Step two: the two scores rise in one after the other, right after you confirm. */
-.compare.reveal .score-box { animation: reveal 300ms var(--ease-out) both; }
+/* Step two: the three numbers rise in one after the other, right after you vote. */
+.rate-trio.reveal .trio-cell { animation: reveal 300ms var(--ease-out) both; }
 @keyframes reveal { from { opacity: 0; transform: translateY(8px); filter: blur(2px); } }
 @media (prefers-reduced-motion: reduce) {
-  .compare.reveal .score-box { animation: reveal-fade 200ms ease both; }
+  .rate-trio.reveal .trio-cell { animation: reveal-fade 200ms ease both; }
 }
 @keyframes reveal-fade { from { opacity: 0; } }
 .rate-actions .spacer { flex: 1; }
