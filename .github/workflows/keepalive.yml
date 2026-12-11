@@ -1,0 +1,30 @@
+name: Keep Supabase awake
+
+# Free Supabase projects pause after about a week without database activity.
+# This reads one row every 3 days so the board is always up between meetups.
+on:
+  schedule:
+    - cron: "23 6 */3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Read one row
+        run: |
+          node --input-type=module -e '
+            const { CONFIG } = await import("./config.js");
+            const res = await fetch(`${CONFIG.supabaseUrl}/rest/v1/books?select=id&limit=1`, {
+              headers: { apikey: CONFIG.supabaseKey },
+            });
+            console.log("Supabase answered", res.status);
+            if (!res.ok) process.exit(1);
+          '
