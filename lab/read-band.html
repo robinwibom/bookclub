@@ -14,12 +14,14 @@
     main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
     h1 { font: 600 26px/1.2 Fraunces, Georgia, serif; margin: 0 0 4px; }
     .note { margin: 0 0 24px; color: #6b5c4e; }
-    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 22px; }
+    .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 18px; }
+    .colhead span { display: block; font-weight: 400; font-size: 13px; color: #6b5c4e; }
     .colhead { font-weight: 600; font-size: 15px; }
     .card { position: relative; background: #fffaf0; border: 1px solid #e7dcc8; border-radius: 16px; padding: 18px; display: flex; gap: 16px; }
     .card h3 { margin: 0; font: 600 20px/1.2 Fraunces, Georgia, serif; }
     .card .author { margin: 3px 0 0; font-size: 14px; color: #6b5c4e; }
-    .card .body { flex: 1; min-width: 0; padding-right: 36px; }
+    .card .body { flex: 1; min-width: 0; padding-right: 30px; }
+    .card h3 { font-size: 16px; }
     .star { position: absolute; top: 14px; right: 16px; text-align: center; color: #c8790d; font-size: 24px; line-height: 1.05; }
     .star span { display: block; font-size: 13px; font-weight: 600; color: #2a211b; }
 
@@ -34,6 +36,18 @@
       font-size: 11px; font-weight: 600;
     }
     .edge .strip { box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 -1px 5px rgba(74,46,116,0.35); }
+
+    /* Gentler fades: smaller blur, longer and smoother ramp. */
+    .fade { position: absolute; left: 0; right: 0; bottom: 20px; }
+    .gentle { height: 26px; background: linear-gradient(to bottom, rgba(255,255,255,0) 0%, rgba(255,255,255,0.08) 100%);
+      -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 100%); mask-image: linear-gradient(to bottom, transparent 0%, #000 100%); }
+    .soft { height: 34px; background: linear-gradient(to bottom, rgba(255,255,255,0) 0%, rgba(255,255,255,0.14) 100%);
+      -webkit-backdrop-filter: blur(3px) saturate(1.15); backdrop-filter: blur(3px) saturate(1.15);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 100%); mask-image: linear-gradient(to bottom, transparent 0%, #000 100%); }
+    .medium { height: 42px; background: linear-gradient(to bottom, rgba(255,255,255,0) 0%, rgba(255,255,255,0.2) 100%);
+      -webkit-backdrop-filter: blur(4.5px) saturate(1.2); backdrop-filter: blur(4.5px) saturate(1.2);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 90%); mask-image: linear-gradient(to bottom, transparent 0%, #000 90%); }
 
     /* V3: frosted haze above the strip. */
     .haze {
@@ -54,11 +68,12 @@
 <body>
   <main>
     <h1>"Read by" on real covers</h1>
-    <p class="note">Five real covers from Open Library, each shown in V3, V9 and both together, at the size cards use on the site.</p>
+    <p class="note">Five real covers from Open Library at the size cards use on the site. Three gentler fades into the strip, with the previous version on the right.</p>
     <div class="grid" id="grid">
-      <div class="colhead">V3 · Frosted haze</div>
-      <div class="colhead">V9 · Glass edge</div>
-      <div class="colhead">V3 + V9 · Haze with glass edge</div>
+      <div class="colhead">Gentle<span>2px blur, short fade</span></div>
+      <div class="colhead">Soft<span>3px blur, medium fade</span></div>
+      <div class="colhead">Medium<span>4.5px blur, longer fade</span></div>
+      <div class="colhead">Previous V3 + V9<span>7px blur, for reference</span></div>
     </div>
   </main>
   <script>
@@ -70,8 +85,9 @@
       { title: "Tomorrow, and Tomorrow, and Tomorrow", author: "Gabrielle Zevin", isbn: "9780593321201" },
     ];
     const versions = [
-      { layer: "haze", edge: false },
-      { layer: "ramp", edge: true },
+      { layer: "fade gentle", edge: true },
+      { layer: "fade soft", edge: true },
+      { layer: "fade medium", edge: true },
       { layer: "haze", edge: true },
     ];
     const icon = '<svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20"/><path d="M9 10.5l2 2 4-4"/></svg>';
