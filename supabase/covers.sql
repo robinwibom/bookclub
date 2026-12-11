@@ -9,3 +9,7 @@ alter table public.books add constraint books_cover_url_check check (
   or (char_length(cover_url) <= 500
       and cover_url ~ '^https://(covers\.openlibrary\.org|assets\.hardcover\.app)/')
 );
+
+-- A suggestion made from a link is saved with its Hardcover page, so the
+-- rating lookup at Read finds that exact book. Applied as insert_hc_url.
+grant insert (hc_url) on public.books to authenticated;
