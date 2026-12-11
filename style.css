@@ -373,6 +373,60 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .book-reading .book-foot { margin-right: 0; justify-content: flex-start; align-items: center; }
 .since { margin: 0 0 4px; font-size: 13px; color: var(--star); font-weight: 500; }
 
+/* The reading card opens the finish sheet; a chevron says so. */
+.book-reading.can-open .book-body { padding-right: 28px; }
+.card-chev {
+  position: absolute; right: 16px; top: 50%; width: 16px; height: 16px; translate: 0 -50%;
+  fill: none; stroke: var(--ink-3); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+  pointer-events: none; transition: translate 160ms var(--ease-out), stroke 150ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .book:has(.card-open:hover) .card-chev { translate: 3px -50%; stroke: var(--ink-2); }
+}
+
+/* Finish sheet: one question, one held button. */
+.sheet-corner-edit {
+  position: absolute; top: 10px; left: 12px; z-index: 1;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px;
+  font: inherit; font-size: 14px; font-weight: 500; color: var(--ink-2);
+  background: transparent; border: 0; border-radius: 999px; cursor: pointer;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease;
+}
+.sheet-corner-edit:active { transform: scale(0.96); }
+@media (hover: hover) and (pointer: fine) { .sheet-corner-edit:hover { color: var(--ink); background: var(--line); } }
+.sheet-corner-edit:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pencil-icon, .check-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.pencil-icon { stroke-width: 1.6; }
+.check-icon { stroke-width: 2; }
+.finish-head { display: flex; gap: 14px; align-items: center; padding-top: 14px; }
+.cover.finish-cover { width: 44px; height: 66px; font-size: 9px; padding: 3px; box-shadow: 0 4px 10px rgba(40, 30, 20, 0.22); }
+.cover.finish-cover > span { -webkit-line-clamp: 4; }
+.finish-meta { flex: 1; min-width: 0; }
+.finish-meta h2 { font-size: 22px; font-weight: var(--title-weight); line-height: 1.2; overflow-wrap: anywhere; }
+.finish-sub { margin: 3px 0 0; font-size: 14px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.finish-act { margin-top: 20px; }
+.hold {
+  position: relative; overflow: hidden; display: block; width: 100%; min-height: 52px; padding: 0;
+  border-radius: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+  font: inherit; font-size: 16px; font-weight: 600; cursor: pointer;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation;
+  transition: transform 160ms var(--ease-out);
+}
+.hold:active, .hold.pressing { transform: scale(0.98); }
+.hold:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.hold .face { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; }
+.hold .face .check-icon { color: var(--star); }
+/* The fill grows slowly while held and snaps back fast on release. */
+.hold .fill {
+  position: absolute; inset: -1px; background: var(--star); color: var(--on-star);
+  clip-path: inset(0 100% 0 0); transition: clip-path 200ms var(--ease-out);
+}
+.hold .fill .check-icon { color: var(--on-star); }
+.hold.pressing .fill { clip-path: inset(0 0 0 0); transition: clip-path 1200ms linear; }
+.hold.done .fill { clip-path: inset(0 0 0 0); transition: none; }
+.hold-hint { margin: 8px 0 0; min-height: 20px; font-size: 13px; line-height: 20px; color: var(--ink-3); text-align: center; transition: color 150ms ease; }
+.hold-hint.nudge { color: var(--star); }
+
 /* Someone has already read this suggestion */
 .read-tag {
   align-self: flex-start; margin: 0 0 6px;
@@ -761,6 +815,8 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .hold, .sheet-corner-edit, .card-chev { transition: none; }
+  .hold:active, .hold.pressing { transform: none; }
   .sheet, .sheet.closing { transition: opacity 150ms ease !important; transform: none !important; }
   .card-open, .book { transition: none; }
   .book:has(.card-open:active) { transform: none; }

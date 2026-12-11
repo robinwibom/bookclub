@@ -339,10 +339,6 @@ function bookText(book, { pitch = true } = {}) {
   ];
 }
 
-function quietButton(label, key, onclick, extraClass = "") {
-  return el("button", { class: "btn btn-quiet btn-sm " + extraClass, type: "button", "data-key": key, onclick }, label);
-}
-
 function card(book, rank, readCount) {
   // The whole card opens the details sheet. The rank button sits
   // above that layer, so tapping it never opens the sheet.
@@ -476,6 +472,8 @@ const sheet = bottomSheet(byId("sheet"), "sheet-grip", "sheet-close", () => {
   if (state.sheetPrompt && id && !state.myRatings.has(id)) rememberLater(id);
   state.sheetId = null;
   state.sheetPrompt = false;
+  stopFinishHold();
+  finishDone = false;
   document.querySelector(`[data-key="open-${CSS.escape(id || "")}"]`)?.focus({ preventScroll: true });
 });
 const sheetEl = byId("sheet");
@@ -489,7 +487,7 @@ function openSheet(id, { prompt = false } = {}) {
   readersReveal = "rise";
   renderSheet();
   sheet.show();
-  sheetEl.querySelector('[data-key="sheet-rank"], [data-key="rate-stars"]')?.focus({ preventScroll: true });
+  sheetEl.querySelector('[data-key="sheet-rank"], [data-key="rate-stars"], [data-key="finish-hold"]')?.focus({ preventScroll: true });
 }
 const closeSheet = () => sheet.close();
 
@@ -505,10 +503,12 @@ function takeReadersReveal() {
 }
 
 function renderSheet() {
-  if (!state.sheetId || rateDragging) return;
-  const book = state.books.find((b) => b.id === state.sheetId && (b.status === "suggested" || b.status === "read"));
+  // A live update mid-hold would redraw the Finished it button and drop the hold.
+  if (!state.sheetId || rateDragging || finishTimer || finishDone) return;
+  const book = state.books.find((b) => b.id === state.sheetId);
   if (!book) { if (sheet.open) closeSheet(); return; }
   if (book.status === "read") { renderReadSheet(book); return; }
+  if (book.status === "reading") { renderReadingSheet(book); return; }
 
   const { rankOf, readers, iRead } = tallies();
   const rank = rankOf.get(book.id) || 0;
@@ -583,25 +583,156 @@ function aboutBook(book) {
   );
 }
 
+// Finishing and editing happen about once a book, so the card carries no
+// buttons: the whole card opens a small sheet that does both.
 function readingCard(book) {
-  const foot = state.canWrite
-    ? [
-        state.member?.is_admin
-          ? el("button", { class: "btn btn-primary btn-sm", type: "button", "data-key": `finish-${book.id}`,
-              onclick: () => finishReading(book) }, "Finished it")
-          : null,
-        el("span", { class: "spacer" }),
-        quietButton("Edit", `edit-${book.id}`, () => openForm(book)),
-      ].filter(Boolean)
-    : [];
-  return el("article", { class: "book book-reading", "data-id": book.id },
+  const openBtn = state.canWrite
+    ? el("button", {
+        class: "card-open", type: "button", "data-key": `open-${book.id}`,
+        "aria-label": `${book.title}: ${state.member?.is_admin ? "finish or edit" : "edit"}`, "aria-haspopup": "dialog",
+        onclick: () => openSheet(book.id),
+      })
+    : null;
+  return el("article", { class: "book book-reading" + (openBtn ? " can-open" : ""), "data-id": book.id },
+    openBtn,
     coverNode(book.cover_url, book.title, "cover cover-lg"),
     el("div", { class: "book-body" },
       book.started_at ? el("p", { class: "since", text: `Since ${fmt(dayMonth, book.started_at)}` }) : null,
       ...bookText(book),
-      foot.length ? el("div", { class: "book-foot" }, ...foot) : null,
     ),
+    openBtn ? chevronIcon() : null,
   );
+}
+
+function chevronIcon() {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "card-chev");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS(SVG_NS, "path");
+  p.setAttribute("d", "M6 3.5L10.5 8 6 12.5");
+  svg.append(p);
+  return svg;
+}
+
+function checkIcon() {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "check-icon");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS(SVG_NS, "path");
+  p.setAttribute("d", "M3.5 8.5l3 3 6-7");
+  svg.append(p);
+  return svg;
+}
+
+// "3 weeks" or "5 days" since the book was started.
+function readingFor(startedAt) {
+  const days = Math.max(0, Math.floor((Date.now() - new Date(startedAt)) / 86400000));
+  if (days < 14) return days === 1 ? "1 day" : `${days} days`;
+  return `${Math.floor(days / 7)} weeks`;
+}
+
+// The sheet for the book being read asks one thing: done with it? Finished it
+// is held, not tapped, so a stray tap can't move the book and no confirm
+// dialog is needed. Letting go early snaps the fill back.
+const FINISH_HOLD_MS = 1200;
+let finishTimer = null;
+let finishDone = false;
+
+function stopFinishHold() {
+  clearTimeout(finishTimer);
+  finishTimer = null;
+}
+
+function renderReadingSheet(book) {
+  const admin = state.member?.is_admin;
+  const since = book.started_at ? readingFor(book.started_at) : null;
+  const hint = el("p", { class: "hold-hint", id: "finish-hint", "aria-live": "polite", text: "Hold to move it to Read" });
+  const fillLabel = el("span", { text: "Finished it" });
+  let hold = null;
+
+  if (admin && state.canWrite) {
+    const start = () => {
+      if (finishTimer || finishDone) return;
+      hold.classList.add("pressing");
+      finishTimer = setTimeout(() => {
+        finishTimer = null;
+        finishDone = true;
+        hold.classList.remove("pressing");
+        hold.classList.add("done");
+        fillLabel.textContent = "Moved to Read";
+        hint.classList.remove("nudge");
+        hint.textContent = "";
+        setTimeout(() => {
+          closeSheet();
+          finishReading(book, { confirmed: true });
+        }, reduceMotion.matches ? 300 : 700);
+      }, FINISH_HOLD_MS);
+    };
+    const stop = () => {
+      if (!finishTimer) return;
+      stopFinishHold();
+      hold.classList.remove("pressing");
+      hint.textContent = "Keep holding until it fills";
+      hint.classList.add("nudge");
+    };
+    hold = el("button", {
+      class: "hold", type: "button", "data-key": "finish-hold", "aria-describedby": "finish-hint",
+      onpointerdown: (e) => { if (e.button !== 0) return; hold.setPointerCapture(e.pointerId); start(); },
+      onpointerup: stop,
+      onpointercancel: stop,
+      oncontextmenu: (e) => e.preventDefault(),
+      onkeydown: (e) => {
+        if (e.key !== " " && e.key !== "Enter") return;
+        e.preventDefault();
+        if (!e.repeat) start();
+      },
+      onkeyup: (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); stop(); } },
+      // Screen readers activate with a plain click and can't hold: ask instead.
+      onclick: (e) => {
+        if (e.detail !== 0 || finishTimer || finishDone) return;
+        closeSheet();
+        finishReading(book);
+      },
+    },
+      el("span", { class: "face" }, checkIcon(), el("span", { text: "Finished it" })),
+      el("span", { class: "face fill", "aria-hidden": "true" }, checkIcon(), fillLabel),
+    );
+  }
+
+  const edit = state.canWrite
+    ? el("button", { class: "sheet-corner-edit", type: "button", "data-key": "sheet-edit",
+        onclick: () => { const b = book; closeSheet(); setTimeout(() => openForm(b), reduceMotion.matches ? 0 : 230); } },
+        pencilIcon(), el("span", { text: "Edit" }))
+    : null;
+
+  byId("sheet-body").replaceChildren(...[
+    edit,
+    el("div", { class: "finish-head" },
+      coverNode(book.cover_url, book.title, "cover finish-cover"),
+      el("div", { class: "finish-meta" },
+        el("h2", { id: "sheet-title", text: hold ? "Done with it?" : book.title }),
+        el("p", { class: "finish-sub", text: hold
+          ? [book.title, since].filter(Boolean).join(" · ")
+          : (book.started_at ? `Reading since ${fmt(dayMonth, book.started_at)}` : "Reading now") }),
+      ),
+    ),
+    hold ? el("div", { class: "finish-act" }, hold, hint) : null,
+  ].filter(Boolean));
+}
+
+function pencilIcon() {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "pencil-icon");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of ["M10.5 2.5l3 3L6 13H3v-3z", "M9 4l3 3"]) {
+    const p = document.createElementNS(SVG_NS, "path");
+    p.setAttribute("d", d);
+    svg.append(p);
+  }
+  return svg;
 }
 
 function chooseCard() {
@@ -1057,9 +1188,9 @@ async function startReading(book) {
   toast(`Now reading “${book.title}”. Everyone's top 3 is cleared for the next round.`);
 }
 
-async function finishReading(book) {
+async function finishReading(book, { confirmed: held = false } = {}) {
   if (!state.member?.is_admin) return;
-  const confirmed = await confirmMove({
+  const confirmed = held || await confirmMove({
     title: `Finished “${book.title}”?`,
     points: [
       "It moves to Read.",
