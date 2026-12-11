@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261211-1935">
+  <link rel="stylesheet" href="style.css?v=20261211-2000">
 </head>
 <body>
   <header class="top">
@@ -30,6 +30,12 @@
       <form id="book-form" novalidate>
         <div class="form-grid">
           <div class="form-fields">
+            <div class="link-field">
+              <label><span class="label-row"><span>Link <span class="optional">(optional)</span></span><span id="f-link-error" class="field-error" hidden>Start with https://</span></span>
+                <input id="f-link" name="link" maxlength="500" inputmode="url" autocomplete="off" placeholder="Paste a Goodreads or Hardcover link" aria-describedby="link-status">
+              </label>
+              <p id="link-status" class="link-status" role="status">Fills in the title, author and cover.</p>
+            </div>
             <label><span class="label-row">Title <span id="f-title-error" class="field-error" hidden>Add a title first.</span></span>
               <input id="f-title" name="title" maxlength="200" autocomplete="off" placeholder="The Left Hand of Darkness" required>
             </label>
@@ -38,9 +44,6 @@
             </label>
             <label>Why read it?
               <textarea id="f-pitch" name="pitch" maxlength="1000" rows="3" placeholder="A short pitch for the group"></textarea>
-            </label>
-            <label><span class="label-row"><span>Link <span class="optional">(optional)</span></span><span id="f-link-error" class="field-error" hidden>Start with https://</span></span>
-              <input id="f-link" name="link" maxlength="500" inputmode="url" autocomplete="off" placeholder="https://www.goodreads.com/…">
             </label>
             <div id="hc-fields" class="hc-fields" hidden>
               <label><span class="label-row"><span>Hardcover rating <span class="optional">(0 to 5)</span></span><span id="f-hc-error" class="field-error" hidden>Use a number from 0 to 5.</span></span>
@@ -209,6 +212,6 @@
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261211-1935"></script>
+  <script type="module" src="app.js?v=20261211-2000"></script>
 </body>
 </html>

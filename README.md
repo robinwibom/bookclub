@@ -10,9 +10,10 @@ Live at **https://robinwibom.github.io/bookclub/**
 - [Supabase](https://supabase.com) stores the books and rankings. Each browser signs in anonymously and invisibly. A name and PIN link that browser to a member, so a list follows the person to another phone or computer.
 - The database rules do the enforcing. `supabase/schema.sql` sets up books and read marks: anyone can add, edit or remove books (removing only hides a book). `supabase/ranking.sql` adds members and rankings: a ranking holds at most 3 suggestions, members change only their own list, PINs are stored hashed and nobody can read them, five wrong PINs lock a name for 15 minutes, and only the admin can read other lists, see results, or start and finish a book.
 - Points: 3 for a 1st place, 2 for 2nd, 1 for 3rd. Only complete lists count. Starting a book clears every list for the next round (the old lists are kept in `cleared_ranks`).
-- Covers come from [Open Library](https://openlibrary.org).
+- Covers come from [Open Library](https://openlibrary.org), looked up from the title.
+- Paste a Goodreads or Hardcover link at the top of the Suggest form and the title, author and cover fill in from [Hardcover](https://hardcover.app). The `book-from-link` Edge Function does the lookup (Hardcover's token can't be used in the browser). A Goodreads link is matched through Hardcover's own Goodreads ids. The Hardcover page it finds is saved on the book, so the rating lookup at Read uses that exact book. `supabase/covers.sql` lets covers come from Hardcover's image host.
 - Ratings: members rate books on the Read shelf from 0 to 5 in half steps. The club average and Hardcover rating stay hidden until you have rated a book (or said you didn't read it), so they can't sway your score. When a book moves to Read, everyone with a name gets a "What did you think?" screen once per visit until they rate it or say they didn't read it. Everyone sees the club average; who gave what is visible only to the member and the admin. `supabase/ratings.sql` holds the tables and rules.
-- The outside rating comes from [Hardcover](https://hardcover.app). When the admin moves a book to Read, the `hardcover-rating` Edge Function (`supabase/functions/hardcover-rating/`) looks it up and stores Hardcover's average, count and link on the book. Anyone can correct it in the book's Edit form.
+- The outside rating comes from [Hardcover](https://hardcover.app). When the admin moves a book to Read, the `hardcover-rating` Edge Function (`supabase/functions/hardcover-rating/`, sharing `supabase/functions/_shared/hardcover.ts` with `book-from-link`) looks it up and stores Hardcover's average, count and link on the book. Anyone can correct it in the book's Edit form.
 - `.github/workflows/keepalive.yml` reads one row every 3 days so the free Supabase project never pauses.
 
 ## Settings
@@ -25,8 +26,11 @@ The site name, theme and Supabase project are in `config.js`. The publishable ke
 - Make someone admin: in the SQL editor, run `update members set is_admin = true where lower(name) = lower('Robin');`
 - Someone forgot their PIN: delete their member with `delete from members where lower(name) = lower('Name');`. Their list goes with it, and they can join again with the same name.
 
-- Connect Hardcover (once a year, as its tokens expire): sign in at hardcover.app, copy the API token from Settings, then in the Supabase dashboard open Edge Functions, Secrets, and save it as `HARDCOVER_TOKEN`. Until then, books move to Read without a Hardcover rating, and it can be typed in with Edit.
+- Connect Hardcover (once a year, as its tokens expire): sign in at hardcover.app, copy the API token from Settings, then in the Supabase dashboard open Edge Functions, Secrets, and save it as `HARDCOVER_TOKEN`. Until then, books move to Read without a Hardcover rating, and it can be typed in with Edit. Pasted links don't fill the form either, so type the title.
 
 ## Publishing a change
+
+Deploy an Edge Function together with `supabase/functions/_shared/`, which both functions import.
+
 
 GitHub Pages lets browsers keep files for up to 10 minutes. `index.html` loads `style.css` and `app.js` with a `?v=` version, so bump that value in both places with every change and people get the new code as soon as `index.html` refreshes.

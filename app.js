@@ -46,8 +46,10 @@ function isHttps(url) {
   try { return new URL(url).protocol === "https:"; } catch { return false; }
 }
 
+// Covers come from Open Library, or from Hardcover for books suggested from a link.
 function isCoverUrl(url) {
-  return typeof url === "string" && url.startsWith("https://covers.openlibrary.org/");
+  return typeof url === "string" &&
+    (url.startsWith("https://covers.openlibrary.org/") || url.startsWith("https://assets.hardcover.app/"));
 }
 
 let toastTimer;
@@ -1459,7 +1461,18 @@ const form = {
   cover: null,
   coverOff: false,
   lookupSeq: 0,
+  // What the last pasted link filled in. A field still holding that value can
+  // be replaced by the next link; anything typed by hand is kept.
+  filled: { title: null, author: null },
+  // A cover from a pasted link stays put while Title and Author are edited.
+  coverFromLink: false,
+  // The Hardcover page a pasted link led to, saved on the book.
+  hcUrl: null,
+  linkSeq: 0,
 };
+
+const LINK_HINT = "Fills in the title, author and cover.";
+const coverSource = (url) => (url?.startsWith("https://assets.hardcover.app/") ? "Cover from Hardcover" : "Cover from Open Library");
 
 function openForm(book = null) {
   if (!state.canWrite) return;
@@ -1472,6 +1485,12 @@ function openForm(book = null) {
   form.link.value = book?.link || "";
   form.cover = book?.cover_url || null;
   form.coverOff = false;
+  form.filled = { title: null, author: null };
+  form.coverFromLink = !!form.cover?.startsWith("https://assets.hardcover.app/");
+  form.hcUrl = null;
+  form.linkSeq++;
+  clearTimeout(linkTimer);
+  $("link-status").textContent = LINK_HINT;
   // Read books also carry the Hardcover rating, which anyone can correct here.
   const isRead = book?.status === "read";
   const showHc = isRead && scoresVisible(book.id);
@@ -1487,9 +1506,10 @@ function openForm(book = null) {
   state.armedDelete = null;
   formCard.hidden = false;
   render();
-  showCover(form.cover ? "Cover from Open Library" : "The cover is looked up from the title.");
+  showCover(form.cover ? coverSource(form.cover) : "The cover is looked up from the title.");
   formCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  form.title.focus({ preventScroll: true });
+  // A new suggestion starts at the link, the quickest way in.
+  (book ? form.title : form.link).focus({ preventScroll: true });
 }
 
 function closeForm() {
@@ -1516,6 +1536,7 @@ function showCover(status) {
 let lookupTimer;
 function queueCoverLookup() {
   clearTimeout(lookupTimer);
+  if (form.coverFromLink) return;
   const title = form.title.value.trim();
   if (title.length < 3) return;
   lookupTimer = setTimeout(() => lookupCover(title, form.author.value.trim()), 600);
@@ -1539,6 +1560,74 @@ async function lookupCover(title, author) {
     if (seq !== form.lookupSeq) return;
     showCover("Couldn't reach Open Library. You can save without a cover.");
   }
+}
+
+/* Pasting a Goodreads or Hardcover link fills the form, through the
+   book-from-link Edge Function (Hardcover's token can't be used here). */
+
+const BOOK_LINK = /^https?:\/\/(www\.)?(goodreads\.com\/([a-z]{2}\/)?book\/show\/\d+|hardcover\.app\/books\/[^/?#\s]+)/i;
+
+let linkTimer;
+function onLinkInput(e) {
+  $("f-link-error").hidden = true;
+  clearTimeout(linkTimer);
+  // The Hardcover page belongs to the link it came from.
+  form.hcUrl = null;
+  const url = form.link.value.trim();
+  if (!BOOK_LINK.test(url)) {
+    form.linkSeq++;
+    $("link-status").textContent = url && isHttps(url) ? "Only Goodreads and Hardcover links fill in the form." : LINK_HINT;
+    // The link that gave the cover is gone: the title picks the cover again.
+    if (form.coverFromLink && !url) {
+      form.coverFromLink = false;
+      queueCoverLookup();
+    }
+    return;
+  }
+  // A paste is looked up at once; typing waits until it looks finished.
+  linkTimer = setTimeout(() => lookupLink(url), e?.inputType === "insertFromPaste" ? 0 : 700);
+}
+
+function fillField(key, value) {
+  const field = form[key];
+  const current = field.value.trim();
+  if (!value || (current && current !== form.filled[key])) return false;
+  field.value = value;
+  form.filled[key] = value;
+  return current !== value;
+}
+
+async function lookupLink(url) {
+  const seq = ++form.linkSeq;
+  const status = $("link-status");
+  status.textContent = "Looking it up on Hardcover…";
+  const { data, error } = await db.functions.invoke("book-from-link", { body: { url } });
+  // A newer link, or a closed form, wins over a late answer.
+  if (seq !== form.linkSeq || !state.formOpen) return;
+  if (error || !data?.ok) {
+    const code = data?.error;
+    status.textContent = code === "NOT_FOUND" ? "Couldn't find that book on Hardcover. Type the title instead."
+      : code === "NO_TOKEN" ? "Hardcover isn't connected right now. Type the title instead."
+      : "Couldn't reach Hardcover. Type the title instead.";
+    return;
+  }
+  const changed = [fillField("title", data.title), fillField("author", data.author)].some(Boolean);
+  if (data.title) $("f-title-error").hidden = true;
+  form.hcUrl = data.hc_url || null;
+  if (form.hcUrl && !$("hc-fields").hidden && !form.hcLink.value.trim()) form.hcLink.value = form.hcUrl;
+  if (isCoverUrl(data.cover_url)) {
+    clearTimeout(lookupTimer);
+    form.lookupSeq++;
+    form.cover = data.cover_url;
+    form.coverOff = false;
+    form.coverFromLink = true;
+    showCover("Cover from Hardcover");
+  } else {
+    form.coverFromLink = false;
+    queueCoverLookup();
+  }
+  status.textContent = changed || !form.title.value.trim() ? "Filled in from Hardcover."
+    : `Found “${data.title}” on Hardcover. Your title and author are kept.`;
 }
 
 async function saveForm(event) {
@@ -1573,6 +1662,9 @@ async function saveForm(event) {
     link: link || null,
     cover_url: !form.coverOff && isCoverUrl(form.cover) ? form.cover : null,
   };
+  // A pasted link names the exact Hardcover book, so the rating lookup at Read
+  // won't have to search for it. A read book's link is set in its own field.
+  if (form.hcUrl && editing?.status !== "read") row.hc_url = form.hcUrl;
   if (hcShown) {
     const rounded = hcRating == null ? null : Math.round(hcRating * 100) / 100;
     row.hc_rating = rounded;
@@ -1599,7 +1691,7 @@ async function saveForm(event) {
 
 form.title.addEventListener("input", () => { $("f-title-error").hidden = true; queueCoverLookup(); });
 form.author.addEventListener("input", queueCoverLookup);
-form.link.addEventListener("input", () => { $("f-link-error").hidden = true; });
+form.link.addEventListener("input", onLinkInput);
 form.hcRating.addEventListener("input", () => { $("f-hc-error").hidden = true; });
 form.hcLink.addEventListener("input", () => { $("f-hc-link-error").hidden = true; });
 $("hc-lookup").addEventListener("click", async () => {
@@ -1623,7 +1715,7 @@ $("hc-lookup").addEventListener("click", async () => {
 });
 $("cover-toggle").addEventListener("click", () => {
   form.coverOff = !form.coverOff;
-  showCover(form.coverOff ? "Saving without a cover" : "Cover from Open Library");
+  showCover(form.coverOff ? "Saving without a cover" : coverSource(form.cover));
 });
 $("book-form").addEventListener("submit", saveForm);
 $("cancel-form").addEventListener("click", closeForm);
