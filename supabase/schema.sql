@@ -122,3 +122,69 @@ create policy "Devices remove their own stars"
 
 -- Live updates
 alter publication supabase_realtime add table public.books, public.stars;
+
+-- ---------- Reading now and the Read shelf ----------
+
+alter table public.books
+  add column status text not null default 'suggested' check (status in ('suggested', 'reading', 'read')),
+  add column started_at timestamptz,
+  add column finished_at timestamptz;
+
+-- Only one book can be the current read.
+create unique index books_one_reading on public.books ((true)) where status = 'reading' and deleted_at is null;
+
+grant update (status, started_at, finished_at) on public.books to authenticated;
+
+-- Stars only count, and can only be given, on suggestions.
+create or replace function public.enforce_star_limit()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  current_count int;
+begin
+  perform pg_advisory_xact_lock(hashtextextended(new.device_id::text, 0));
+
+  if not exists (
+    select 1 from public.books b
+    where b.id = new.book_id and b.deleted_at is null and b.status = 'suggested'
+  ) then
+    raise exception 'NOT_SUGGESTION' using errcode = 'P0001';
+  end if;
+
+  select count(*) into current_count
+  from public.stars s
+  join public.books b on b.id = s.book_id
+  where s.device_id = new.device_id
+    and b.deleted_at is null
+    and b.status = 'suggested';
+
+  if current_count >= 3 then
+    raise exception 'STAR_LIMIT' using errcode = 'P0001';
+  end if;
+
+  return new;
+end;
+$$;
+
+-- Start reading a book. Whatever was being read moves to the Read shelf, in one step.
+create or replace function public.start_reading(p_book uuid)
+returns void
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  update public.books
+     set status = 'read', finished_at = now()
+   where status = 'reading' and id <> p_book;
+
+  update public.books
+     set status = 'reading', started_at = now(), finished_at = null
+   where id = p_book and deleted_at is null;
+end;
+$$;
+
+revoke execute on function public.start_reading(uuid) from public, anon;
+grant execute on function public.start_reading(uuid) to authenticated;

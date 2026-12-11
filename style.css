@@ -212,9 +212,45 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 }
 .more { margin-top: 6px; font-size: 13px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; width: fit-content; }
 
-.book-foot { margin-top: auto; padding-top: 10px; margin-right: -44px; display: flex; justify-content: flex-end; gap: 2px; }
+.book-foot { margin-top: auto; padding-top: 10px; margin-right: -44px; display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.book-foot > .btn-quiet:first-child { margin-left: -8px; }
 .book-foot .btn-sm { color: var(--ink-3); }
+.book-foot .btn-primary { color: var(--bg); padding: 6px 14px; }
 .btn-armed { color: #b3261e !important; }
+
+/* ---------- sections ---------- */
+
+.section { margin-bottom: 40px; }
+.section-title {
+  font-family: var(--sans); font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--ink-3); margin: 0 0 12px; display: flex; align-items: center; gap: 8px;
+}
+.section-count {
+  font-size: 12px; letter-spacing: 0; color: var(--ink-2);
+  background: var(--line); border-radius: 999px; padding: 1px 8px;
+}
+.spacer { flex: 1; }
+
+/* Reading now: one wide card */
+.reading { display: grid; }
+.book-reading { padding: 20px; gap: 20px; }
+.book-reading .book-body { padding-right: 0; }
+.book-reading h3 { font-size: 26px; }
+.book-reading .author { font-size: 16px; }
+.book-reading .pitch { font-size: 15px; -webkit-line-clamp: 4; max-width: 60ch; }
+.book-reading .book-foot { margin-right: 0; justify-content: flex-start; align-items: center; }
+.since { margin: 0 0 4px; font-size: 13px; color: var(--star); font-weight: 500; }
+.btn-armed-ok { color: var(--star) !important; }
+
+/* Read shelf: compact tiles */
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.read-tile { display: flex; gap: 12px; align-items: center; min-width: 0; padding: 4px 0; }
+.read-text { min-width: 0; }
+.read-tile h3 { font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
+.read-tile .author { font-size: 13px; margin: 1px 0 0; }
+.read-tile .since { margin: 2px 0 0; color: var(--ink-3); font-weight: 400; font-size: 12px; }
+.cover-sm { width: 40px; height: 60px; font-size: 9px; padding: 3px; }
+.cover-sm > span { -webkit-line-clamp: 4; }
 
 /* ---------- star ---------- */
 

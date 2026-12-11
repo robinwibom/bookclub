@@ -19,6 +19,7 @@ const state = {
   editingId: null,
   formOpen: false,
   armedDelete: null,
+  armedStart: null,
   pending: new Set(),
 };
 
@@ -74,7 +75,7 @@ function notice(text) {
 async function load() {
   const [booksRes, starsRes] = await Promise.all([
     db.from("books")
-      .select("id,title,author,pitch,link,cover_url,added_by,created_at")
+      .select("id,title,author,pitch,link,cover_url,added_by,created_at,status,started_at,finished_at")
       .is("deleted_at", null)
       .order("created_at", { ascending: true }),
     db.from("stars").select("device_id,book_id"),
@@ -91,7 +92,7 @@ let reloadTimer;
 function scheduleReload() {
   clearTimeout(reloadTimer);
   reloadTimer = setTimeout(() => {
-    load().catch(() => notice("Couldn't refresh the shelf. Reload the page to try again."));
+    load().catch(() => notice("Couldn't refresh the list. Reload the page to try again."));
   }, 250);
 }
 
@@ -107,19 +108,28 @@ function subscribe() {
 
 /* ---------- derived ---------- */
 
+const suggestions = () => state.books.filter((b) => b.status === "suggested");
+const current = () => state.books.find((b) => b.status === "reading") || null;
+const finished = () => state.books
+  .filter((b) => b.status === "read")
+  .sort((a, b) => (b.finished_at || "").localeCompare(a.finished_at || ""));
+
+// Stars only count on suggestions. Stars on books that moved on are given back.
 function tallies() {
-  const visible = new Set(state.books.map((b) => b.id));
+  const open = new Set(suggestions().map((b) => b.id));
   const counts = new Map();
   const mine = new Set();
   for (const s of state.stars) {
-    if (!visible.has(s.book_id)) continue;
+    if (!open.has(s.book_id)) continue;
     counts.set(s.book_id, (counts.get(s.book_id) || 0) + 1);
     if (s.device_id === state.me) mine.add(s.book_id);
   }
-  let total = 0;
-  for (const n of counts.values()) total += n;
-  return { counts, mine, total };
+  return { counts, mine };
 }
+
+const monthYear = new Intl.DateTimeFormat("en-GB", { month: "short", year: "numeric" });
+const dayMonth = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+const fmt = (f, iso) => (iso ? f.format(new Date(iso)) : "");
 
 /* ---------- rendering ---------- */
 
@@ -141,39 +151,52 @@ function render() {
     );
   }
 
-  const sorted = [...state.books].sort((a, b) => {
+  const containers = [$("reading"), $("board"), $("shelf")];
+
+  // Remember where every card was and which control had focus, so cards can
+  // slide to their new place (also between sections) and focus is kept.
+  const before = new Map();
+  for (const c of containers) for (const node of c.children) before.set(node.dataset.id, node.getBoundingClientRect());
+  const focusKey = document.activeElement?.dataset?.key;
+
+  // Reading now
+  const now = current();
+  $("reading-section").hidden = !now;
+  placeNodes($("reading"), now
+    ? [state.formOpen && state.editingId === now.id ? formCard : readingCard(now)]
+    : []);
+
+  // Suggestions, most stars first
+  const sorted = suggestions().sort((a, b) => {
     const d = (counts.get(b.id) || 0) - (counts.get(a.id) || 0);
     return d !== 0 ? d : a.created_at.localeCompare(b.created_at);
   });
-
-  // Remember where each card was and which control had focus, so the
-  // rebuilt board can slide cards to their new places and keep focus.
-  const board = $("board");
-  const before = new Map();
-  for (const node of board.children) before.set(node.dataset.id, node.getBoundingClientRect());
-  const active = document.activeElement;
-  const focusKey = active?.dataset?.key;
-
   const nodes = sorted.map((book) =>
-    state.formOpen && state.editingId === book.id ? formCard : card(book, counts.get(book.id) || 0, mine.has(book.id)));
+    state.formOpen && state.editingId === book.id ? formCard : card(book, counts.get(book.id) || 0, mine.has(book.id), now));
   if (state.formOpen && !state.editingId) nodes.push(formCard);
   else if (state.canWrite) nodes.push(addCard());
-  placeNodes(board, nodes);
+  placeNodes($("board"), nodes);
 
-  if (focusKey) board.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
-  animateBoard(board, before, counts);
+  // Read shelf, newest first
+  const done = finished();
+  $("shelf-section").hidden = done.length === 0;
+  $("shelf-count").textContent = String(done.length);
+  placeNodes($("shelf"), done.map(readTile));
+
+  if (focusKey) document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+  for (const c of containers) animateNodes(c, before, counts);
   prevCounts = counts;
   firstPaint = false;
 }
 
 // Put nodes in order without detaching the form card, so typing never loses focus.
-function placeNodes(board, nodes) {
+function placeNodes(container, nodes) {
   const keep = new Set(nodes);
-  for (const child of [...board.children]) if (!keep.has(child)) child.remove();
-  let cursor = board.firstChild;
+  for (const child of [...container.children]) if (!keep.has(child)) child.remove();
+  let cursor = container.firstChild;
   for (const node of nodes) {
     if (node === cursor) cursor = cursor.nextSibling;
-    else board.insertBefore(node, cursor);
+    else container.insertBefore(node, cursor);
   }
 }
 
@@ -187,9 +210,9 @@ function addCard() {
   );
 }
 
-function animateBoard(board, before, counts) {
+function animateNodes(container, before, counts) {
   if (reduceMotion.matches) return;
-  [...board.children].forEach((node, i) => {
+  [...container.children].forEach((node, i) => {
     const id = node.dataset.id;
     if (id === "form") return;
     const old = before.get(id);
@@ -200,14 +223,14 @@ function animateBoard(board, before, counts) {
         { duration: 260, delay: Math.min(i, 8) * 40, easing: "cubic-bezier(0.23, 1, 0.32, 1)", fill: "backwards" },
       );
     } else if (old) {
-      // Slide from the old position to the new one when the order changes.
-      const now = node.getBoundingClientRect();
-      const dx = old.left - now.left;
-      const dy = old.top - now.top;
+      // Slide from the old position to the new one.
+      const rect = node.getBoundingClientRect();
+      const dx = old.left - rect.left;
+      const dy = old.top - rect.top;
       if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
         node.animate(
           [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
-          { duration: 280, easing: "cubic-bezier(0.77, 0, 0.175, 1)" },
+          { duration: 300, easing: "cubic-bezier(0.77, 0, 0.175, 1)" },
         );
       }
     } else {
@@ -240,9 +263,25 @@ function coverNode(url, title, cls = "cover") {
   return el("div", { class: cls, "aria-hidden": "true" }, el("span", { text: title }));
 }
 
-function card(book, count, isMine) {
+function bookText(book, { pitch = true } = {}) {
+  return [
+    el("h3", { text: book.title }),
+    book.author ? el("p", { class: "author", text: book.author }) : null,
+    pitch && book.pitch ? el("p", { class: "pitch", text: book.pitch }) : null,
+    book.link && isHttps(book.link)
+      ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
+      : null,
+  ];
+}
+
+function quietButton(label, key, onclick, extraClass = "") {
+  return el("button", { class: "btn btn-quiet btn-sm " + extraClass, type: "button", "data-key": key, onclick }, label);
+}
+
+function card(book, count, isMine, now) {
   const busy = state.pending.has(book.id);
-  const armed = state.armedDelete === book.id;
+  const armedRemove = state.armedDelete === book.id;
+  const armedStart = state.armedStart === book.id;
 
   const starBtn = el("button", {
     class: "star-btn",
@@ -251,23 +290,21 @@ function card(book, count, isMine) {
     "aria-pressed": String(isMine),
     "aria-label": `${isMine ? "Take back your star from" : "Star"} ${book.title}. ${count} ${count === 1 ? "star" : "stars"}.`,
     "aria-disabled": !state.canWrite || busy ? "true" : null,
-    onclick: (e) => toggleStar(book.id, isMine, e.currentTarget),
+    title: isMine ? "Take back your star" : "Give a star",
+    onclick: () => toggleStar(book.id, isMine),
   },
     el("span", { class: "icon", "aria-hidden": "true", text: isMine ? "★" : "☆" }),
     el("span", { class: "count", text: String(count) }),
   );
-  starBtn.title = isMine ? "Take back your star" : "Give a star";
 
   const foot = state.canWrite
     ? [
-        el("button", {
-          class: "btn btn-quiet btn-sm", type: "button", "data-key": `edit-${book.id}`,
-          onclick: () => openForm(book),
-        }, "Edit"),
-        el("button", {
-          class: "btn btn-quiet btn-sm" + (armed ? " btn-armed" : ""), type: "button", "data-key": `remove-${book.id}`,
-          onclick: () => (armed ? removeBook(book) : armDelete(book.id)),
-        }, armed ? "Remove?" : "Remove"),
+        quietButton(armedStart ? "Finish current and start?" : "Start reading", `start-${book.id}`,
+          () => startReading(book), armedStart ? "btn-armed-ok" : ""),
+        el("span", { class: "spacer" }),
+        quietButton("Edit", `edit-${book.id}`, () => openForm(book)),
+        quietButton(armedRemove ? "Remove?" : "Remove", `remove-${book.id}`,
+          () => (armedRemove ? removeBook(book) : armDelete(book.id)), armedRemove ? "btn-armed" : ""),
       ]
     : [];
 
@@ -275,15 +312,106 @@ function card(book, count, isMine) {
     starBtn,
     coverNode(book.cover_url, book.title),
     el("div", { class: "book-body" },
-      el("h3", { text: book.title }),
-      book.author ? el("p", { class: "author", text: book.author }) : null,
-      book.pitch ? el("p", { class: "pitch", text: book.pitch }) : null,
-      book.link && isHttps(book.link)
-        ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
-        : null,
+      ...bookText(book),
       foot.length ? el("div", { class: "book-foot" }, ...foot) : null,
     ),
   );
+}
+
+function readingCard(book) {
+  const foot = state.canWrite
+    ? [
+        el("button", { class: "btn btn-primary btn-sm", type: "button", "data-key": `finish-${book.id}`,
+          onclick: () => finishReading(book) }, "Finished it"),
+        el("span", { class: "spacer" }),
+        quietButton("Edit", `edit-${book.id}`, () => openForm(book)),
+      ]
+    : [];
+  return el("article", { class: "book book-reading", "data-id": book.id },
+    coverNode(book.cover_url, book.title, "cover cover-lg"),
+    el("div", { class: "book-body" },
+      book.started_at ? el("p", { class: "since", text: `Since ${fmt(dayMonth, book.started_at)}` }) : null,
+      ...bookText(book),
+      foot.length ? el("div", { class: "book-foot" }, ...foot) : null,
+    ),
+  );
+}
+
+function readTile(book) {
+  return el("article", { class: "read-tile", "data-id": book.id },
+    coverNode(book.cover_url, book.title, "cover cover-sm"),
+    el("div", { class: "read-text" },
+      el("h3", { text: book.title }),
+      book.author ? el("p", { class: "author", text: book.author }) : null,
+      book.finished_at ? el("p", { class: "since", text: fmt(monthYear, book.finished_at) }) : null,
+    ),
+  );
+}
+
+/* ---------- reading ---------- */
+
+let startTimer;
+async function startReading(book) {
+  if (!state.canWrite) return;
+  const prev = current();
+  if (prev && state.armedStart !== book.id) {
+    state.armedStart = book.id;
+    render();
+    clearTimeout(startTimer);
+    startTimer = setTimeout(() => { state.armedStart = null; render(); }, 5000);
+    return;
+  }
+  clearTimeout(startTimer);
+  state.armedStart = null;
+
+  const snapshot = state.books;
+  const stamp = new Date().toISOString();
+  state.books = state.books.map((b) => {
+    if (b.id === book.id) return { ...b, status: "reading", started_at: stamp, finished_at: null };
+    if (prev && b.id === prev.id) return { ...b, status: "read", finished_at: stamp };
+    return b;
+  });
+  render();
+
+  const { error } = await db.rpc("start_reading", { p_book: book.id });
+  if (error) {
+    state.books = snapshot;
+    render();
+    toast("Couldn't start the book. Try again.");
+    return;
+  }
+  toast(prev ? `Reading “${book.title}”. “${prev.title}” moved to Read.` : `Reading “${book.title}”`, {
+    label: "Undo",
+    run: async () => {
+      // Order matters: only one book may be "reading" at a time.
+      await db.from("books").update({ status: "suggested", started_at: null }).eq("id", book.id);
+      if (prev) await db.from("books").update({ status: "reading", finished_at: null }).eq("id", prev.id);
+      scheduleReload();
+    },
+  });
+}
+
+async function finishReading(book) {
+  if (!state.canWrite) return;
+  const snapshot = state.books;
+  const stamp = new Date().toISOString();
+  state.books = state.books.map((b) => (b.id === book.id ? { ...b, status: "read", finished_at: stamp } : b));
+  render();
+  const { error } = await db.from("books").update({ status: "read", finished_at: stamp }).eq("id", book.id);
+  if (error) {
+    state.books = snapshot;
+    render();
+    toast("Couldn't move the book. Try again.");
+    return;
+  }
+  toast(`“${book.title}” moved to Read`, {
+    label: "Undo",
+    run: async () => {
+      const { error: e } = await db.from("books").update({ status: "reading", finished_at: null }).eq("id", book.id);
+      if (e) toast("Couldn't undo, another book is being read now.");
+      scheduleReload();
+    },
+  });
 }
 
 /* ---------- stars ---------- */
@@ -318,7 +446,9 @@ async function toggleStar(bookId, isMine) {
   if (error) {
     state.stars = before;
     render();
-    if (String(error.message).includes("STAR_LIMIT")) {
+    if (String(error.message).includes("NOT_SUGGESTION")) {
+      scheduleReload();
+    } else if (String(error.message).includes("STAR_LIMIT")) {
       toast(`You've used all ${MAX} stars. Take one back first.`);
     } else if (error.code === "23505") {
       scheduleReload();

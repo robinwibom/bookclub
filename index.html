@@ -56,7 +56,21 @@
     </section>
 
     <div id="loading" class="loading">Loading…</div>
-    <section id="board" class="board" aria-label="Suggested books, most stars first"></section>
+
+    <section id="reading-section" class="section" aria-labelledby="reading-title" hidden>
+      <h2 id="reading-title" class="section-title">Reading now</h2>
+      <div id="reading" class="reading"></div>
+    </section>
+
+    <section class="section" aria-labelledby="board-title">
+      <h2 id="board-title" class="section-title">Suggestions</h2>
+      <div id="board" class="board"></div>
+    </section>
+
+    <section id="shelf-section" class="section" aria-labelledby="shelf-title" hidden>
+      <h2 id="shelf-title" class="section-title">Read <span id="shelf-count" class="section-count">0</span></h2>
+      <div id="shelf" class="shelf"></div>
+    </section>
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden>
