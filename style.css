@@ -212,7 +212,7 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 [data-theme="editorial"] .book { border-width: 0 0 1px; border-radius: 0; padding: 18px 0; background: transparent; }
 
 .book-body { min-width: 0; flex: 1; display: flex; flex-direction: column; padding-right: 44px; pointer-events: none; }
-.book-body a { pointer-events: auto; }
+.book-body a, .book-body button { pointer-events: auto; }
 .book h3 { font-size: var(--title-size); font-weight: var(--title-weight); line-height: 1.2; overflow-wrap: anywhere; }
 .author { margin: 2px 0 0; color: var(--ink-2); font-size: 14px; overflow-wrap: anywhere; }
 .pitch {
