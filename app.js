@@ -339,9 +339,12 @@ const readByText = (n) => `Read by ${n} ${n === 1 ? "person" : "people"}`;
 function coverWithReaders(book, readCount, cls) {
   return el("div", { class: "cover-wrap" },
     coverNode(book.cover_url, book.title, cls),
-    readCount > 0
-      ? el("span", { class: "read-band", title: readByText(readCount) }, bookIcon(12), el("span", { text: `Read by ${readCount}` }))
-      : null,
+    ...(readCount > 0
+      ? [
+          el("span", { class: "read-fade", "aria-hidden": "true" }),
+          el("span", { class: "read-band", title: readByText(readCount) }, bookIcon(12), el("span", { text: `Read by ${readCount}` })),
+        ]
+      : []),
   );
 }
 

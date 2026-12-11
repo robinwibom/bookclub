@@ -278,24 +278,29 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 
 .cover-wrap { position: relative; flex: none; pointer-events: none; }
 .book .cover-wrap .cover { width: 88px; height: 132px; font-size: 12px; }
-/* "Read by" across the bottom of the cover. The cover blurs gradually toward
-   the bottom and melts into a deep purple, so the white text sits on solid
-   colour whatever the cover looks like. The purple is fixed, not themed, so it
-   stays deep in dark mode too. */
+/* "Read by": a solid purple strip along the bottom of the cover. Just above it
+   the cover softens with a light blur and haze that fades in gradually, and a
+   thin light line marks the top of the strip like the edge of a glass pane.
+   The purple is fixed, not themed, so it stays deep in dark mode too. */
 .read-band {
-  position: absolute; left: 0; right: 0; bottom: 0; height: 46px;
-  display: flex; align-items: flex-end; justify-content: center; gap: 4px;
-  padding: 0 4px 7px; box-sizing: border-box;
-  border-radius: 0 0 6px 3px;
-  background: linear-gradient(to bottom, rgba(74, 46, 116, 0) 0%, rgba(74, 46, 116, 0.55) 35%, rgba(74, 46, 116, 0.92) 70%);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 45%);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 45%);
-  color: #ffffff; font-size: 11px; font-weight: 600; line-height: 1.2; white-space: nowrap;
+  position: absolute; left: 0; right: 0; bottom: 0; height: 20px;
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  background: #4a2e74; color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 -1px 5px rgba(74, 46, 116, 0.35);
+  font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap;
 }
 .read-band svg { flex: none; }
-.sheet-head .read-band { height: 58px; padding-bottom: 9px; font-size: 12px; }
+.read-fade {
+  position: absolute; left: 0; right: 0; bottom: 20px; height: 34px;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.14) 100%);
+  -webkit-backdrop-filter: blur(3px) saturate(1.15);
+  backdrop-filter: blur(3px) saturate(1.15);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 100%);
+  pointer-events: none;
+}
+.sheet-head .read-band { height: 24px; font-size: 12px; }
+.sheet-head .read-fade { bottom: 24px; height: 43px; -webkit-backdrop-filter: blur(3.5px) saturate(1.15); backdrop-filter: blur(3.5px) saturate(1.15); }
 .more { margin-top: 6px; font-size: 13px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; width: fit-content; }
 
 .book-foot { margin-top: auto; padding-top: 10px; margin-right: -44px; display: flex; align-items: center; gap: 2px; }
@@ -560,10 +565,7 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
   .toast { background: var(--ink); }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .read-band {
-    height: auto; padding: 6px 4px; -webkit-mask-image: none; mask-image: none;
-    background: rgb(74, 46, 116); -webkit-backdrop-filter: none; backdrop-filter: none;
-  }
+  .read-fade { display: none; }
   .toast { background: var(--ink); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .sheet::backdrop, .confirm::backdrop { background: rgba(30, 22, 15, 0.45); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
