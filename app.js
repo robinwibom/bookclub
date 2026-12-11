@@ -298,8 +298,8 @@ function quietButton(label, key, onclick, extraClass = "") {
 function card(book, count, isMine, now, readCount, iHaveRead) {
   const busy = state.pending.has(book.id);
 
-  // The whole card opens the details sheet. The star and the read badge sit
-  // above that layer, so tapping them never opens the sheet.
+  // The whole card opens the details sheet. The star sits
+  // above that layer, so tapping it never opens the sheet.
   const openBtn = el("button", {
     class: "card-open", type: "button", "data-key": `open-${book.id}`,
     "aria-label": `Open ${book.title}`, "aria-haspopup": "dialog",
@@ -320,21 +320,10 @@ function card(book, count, isMine, now, readCount, iHaveRead) {
     el("span", { class: "count", text: String(count) }),
   );
 
-  const badge = state.canWrite
-    ? el("button", {
-        class: "read-badge", type: "button", "data-key": `mark-${book.id}`,
-        "aria-pressed": String(iHaveRead),
-        "aria-label": iHaveRead ? `You've read ${book.title}. Tap to undo.` : `I've read ${book.title}`,
-        title: iHaveRead ? "You've read this" : "I've read this",
-        onclick: () => toggleMark(book.id, iHaveRead),
-      }, el("span", { class: "read-badge-dot" }, bookIcon()))
-    : null;
-
   return el("article", { class: "book" + (readCount > 0 ? " has-readers" : ""), "data-id": book.id },
     openBtn,
-    el("div", { class: "cover-wrap" }, coverNode(book.cover_url, book.title), badge),
+    coverWithReaders(book, readCount, "cover"),
     el("div", { class: "book-body" },
-      readCount > 0 ? el("p", { class: "read-tag", text: readByText(readCount) }) : null,
       el("h3", { text: book.title }),
       book.author ? el("p", { class: "author", text: book.author }) : null,
       book.pitch ? el("p", { class: "pitch", text: book.pitch }) : null,
@@ -344,6 +333,15 @@ function card(book, count, isMine, now, readCount, iHaveRead) {
 }
 
 const readByText = (n) => `Read by ${n} ${n === 1 ? "person" : "people"}`;
+
+// "Read by" sits on the cover, which never changes size, so it can appear and
+// disappear without moving anything around it.
+function coverWithReaders(book, readCount, cls) {
+  return el("div", { class: "cover-wrap" },
+    coverNode(book.cover_url, book.title, cls),
+    readCount > 0 ? el("span", { class: "read-band", text: `Read by ${readCount}`, title: readByText(readCount) }) : null,
+  );
+}
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 function bookIcon(size = 17) {
@@ -479,9 +477,8 @@ function renderSheet() {
 
   byId("sheet-body").replaceChildren(
     el("div", { class: "sheet-head" },
-      coverNode(book.cover_url, book.title, "cover cover-lg sheet-cover"),
+      coverWithReaders(book, readCount, "cover cover-lg sheet-cover"),
       el("div", { class: "sheet-meta" },
-        readCount > 0 ? el("p", { class: "read-tag", text: readByText(readCount) }) : null,
         el("h2", { id: "sheet-title", text: book.title }),
         book.author ? el("p", { class: "author", text: book.author }) : null,
         book.link && isHttps(book.link)

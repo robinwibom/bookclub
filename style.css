@@ -168,7 +168,7 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; letter-spacing: -0.01em; }
 }
 .skeleton .book-foot .sk-btn { color: transparent; background: var(--line); border-color: transparent; }
 .skeleton .pitch { color: transparent; }
-.skeleton .read-badge-dot { display: none; }
+
 
 /* ---------- buttons ---------- */
 
@@ -263,7 +263,7 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
 
-/* The whole card is one button underneath; star and badge sit above it. */
+/* The whole card is one button underneath; the star sits above it. */
 .card-open {
   position: absolute; inset: 0; z-index: 1; padding: 0; border: 0; background: transparent;
   border-radius: inherit; cursor: pointer;
@@ -278,20 +278,13 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 
 .cover-wrap { position: relative; flex: none; pointer-events: none; }
 .book .cover-wrap .cover { width: 88px; height: 132px; font-size: 12px; }
-.read-badge {
-  position: absolute; right: -14px; bottom: -14px; z-index: 2;
-  width: 44px; height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer;
-  display: flex; align-items: center; justify-content: center; pointer-events: auto;
+.read-band {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  padding: 5px 4px; border-radius: 0 0 6px 3px;
+  background: var(--read-ink); color: #ffffff;
+  font-size: 11px; font-weight: 600; line-height: 1.2; text-align: center;
 }
-.read-badge-dot {
-  width: 34px; height: 34px; border-radius: 50%;
-  background: var(--surface); color: var(--ink-2);
-  box-shadow: 0 1px 4px rgba(40, 30, 20, 0.25);
-  display: flex; align-items: center; justify-content: center;
-  transition: background-color 150ms ease, color 150ms ease, transform 160ms var(--ease-out);
-}
-.read-badge[aria-pressed="true"] .read-badge-dot { background: var(--read-ink); color: #ffffff; }
-.read-badge:active .read-badge-dot { transform: scale(0.92); }
+.sheet-head .read-band { font-size: 12px; padding: 6px 4px; border-radius: 0 0 8px 4px; }
 .more { margin-top: 6px; font-size: 13px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; width: fit-content; }
 
 .book-foot { margin-top: auto; padding-top: 10px; margin-right: -44px; display: flex; align-items: center; gap: 2px; }
