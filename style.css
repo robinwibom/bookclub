@@ -410,6 +410,12 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
   background: var(--line); border-radius: 999px; padding: 1px 8px;
 }
 .spacer { flex: 1; }
+/* Slots that features fill: a row beside each section title, the header, the top of the page. */
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
+.section-head .section-title { margin: 0; }
+.section-tools { display: flex; align-items: center; gap: 8px; }
+.section-tools:empty, .intro-slot:empty { display: none; }
+.top-slot { display: contents; }
 
 /* Reading now: one wide card */
 .reading { display: grid; }
