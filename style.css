@@ -951,3 +951,6 @@ a.trio-label { width: fit-content; margin-inline: auto; text-decoration: underli
 
 @media (prefers-reduced-motion: reduce) {
     }
+
+/* pages-nowrap: "304 pages" stays together; the line breaks at the " · " instead. */
+.author .pages { white-space: nowrap; }

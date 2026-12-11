@@ -343,9 +343,14 @@ function coverNode(url, title, cls = "cover") {
 
 // "Author · 320 pages", or whichever of the two the book has.
 const pagesText = (n) => (n ? `${n.toLocaleString("en-US")} ${n === 1 ? "page" : "pages"}` : null);
+// The page count is one unit: a narrow line breaks at the " · ", never inside "304 pages".
 function authorLine(book) {
-  const text = [book.author, pagesText(book.pages)].filter(Boolean).join(" · ");
-  return text ? el("p", { class: "author", text }) : null;
+  const pages = pagesText(book.pages);
+  if (!book.author && !pages) return null;
+  return el("p", { class: "author" },
+    book.author || null,
+    book.author && pages ? " · " : null,
+    pages ? el("span", { class: "pages", text: pages }) : null);
 }
 
 // Cards show the start of the description, clamped to a few lines.
