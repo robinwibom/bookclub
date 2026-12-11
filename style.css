@@ -322,6 +322,18 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 }
 .sheet-head .read-band { height: 24px; font-size: 12px; }
 .sheet-head .read-fade { bottom: 24px; height: 43px; -webkit-backdrop-filter: blur(3.5px) saturate(1.15); backdrop-filter: blur(3.5px) saturate(1.15); }
+/* When the sheet opens, the band rises from the cover's bottom edge and the
+   haze above it fades in, a beat after the sheet. The clip-path undoes the
+   slide, so the band never shows below the cover. The blur itself stays put;
+   only its opacity moves, which keeps it cheap. */
+.sheet.reveal-readers .read-band { animation: band-rise 300ms var(--ease-out) 120ms both; }
+.sheet.reveal-readers .read-fade { animation: haze-in 300ms var(--ease-out) 120ms both; }
+.sheet.reveal-readers.reveal-now .read-band, .sheet.reveal-readers.reveal-now .read-fade { animation-delay: 0ms; }
+@keyframes band-rise { from { transform: translateY(100%); clip-path: inset(0 0 100% 0); } to { transform: none; clip-path: inset(0); } }
+@keyframes haze-in { from { opacity: 0; transform: translateY(8px); } }
+@media (min-width: 720px) {
+  .sheet.reveal-readers .read-band, .sheet.reveal-readers .read-fade { animation-delay: 80ms; }
+}
 .more { margin-top: 6px; font-size: 13px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; width: fit-content; }
 
 .book-foot { margin-top: auto; padding-top: 10px; margin-right: -44px; display: flex; align-items: center; gap: 2px; min-height: 44px; box-sizing: border-box; }
@@ -747,6 +759,7 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
   .btn, .rank-btn, .add-card, .form-card, .toast, .confirm, .topbar-btn, .account-btn { transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease; }
   .btn:active, .rank-btn:active, .add-card:active, .topbar-btn:active, .account-btn:active { transform: none; }
   .slot { transition: none; }
+  .sheet.reveal-readers .read-band, .sheet.reveal-readers .read-fade { animation: reveal-fade 150ms ease both; }
 }
 
 /* Without blur support, or when the viewer asks for less transparency, the glass turns solid. */

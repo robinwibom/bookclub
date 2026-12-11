@@ -478,11 +478,23 @@ function openSheet(id, { prompt = false } = {}) {
   state.sheetPrompt = prompt;
   sheetArmedRemove = false;
   revealPending = null;
+  revealReaders(600);
   renderSheet();
   sheet.show();
   sheetEl.querySelector('[data-key="sheet-rank"], [data-key="rate-stars"]')?.focus({ preventScroll: true });
 }
 const closeSheet = () => sheet.close();
+
+// The "Read by" band rises onto the sheet's cover as a second beat after the
+// sheet itself. The sheet re-renders on every change, so the class that runs
+// the animation is only on for one pass and then taken off again.
+let readersRevealTimer;
+function revealReaders(ms, { now = false } = {}) {
+  clearTimeout(readersRevealTimer);
+  sheetEl.classList.add("reveal-readers");
+  sheetEl.classList.toggle("reveal-now", now);
+  readersRevealTimer = setTimeout(() => sheetEl.classList.remove("reveal-readers", "reveal-now"), ms);
+}
 
 function renderSheet() {
   if (!state.sheetId || rateDragging) return;
@@ -636,6 +648,8 @@ async function toggleMark(bookId, has) {
   if (!state.canWrite || state.pending.has("m" + bookId)) return;
   state.pending.add("m" + bookId);
   const before = state.marks;
+  // Marking a book nobody had read yet puts the band on the cover: let it rise.
+  if (!has && sheet.open && state.sheetId === bookId && !before.some((m) => m.book_id === bookId)) revealReaders(500, { now: true });
   state.marks = has
     ? state.marks.filter((m) => !(m.device_id === state.me && m.book_id === bookId))
     : [...state.marks, { device_id: state.me, book_id: bookId }];
