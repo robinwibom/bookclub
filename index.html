@@ -57,7 +57,7 @@
 
     <div id="loading" class="loading">Loading…</div>
 
-    <section id="reading-section" class="section" aria-labelledby="reading-title" hidden>
+    <section id="reading-section" class="section" aria-labelledby="reading-title">
       <h2 id="reading-title" class="section-title">Reading now</h2>
       <div id="reading" class="reading"></div>
     </section>
@@ -80,6 +80,19 @@
       <div class="confirm-actions">
         <button value="cancel" class="btn btn-quiet" type="submit" autofocus>Cancel</button>
         <button id="confirm-ok" value="ok" class="btn btn-primary" type="submit"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="picker" class="confirm picker" aria-labelledby="picker-title">
+    <form id="picker-form" method="dialog">
+      <h2 id="picker-title">Choose the next book</h2>
+      <p class="picker-note">Starting a book clears all stars, so everyone gets 3 new ones for the next round.</p>
+      <div id="picker-list" class="picker-list" role="radiogroup" aria-labelledby="picker-title"></div>
+      <span id="picker-error" class="field-error" hidden>Pick a book first.</span>
+      <div class="confirm-actions">
+        <button value="cancel" class="btn btn-quiet" type="submit" formnovalidate>Cancel</button>
+        <button id="picker-ok" value="ok" class="btn btn-primary" type="submit">Start reading</button>
       </div>
     </form>
   </dialog>

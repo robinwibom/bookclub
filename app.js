@@ -170,10 +170,9 @@ function render() {
 
   // Reading now
   const now = current();
-  $("reading-section").hidden = !now;
   placeNodes($("reading"), now
     ? [state.formOpen && state.editingId === now.id ? formCard : readingCard(now)]
-    : []);
+    : [chooseCard()]);
 
   // Suggestions, most stars first
   const sorted = suggestions().sort((a, b) => {
@@ -325,7 +324,6 @@ function card(book, count, isMine, now, readCount, iHaveRead) {
         "aria-pressed": String(iHaveRead),
         onclick: () => toggleMark(book.id, iHaveRead),
       }, iHaveRead ? "✓ I've read it" : "I've read it"),
-      quietButton("Start reading", `start-${book.id}`, () => startReading(book)),
       el("span", { class: "spacer" }),
       el("button", {
         class: "btn btn-quiet btn-sm more-btn", type: "button", "data-key": `more-${book.id}`,
@@ -365,6 +363,18 @@ function readingCard(book) {
       ...bookText(book),
       foot.length ? el("div", { class: "book-foot" }, ...foot) : null,
     ),
+  );
+}
+
+function chooseCard() {
+  const any = suggestions().length > 0;
+  return el("button", {
+    class: "add-card choose-card", type: "button", "data-id": "choose", "data-key": "choose",
+    "aria-disabled": !state.canWrite || !any ? "true" : null,
+    onclick: () => (state.canWrite && any ? openPicker() : null),
+  },
+    el("span", { class: "plus", "aria-hidden": "true", text: "+" }),
+    el("span", { text: any ? "Choose the next book" : "Nothing being read. Suggest a book first." }),
   );
 }
 
@@ -429,28 +439,55 @@ $("confirm").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) e.currentTarget.close("cancel");
 });
 
-async function startReading(book) {
-  if (!state.canWrite) return;
-  const prev = current();
-  const starCount = state.stars.length;
-  const confirmed = await confirmMove({
-    title: `Start reading “${book.title}”?`,
-    points: [
-      `It moves to Reading now.`,
-      prev ? `“${prev.title}” moves to Read.` : null,
-      starCount ? `All stars are cleared and everyone gets 3 new ones for the next round.` : `Everyone keeps 3 stars for the next round.`,
-    ].filter(Boolean),
-    ok: "Start reading",
-  });
-  if (!confirmed) return;
+// Picker for the next book: suggestions in star order, the leader preselected.
+// Nothing happens until "Start reading" is pressed.
+function openPicker() {
+  const { counts, readers } = tallies();
+  const list = suggestions().sort((a, b) =>
+    (counts.get(b.id) || 0) - (counts.get(a.id) || 0) || a.created_at.localeCompare(b.created_at));
+  $("picker-error").hidden = true;
+  $("picker-list").replaceChildren(...list.map((book, i) => {
+    const n = counts.get(book.id) || 0;
+    const r = readers.get(book.id) || 0;
+    return el("label", { class: "pick" },
+      el("input", { type: "radio", name: "pick", value: book.id, checked: i === 0 }),
+      coverNode(book.cover_url, book.title, "cover cover-sm"),
+      el("span", { class: "pick-text" },
+        el("span", { class: "pick-title", text: book.title }),
+        book.author ? el("span", { class: "pick-author", text: book.author }) : null,
+        r ? el("span", { class: "read-tag", text: `Read by ${r} ${r === 1 ? "person" : "people"}` }) : null,
+      ),
+      el("span", { class: "pick-stars", "aria-label": `${n} ${n === 1 ? "star" : "stars"}` },
+        el("span", { "aria-hidden": "true", text: "★" }), ` ${n}`),
+    );
+  }));
+  const dialog = $("picker");
+  dialog.returnValue = "";
+  dialog.showModal();
+  dialog.querySelector('input[name="pick"]:checked')?.focus();
+}
 
+$("picker-form").addEventListener("submit", (e) => {
+  if (e.submitter?.value !== "ok") return;
+  const picked = $("picker-form").querySelector('input[name="pick"]:checked');
+  if (!picked) {
+    e.preventDefault();
+    $("picker-error").hidden = false;
+    return;
+  }
+  const book = state.books.find((b) => b.id === picked.value);
+  if (book) queueMicrotask(() => startReading(book));
+});
+$("picker").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) e.currentTarget.close("cancel");
+});
+
+async function startReading(book) {
+  if (!state.canWrite || current()) return;
   const snapshot = { books: state.books, stars: state.stars };
   const stamp = new Date().toISOString();
-  state.books = state.books.map((b) => {
-    if (b.id === book.id) return { ...b, status: "reading", started_at: stamp, finished_at: null };
-    if (prev && b.id === prev.id) return { ...b, status: "read", finished_at: stamp };
-    return b;
-  });
+  state.books = state.books.map((b) =>
+    b.id === book.id ? { ...b, status: "reading", started_at: stamp, finished_at: null } : b);
   state.stars = [];
   state.moreOpen = null;
   render();
@@ -460,8 +497,9 @@ async function startReading(book) {
     state.books = snapshot.books;
     state.stars = snapshot.stars;
     render();
-    toast(String(error.message).includes("NOT_SUGGESTION")
-      ? "That book isn't a suggestion anymore."
+    const msg = String(error.message);
+    toast(msg.includes("ALREADY_READING") ? "Someone already started a book."
+      : msg.includes("NOT_SUGGESTION") ? "That book isn't a suggestion anymore."
       : "Couldn't start the book. Try again.");
     scheduleReload();
     return;
@@ -475,7 +513,7 @@ async function finishReading(book) {
     title: `Finished “${book.title}”?`,
     points: [
       "It moves to Read.",
-      "Reading now stays empty until you start the next book.",
+      "Then you can choose the next book.",
     ],
     ok: "Move to Read",
   });

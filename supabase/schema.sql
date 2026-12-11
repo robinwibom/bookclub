@@ -263,3 +263,41 @@ $$;
 
 revoke execute on function public.start_reading(uuid) from public, anon;
 grant execute on function public.start_reading(uuid) to authenticated;
+
+-- ---------- Start only when nothing is being read ----------
+
+create or replace function public.start_reading(p_book uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'NOT_SIGNED_IN' using errcode = 'P0001';
+  end if;
+
+  if exists (select 1 from public.books where status = 'reading' and deleted_at is null) then
+    raise exception 'ALREADY_READING' using errcode = 'P0001';
+  end if;
+
+  if not exists (
+    select 1 from public.books
+    where id = p_book and deleted_at is null and status = 'suggested'
+  ) then
+    raise exception 'NOT_SUGGESTION' using errcode = 'P0001';
+  end if;
+
+  update public.books
+     set status = 'reading', started_at = now(), finished_at = null
+   where id = p_book;
+
+  insert into public.cleared_stars (device_id, book_id, chosen_book)
+  select device_id, book_id, p_book from public.stars;
+
+  delete from public.stars where true;
+end;
+$$;
+
+revoke execute on function public.start_reading(uuid) from public, anon;
+grant execute on function public.start_reading(uuid) to authenticated;
