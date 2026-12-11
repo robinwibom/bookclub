@@ -43,12 +43,16 @@ export async function hardcover(token: string, query: string, variables: Record<
 export type Found = {
   title: string;
   author: string | null;
+  pages: number | null;
   slug: string | null;
   rating: number | null;
   ratings_count: number | null;
   cover: string | null;
   description: string | null;
 };
+
+// A page count worth showing: a whole number from 1 to 20,000 (the books.pages limit).
+const pagesOf = (n: unknown) => (Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 20000 ? n as number : null);
 
 // Hardcover's description as plain text: no markup, tidy blank lines, at most
 // 5,000 characters (the books.description limit).
@@ -74,6 +78,7 @@ type Hit = {
   id: string;
   title: string;
   author_names?: string[];
+  pages?: number;
   rating?: number;
   ratings_count?: number;
   slug?: string;
@@ -90,6 +95,7 @@ async function search(token: string, q: string): Promise<Hit[]> {
 const fromHit = (h: Hit): Found => ({
   title: h.title,
   author: h.author_names?.[0] ?? null,
+  pages: pagesOf(h.pages),
   slug: h.slug ?? null,
   rating: typeof h.rating === "number" ? h.rating : null,
   ratings_count: Number.isInteger(h.ratings_count) ? h.ratings_count! : null,
@@ -119,11 +125,12 @@ export async function bestMatch(token: string, title: string, author: string | n
 
 /* ---------- exact lookups ---------- */
 
-const BOOK = `title slug description rating ratings_count image { url } contributions(limit: 5) { contribution author { name } }`;
+const BOOK = `title slug pages description rating ratings_count image { url } contributions(limit: 5) { contribution author { name } }`;
 
 type Book = {
   title: string;
   slug: string | null;
+  pages: number | null;
   rating: number | null;
   ratings_count: number | null;
   description: string | null;
@@ -131,18 +138,21 @@ type Book = {
   contributions: { contribution: string | null; author: { name: string } | null }[];
 };
 
-// editionCover is the linked edition's own cover, when the link names one.
-function fromBook(b: Book, editionCover?: string | null): Found {
+// The linked edition's own cover and page count, when the link names one.
+type Edition = { image?: { url?: string | null } | null; pages?: number | null } | null | undefined;
+
+function fromBook(b: Book, edition?: Edition): Found {
   // Plain authors have no contribution role; translators and illustrators do.
   const people = b.contributions ?? [];
   const writer = people.find((c) => !c.contribution || c.contribution === "Author") ?? people[0];
   return {
     title: b.title,
     author: writer?.author?.name ?? null,
+    pages: pagesOf(edition?.pages) ?? pagesOf(b.pages),
     slug: b.slug,
     rating: typeof b.rating === "number" ? b.rating : null,
     ratings_count: Number.isInteger(b.ratings_count) ? b.ratings_count : null,
-    cover: coverOf(editionCover) ?? coverOf(b.image?.url),
+    cover: coverOf(edition?.image?.url) ?? coverOf(b.image?.url),
     description: plain(b.description),
   };
 }
@@ -156,20 +166,20 @@ export async function bySlug(token: string, slug: string): Promise<Found | null>
 
 async function byEdition(token: string, id: number): Promise<Found | null> {
   const data = await hardcover(token,
-    `query ByEdition($id: Int!) { editions(where: { id: { _eq: $id } }, limit: 1) { image { url } book { ${BOOK} } } }`, { id });
+    `query ByEdition($id: Int!) { editions(where: { id: { _eq: $id } }, limit: 1) { image { url } pages book { ${BOOK} } } }`, { id });
   const ed = data?.editions?.[0];
-  return ed?.book ? fromBook(ed.book, ed.image?.url) : null;
+  return ed?.book ? fromBook(ed.book, ed) : null;
 }
 
 async function byGoodreadsId(token: string, id: string): Promise<Found | null> {
   const data = await hardcover(token,
     `query ByGoodreads($id: String!) {
       book_mappings(where: { platform_id: { _eq: ${GOODREADS} }, external_id: { _eq: $id } }, limit: 1) {
-        edition { image { url } } book { ${BOOK} }
+        edition { image { url } pages } book { ${BOOK} }
       }
     }`, { id });
   const m = data?.book_mappings?.[0];
-  return m?.book ? fromBook(m.book, m.edition?.image?.url) : null;
+  return m?.book ? fromBook(m.book, m.edition) : null;
 }
 
 /* ---------- links ---------- */
