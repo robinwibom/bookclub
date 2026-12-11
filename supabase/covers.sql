@@ -21,3 +21,9 @@ grant insert (hc_url) on public.books to authenticated;
 alter table public.books
   add column description text check (description is null or char_length(description) <= 5000);
 grant insert (description), update (description) on public.books to authenticated;
+
+-- ---------- Edge Functions can read and update books ----------
+-- hardcover-rating and book lookups use the service role, which had no
+-- table rights here, so every Read lookup answered "no such book".
+-- Applied as the migration service_role_books.
+grant select, update on public.books to service_role;
