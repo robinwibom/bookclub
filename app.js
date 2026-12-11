@@ -81,7 +81,7 @@ function notice(text) {
 async function load() {
   const [booksRes, marksRes, whoRes, ranksRes, scoresRes, ratingsRes] = await Promise.all([
     db.from("books")
-      .select("id,title,author,description,link,cover_url,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url")
+      .select("id,title,author,pages,description,link,cover_url,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url")
       .is("deleted_at", null)
       .order("created_at", { ascending: true }),
     db.from("read_marks").select("device_id,book_id"),
@@ -320,11 +320,18 @@ function coverNode(url, title, cls = "cover") {
   return el("div", { class: cls, "aria-hidden": "true" }, el("span", { text: title }));
 }
 
+// "Author · 320 pages", or whichever of the two the book has.
+const pagesText = (n) => (n ? `${n.toLocaleString("en-US")} ${n === 1 ? "page" : "pages"}` : null);
+function authorLine(book) {
+  const text = [book.author, pagesText(book.pages)].filter(Boolean).join(" · ");
+  return text ? el("p", { class: "author", text }) : null;
+}
+
 // Cards show the start of the description, clamped to a few lines.
 function bookText(book, { pitch = true } = {}) {
   return [
     el("h3", { text: book.title }),
-    book.author ? el("p", { class: "author", text: book.author }) : null,
+    authorLine(book),
     pitch && book.description ? el("p", { class: "pitch", text: book.description }) : null,
     book.link && isHttps(book.link)
       ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
@@ -361,7 +368,7 @@ function card(book, rank, readCount) {
     coverWithReaders(book, readCount, "cover"),
     el("div", { class: "book-body" },
       el("h3", { text: book.title }),
-      book.author ? el("p", { class: "author", text: book.author }) : null,
+      authorLine(book),
       book.description ? el("p", { class: "pitch", text: book.description }) : null,
     ),
     rankBtn,
@@ -535,7 +542,7 @@ function renderSheet() {
       coverWithReaders(book, readCount, "cover cover-lg sheet-cover"),
       el("div", { class: "sheet-meta" },
         el("h2", { id: "sheet-title", text: book.title }),
-        book.author ? el("p", { class: "author", text: book.author }) : null,
+        authorLine(book),
         book.link && isHttps(book.link)
           ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
           : null,
@@ -621,7 +628,7 @@ function readTile(book) {
     coverNode(book.cover_url, book.title, "cover cover-sm"),
     el("div", { class: "read-text" },
       el("h3", { text: book.title }),
-      book.author ? el("p", { class: "author", text: book.author }) : null,
+      authorLine(book),
       book.finished_at ? el("p", { class: "since", text: fmt(monthYear, book.finished_at) }) : null,
       book.description ? el("p", { class: "tile-blurb", text: book.description }) : null,
       parts.length ? el("p", { class: "tile-scores" }, starGlyph(), el("span", { text: parts.join(" · ") })) : null,
@@ -920,7 +927,7 @@ function renderReadSheet(book) {
       el("div", { class: "sheet-meta" },
         prompt ? el("p", { class: "since", text: "Just finished" }) : null,
         el("h2", { id: "sheet-title", text: book.title }),
-        book.author ? el("p", { class: "author", text: book.author }) : null,
+        authorLine(book),
         book.finished_at ? el("p", { class: "finished", text: `Finished ${fmt(monthYear, book.finished_at)}` }) : null,
       ),
     ),
@@ -1510,6 +1517,7 @@ async function restoreBook(id) {
 const form = {
   title: $("f-title"),
   author: $("f-author"),
+  pages: $("f-pages"),
   description: $("f-description"),
   link: $("f-link"),
   hcRating: $("f-hc-rating"),
@@ -1519,7 +1527,7 @@ const form = {
   lookupSeq: 0,
   // What the last pasted link filled in. A field still holding that value can
   // be replaced by the next link; anything typed by hand is kept.
-  filled: { title: null, author: null, description: null },
+  filled: { title: null, author: null, pages: null, description: null },
   // A cover from a pasted link stays put while Title and Author are edited.
   coverFromLink: false,
   // The Hardcover page a pasted link led to, saved on the book.
@@ -1527,7 +1535,7 @@ const form = {
   linkSeq: 0,
 };
 
-const LINK_HINT = "Fills in the title, author, cover and description.";
+const LINK_HINT = "Fills in the title, author, pages, cover and description.";
 const coverSource = (url) => (url?.startsWith("https://assets.hardcover.app/") ? "Cover from the link" : "Cover from Open Library");
 
 function openForm(book = null) {
@@ -1537,6 +1545,7 @@ function openForm(book = null) {
   $("save-form").textContent = book ? "Save changes" : "Add book";
   form.title.value = book?.title || "";
   form.author.value = book?.author || "";
+  form.pages.value = book?.pages ? String(book.pages) : "";
   form.description.value = book?.description || "";
   form.link.value = book?.link || "";
   form.cover = book?.cover_url || null;
@@ -1556,6 +1565,7 @@ function openForm(book = null) {
   form.hcLink.value = isRead ? book.hc_url || "" : "";
   $("f-title-error").hidden = true;
   $("f-link-error").hidden = true;
+  $("f-pages-error").hidden = true;
   $("f-hc-error").hidden = true;
   $("f-hc-link-error").hidden = true;
   state.formOpen = true;
@@ -1667,7 +1677,7 @@ async function lookupLink(url) {
       : "Couldn't look up that link. Type the title instead.";
     return;
   }
-  const changed = [fillField("title", data.title), fillField("author", data.author), fillField("description", data.description)].some(Boolean);
+  const changed = [fillField("title", data.title), fillField("author", data.author), fillField("pages", data.pages ? String(data.pages) : null), fillField("description", data.description)].some(Boolean);
   if (data.title) $("f-title-error").hidden = true;
   form.hcUrl = data.hc_url || null;
   if (form.hcUrl && !$("hc-fields").hidden && !form.hcLink.value.trim()) form.hcLink.value = form.hcUrl;
@@ -1696,6 +1706,11 @@ async function saveForm(event) {
   const linkBad = link && !isHttps(link);
   $("f-link-error").hidden = !linkBad;
   if (linkBad) ok = false;
+  const pagesRaw = form.pages.value.trim();
+  const pages = pagesRaw === "" ? null : Number(pagesRaw);
+  const pagesBad = pages != null && !(Number.isInteger(pages) && pages >= 1 && pages <= 20000);
+  $("f-pages-error").hidden = !pagesBad;
+  if (pagesBad) ok = false;
 
   const editing = state.editingId ? state.books.find((b) => b.id === state.editingId) : null;
   const hcRaw = form.hcRating.value.trim().replace(",", ".");
@@ -1714,6 +1729,7 @@ async function saveForm(event) {
   const row = {
     title,
     author: form.author.value.trim() || null,
+    pages,
     description: form.description.value.trim() || null,
     link: link || null,
     cover_url: !form.coverOff && isCoverUrl(form.cover) ? form.cover : null,
