@@ -615,14 +615,39 @@ function readingCard(book) {
       })
     : null;
   return el("article", { class: "book book-reading" + (openBtn ? " can-open" : ""), "data-id": book.id },
+    readingGlow(book),
     openBtn,
     coverNode(book.cover_url, book.title, "cover cover-lg"),
     el("div", { class: "book-body" },
-      book.started_at ? el("p", { class: "since", text: `Since ${fmt(dayMonth, book.started_at)}` }) : null,
+      book.started_at
+        ? el("p", { class: "since" },
+            el("span", { class: "since-week", text: readingWeek(book.started_at) }),
+            el("span", { class: "since-date", text: ` · since ${fmt(dayMonth, book.started_at)}` }))
+        : null,
       ...bookText(book),
     ),
     openBtn ? chevronIcon() : null,
   );
+}
+
+// "Week 3": which week of the book the club is in, counting the first as 1.
+function readingWeek(startedAt) {
+  const days = Math.max(0, Math.floor((Date.now() - new Date(startedAt)) / 86400000));
+  return `Week ${Math.floor(days / 7) + 1}`;
+}
+
+// A heavily blurred copy of the cover behind the card, so the card takes on
+// the book's own colours. It fades in once the image is there, never pops.
+function readingGlow(book) {
+  if (!isCoverUrl(book.cover_url)) return null;
+  const img = el("img", { src: book.cover_url, alt: "" });
+  const glow = el("div", { class: "reading-glow", "aria-hidden": "true" }, img);
+  if (!img.complete) {
+    glow.classList.add("waiting");
+    img.addEventListener("load", () => glow.classList.remove("waiting"), { once: true });
+    img.addEventListener("error", () => glow.remove(), { once: true });
+  }
+  return glow;
 }
 
 function chevronIcon() {
