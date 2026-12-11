@@ -1969,12 +1969,120 @@ async function signIn() {
   return data.user;
 }
 
+/* ---------- looks ---------- */
+
 const THEMES = ["paper", "sage", "midnight", "editorial"];
-function applyTheme() {
-  const asked = new URLSearchParams(location.search).get("theme");
-  const theme = THEMES.includes(asked) ? asked : THEMES.includes(CONFIG.theme) ? CONFIG.theme : "paper";
-  document.documentElement.dataset.theme = theme;
+const THEME_NAMES = { paper: "Paper", sage: "Sage", midnight: "Midnight", editorial: "Editorial" };
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+
+function savedTheme() {
+  try { return localStorage.getItem("theme"); } catch { return null; }
 }
+
+// The address wins, then a look chosen on this device, then the device's
+// dark mode (so the page isn't bright at night), then the site's setting.
+function pickTheme() {
+  const asked = new URLSearchParams(location.search).get("theme");
+  if (THEMES.includes(asked)) return asked;
+  const saved = savedTheme();
+  if (THEMES.includes(saved)) return saved;
+  if (systemDark.matches) return "midnight";
+  return THEMES.includes(CONFIG.theme) ? CONFIG.theme : "paper";
+}
+
+function setTheme(theme) {
+  const root = document.documentElement;
+  root.dataset.theme = theme;
+  // Phone browsers tint their own bar with this, so it reads as part of the page.
+  let meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) meta = document.head.appendChild(el("meta", { name: "theme-color" }));
+  meta.content = getComputedStyle(root).getPropertyValue("--bg").trim();
+  for (const item of document.querySelectorAll(".theme-item")) {
+    item.setAttribute("aria-checked", String(item.dataset.pick === theme));
+  }
+}
+
+function applyTheme() {
+  setTheme(pickTheme());
+  buildThemePicker();
+}
+systemDark.addEventListener("change", () => setTheme(pickTheme()));
+
+const themeBtn = el("button", {
+  class: "theme-btn", type: "button", "aria-label": "Choose a look",
+  "aria-haspopup": "menu", "aria-expanded": "false", "aria-controls": "theme-menu",
+});
+themeBtn.innerHTML = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor"/></svg>';
+const themeMenu = el("div", { id: "theme-menu", class: "theme-menu", role: "menu", "aria-label": "Look" });
+const themeItems = () => [...themeMenu.querySelectorAll(".theme-item")];
+
+function buildThemePicker() {
+  const current = document.documentElement.dataset.theme;
+  for (const theme of THEMES) {
+    themeMenu.append(el("button", {
+      class: "theme-item", type: "button", role: "menuitemradio", tabindex: "-1",
+      "data-pick": theme, "aria-checked": String(theme === current),
+      onclick: () => chooseTheme(theme),
+      // The pointer and the keyboard share one highlight.
+      onpointerenter: (e) => e.currentTarget.focus(),
+    },
+    // The swatch carries the theme itself, so it shows that theme's own colours.
+    el("span", { class: "theme-swatch", "data-theme": theme, "aria-hidden": "true" }),
+    el("span", { class: "theme-name", text: THEME_NAMES[theme] })));
+  }
+  themeBtn.addEventListener("click", () => (themeMenuOpen() ? closeThemeMenu() : openThemeMenu()));
+  $("top-slot").append(el("span", { class: "theme-pick" }, themeBtn, themeMenu));
+}
+
+const themeMenuOpen = () => themeMenu.classList.contains("open");
+
+function openThemeMenu() {
+  themeMenu.classList.add("open");
+  themeBtn.setAttribute("aria-expanded", "true");
+  (themeItems().find((i) => i.getAttribute("aria-checked") === "true") || themeItems()[0]).focus();
+}
+
+// instant: when the page crossfades anyway, the menu leaves with the old page.
+function closeThemeMenu({ focus = false, instant = false } = {}) {
+  if (!themeMenuOpen()) return;
+  if (instant) themeMenu.style.transition = "none";
+  themeMenu.classList.remove("open");
+  themeBtn.setAttribute("aria-expanded", "false");
+  if (instant) requestAnimationFrame(() => { themeMenu.style.transition = ""; });
+  if (focus) themeBtn.focus();
+}
+
+function chooseTheme(theme) {
+  try { localStorage.setItem("theme", theme); } catch { /* private mode: it just lasts this visit */ }
+  const root = document.documentElement;
+  const change = () => { closeThemeMenu({ instant: true }); setTheme(theme); };
+  if (theme === root.dataset.theme || !document.startViewTransition || reduceMotion.matches) {
+    change();
+    themeBtn.focus();
+    return;
+  }
+  // A soft crossfade of the whole page, scoped by the class so other
+  // view transitions (if any are added) keep their own timing.
+  root.classList.add("theme-fade");
+  const fade = document.startViewTransition(change);
+  fade.finished.finally(() => { root.classList.remove("theme-fade"); themeBtn.focus(); });
+}
+
+themeMenu.addEventListener("keydown", (e) => {
+  const items = themeItems();
+  const at = items.indexOf(document.activeElement);
+  const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[e.key];
+  if (to != null) {
+    e.preventDefault();
+    items[(to + items.length) % items.length].focus();
+  } else if (e.key === "Tab") {
+    closeThemeMenu();
+  }
+});
+onKey("Escape", () => closeThemeMenu({ focus: true }));
+document.addEventListener("pointerdown", (e) => {
+  if (themeMenuOpen() && !e.target.closest(".theme-pick")) closeThemeMenu();
+});
 
 async function start() {
   applyTheme();

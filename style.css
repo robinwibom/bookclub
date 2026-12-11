@@ -951,3 +951,63 @@ a.trio-label { width: fit-content; margin-inline: auto; text-decoration: underli
 
 @media (prefers-reduced-motion: reduce) {
     }
+
+/* ---------- theme picker: choose a look, and dark at night ---------- */
+
+.theme-pick { position: relative; display: inline-flex; }
+.theme-btn {
+  width: 36px; height: 36px; padding: 0; display: grid; place-items: center;
+  border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--ink-2);
+  cursor: pointer; box-shadow: var(--shadow-xs);
+  transition: transform 160ms var(--ease-out), border-color 150ms ease, color 150ms ease;
+}
+.theme-btn:active { transform: scale(0.97); }
+.theme-btn[aria-expanded="true"] { border-color: var(--ink-3); color: var(--ink); }
+@media (hover: hover) and (pointer: fine) { .theme-btn:hover { border-color: var(--ink-3); color: var(--ink); } }
+
+/* Grows out of the button it belongs to; leaves quicker than it came. */
+.theme-menu {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 20;
+  min-width: 176px; padding: 4px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-md);
+  transform-origin: top right;
+  opacity: 0; visibility: hidden; transform: translateY(-4px) scale(0.97);
+  transition: opacity 160ms ease, transform 160ms var(--ease-out), visibility 0s 160ms;
+}
+.theme-menu.open {
+  opacity: 1; visibility: visible; transform: none;
+  transition: opacity 280ms cubic-bezier(0.33, 0, 0.2, 1), transform 280ms cubic-bezier(0.33, 0, 0.2, 1), visibility 0s;
+}
+.theme-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 10px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--ink);
+  font: inherit; font-size: 14px; text-align: left; cursor: pointer;
+  transition: background-color 150ms ease;
+}
+.theme-item:focus-visible { outline-offset: -2px; }
+.theme-item:focus, .theme-item:active { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+@media (hover: hover) and (pointer: fine) { .theme-item:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); } }
+.theme-name { flex: 1; }
+/* The tick for the current look, drawn as a short L turned on its side. */
+.theme-item[aria-checked="true"]::after {
+  content: ""; width: 9px; height: 5px; margin: -3px 2px 0 0;
+  border: solid var(--ink-2); border-width: 0 0 1.6px 1.6px; transform: rotate(-45deg);
+}
+/* Each swatch wears its own theme: page colour with the star colour in the middle. */
+.theme-swatch {
+  width: 18px; height: 18px; border-radius: 50%; flex: none;
+  background: radial-gradient(circle, var(--star) 0 3.5px, var(--bg) 4px);
+  /* Ringed in its own ink, so a dark swatch still shows on a dark menu and a white one on white. */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent);
+}
+
+/* Switching looks: the whole page crossfades, calm rather than a flash. */
+html.theme-fade::view-transition-old(root),
+html.theme-fade::view-transition-new(root) {
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(0.33, 0, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-menu, .theme-menu.open { transform: none; }
+}
