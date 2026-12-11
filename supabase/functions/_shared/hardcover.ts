@@ -47,7 +47,18 @@ export type Found = {
   rating: number | null;
   ratings_count: number | null;
   cover: string | null;
+  description: string | null;
 };
+
+// Hardcover's description as plain text: no markup, tidy blank lines, at most
+// 5,000 characters (the books.description limit).
+function plain(text: unknown): string | null {
+  if (typeof text !== "string") return null;
+  const t = text.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")
+    .replace(/\r/g, "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  if (!t) return null;
+  return t.length <= 5000 ? t : t.slice(0, 4999).replace(/\s+\S*$/, "") + "…";
+}
 
 export const bookUrl = (slug: string | null) => (slug ? `https://hardcover.app/books/${slug}` : null);
 
@@ -67,6 +78,7 @@ type Hit = {
   ratings_count?: number;
   slug?: string;
   image?: { url?: string };
+  description?: string;
 };
 
 async function search(token: string, q: string): Promise<Hit[]> {
@@ -82,6 +94,7 @@ const fromHit = (h: Hit): Found => ({
   rating: typeof h.rating === "number" ? h.rating : null,
   ratings_count: Number.isInteger(h.ratings_count) ? h.ratings_count! : null,
   cover: coverOf(h.image?.url),
+  description: plain(h.description),
 });
 
 // Searching "title author" ranks study guides named "Title by Author" first,
@@ -106,13 +119,14 @@ export async function bestMatch(token: string, title: string, author: string | n
 
 /* ---------- exact lookups ---------- */
 
-const BOOK = `title slug rating ratings_count image { url } contributions(limit: 5) { contribution author { name } }`;
+const BOOK = `title slug description rating ratings_count image { url } contributions(limit: 5) { contribution author { name } }`;
 
 type Book = {
   title: string;
   slug: string | null;
   rating: number | null;
   ratings_count: number | null;
+  description: string | null;
   image: { url: string | null } | null;
   contributions: { contribution: string | null; author: { name: string } | null }[];
 };
@@ -129,6 +143,7 @@ function fromBook(b: Book, editionCover?: string | null): Found {
     rating: typeof b.rating === "number" ? b.rating : null,
     ratings_count: Number.isInteger(b.ratings_count) ? b.ratings_count : null,
     cover: coverOf(editionCover) ?? coverOf(b.image?.url),
+    description: plain(b.description),
   };
 }
 

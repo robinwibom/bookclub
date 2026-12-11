@@ -13,3 +13,11 @@ alter table public.books add constraint books_cover_url_check check (
 -- A suggestion made from a link is saved with its Hardcover page, so the
 -- rating lookup at Read finds that exact book. Applied as insert_hc_url.
 grant insert (hc_url) on public.books to authenticated;
+
+-- ---------- Description ----------
+-- Hardcover's description of the book, filled in from a pasted link and
+-- shown in the book's sheet. The pitch ("Why read it?") stays the member's own.
+-- Applied as the migration book_description.
+alter table public.books
+  add column description text check (description is null or char_length(description) <= 5000);
+grant insert (description), update (description) on public.books to authenticated;

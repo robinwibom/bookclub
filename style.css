@@ -236,6 +236,9 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .cover-pick { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
 /* Room for the longest status (three lines), so the text changing moves nothing. */
 .cover-status { margin: 0; width: 100%; font-size: 12px; line-height: 16px; min-height: 48px; color: var(--ink-3); }
+/* Title and author share a row, and stack on narrow screens. */
+.field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
+@media (max-width: 560px) { .field-pair { grid-template-columns: minmax(0, 1fr); } }
 .link-field { display: flex; flex-direction: column; gap: 4px; }
 /* Two lines kept free, so a longer message moves nothing below it. */
 .link-status { margin: 0; font-size: 12px; line-height: 16px; min-height: 32px; color: var(--ink-3); }
@@ -630,6 +633,11 @@ body.has-topbar { padding-bottom: 96px; }
 .sheet-meta h2 { font-size: 24px; font-weight: var(--title-weight); line-height: 1.15; overflow-wrap: anywhere; }
 .sheet-meta .author { font-size: 15px; margin-top: 4px; }
 .sheet-meta .more { margin-top: 10px; }
+.sheet-about { margin-top: 18px; }
+.sheet-about h3 { font-size: 13px; font-weight: 600; color: var(--ink-3); margin: 0 0 6px; }
+.sheet-about p { margin: 0; font-size: 15px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; color: var(--ink-2); }
+.sheet-about.clamped p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+.sheet-about .more-toggle { margin-top: 6px; padding: 0; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 500; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; min-height: 32px; }
 .sheet-pitch { margin: 18px 0 0; font-size: 15px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
 .sheet-actions { margin-top: 20px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .sheet-btn {

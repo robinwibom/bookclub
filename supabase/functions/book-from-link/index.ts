@@ -1,5 +1,5 @@
-// Turns a pasted Goodreads or Hardcover link into a title, author, cover and
-// Hardcover page, for the "Suggest a book" form. Anyone signed in can call it,
+// Turns a pasted Goodreads or Hardcover link into a title, author, cover,
+// description and Hardcover page, for the "Suggest a book" form. Anyone signed in can call it,
 // as anyone can suggest a book. It only reads from Hardcover and saves nothing.
 // Needs the secret HARDCOVER_TOKEN, shared with hardcover-rating.
 import { bookUrl, callerClient, lookUpLink, parseLink, preflight, reply } from "../_shared/hardcover.ts";
@@ -27,6 +27,7 @@ Deno.serve(async (req) => {
       title: found.title,
       author: found.author,
       cover_url: found.cover,
+      description: found.description,
       hc_url: bookUrl(found.slug),
     });
   } catch (e) {

@@ -81,7 +81,7 @@ function notice(text) {
 async function load() {
   const [booksRes, marksRes, whoRes, ranksRes, scoresRes, ratingsRes] = await Promise.all([
     db.from("books")
-      .select("id,title,author,pitch,link,cover_url,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url")
+      .select("id,title,author,pitch,description,link,cover_url,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url")
       .is("deleted_at", null)
       .order("created_at", { ascending: true }),
     db.from("read_marks").select("device_id,book_id"),
@@ -541,10 +541,26 @@ function renderSheet() {
       ),
     ),
     book.pitch ? el("p", { class: "sheet-pitch", text: book.pitch }) : null,
+    aboutBook(book),
     actions,
     manage,
   ].filter(Boolean));
   if (focusKey) sheetEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
+
+// Hardcover's description, under the member's own pitch. A long one opens
+// with "Show more"; the choice holds while the sheet re-renders.
+let aboutOpenFor = null;
+function aboutBook(book) {
+  if (!book.description) return null;
+  const long = book.description.length > 420;
+  const open = !long || aboutOpenFor === book.id;
+  return el("section", { class: "sheet-about" + (open ? "" : " clamped"), "aria-labelledby": "about-title" },
+    el("h3", { id: "about-title", text: "About the book" }),
+    el("p", { text: book.description }),
+    long ? el("button", { class: "more-toggle", type: "button", "data-key": "about-more", "aria-expanded": String(open),
+      onclick: () => { aboutOpenFor = open ? null : book.id; renderSheet(); } }, open ? "Show less" : "Show more") : null,
+  );
 }
 
 function readingCard(book) {
@@ -870,6 +886,7 @@ function renderReadSheet(book) {
     ),
     rate,
     compare,
+    prompt ? null : aboutBook(book),
     promptActions,
     manage,
   ].filter(Boolean));
@@ -1455,6 +1472,7 @@ const form = {
   title: $("f-title"),
   author: $("f-author"),
   pitch: $("f-pitch"),
+  description: $("f-description"),
   link: $("f-link"),
   hcRating: $("f-hc-rating"),
   hcLink: $("f-hc-link"),
@@ -1463,7 +1481,7 @@ const form = {
   lookupSeq: 0,
   // What the last pasted link filled in. A field still holding that value can
   // be replaced by the next link; anything typed by hand is kept.
-  filled: { title: null, author: null },
+  filled: { title: null, author: null, description: null },
   // A cover from a pasted link stays put while Title and Author are edited.
   coverFromLink: false,
   // The Hardcover page a pasted link led to, saved on the book.
@@ -1471,7 +1489,7 @@ const form = {
   linkSeq: 0,
 };
 
-const LINK_HINT = "Fills in the title, author and cover.";
+const LINK_HINT = "Fills in the title, author, cover and description.";
 const coverSource = (url) => (url?.startsWith("https://assets.hardcover.app/") ? "Cover from Hardcover" : "Cover from Open Library");
 
 function openForm(book = null) {
@@ -1482,10 +1500,11 @@ function openForm(book = null) {
   form.title.value = book?.title || "";
   form.author.value = book?.author || "";
   form.pitch.value = book?.pitch || "";
+  form.description.value = book?.description || "";
   form.link.value = book?.link || "";
   form.cover = book?.cover_url || null;
   form.coverOff = false;
-  form.filled = { title: null, author: null };
+  form.filled = { title: null, author: null, description: null };
   form.coverFromLink = !!form.cover?.startsWith("https://assets.hardcover.app/");
   form.hcUrl = null;
   form.linkSeq++;
@@ -1611,7 +1630,7 @@ async function lookupLink(url) {
       : "Couldn't reach Hardcover. Type the title instead.";
     return;
   }
-  const changed = [fillField("title", data.title), fillField("author", data.author)].some(Boolean);
+  const changed = [fillField("title", data.title), fillField("author", data.author), fillField("description", data.description)].some(Boolean);
   if (data.title) $("f-title-error").hidden = true;
   form.hcUrl = data.hc_url || null;
   if (form.hcUrl && !$("hc-fields").hidden && !form.hcLink.value.trim()) form.hcLink.value = form.hcUrl;
@@ -1627,7 +1646,7 @@ async function lookupLink(url) {
     queueCoverLookup();
   }
   status.textContent = changed || !form.title.value.trim() ? "Filled in from Hardcover."
-    : `Found “${data.title}” on Hardcover. Your title and author are kept.`;
+    : `Found “${data.title}” on Hardcover. What you typed is kept.`;
 }
 
 async function saveForm(event) {
@@ -1659,6 +1678,7 @@ async function saveForm(event) {
     title,
     author: form.author.value.trim() || null,
     pitch: form.pitch.value.trim() || null,
+    description: form.description.value.trim() || null,
     link: link || null,
     cover_url: !form.coverOff && isCoverUrl(form.cover) ? form.cover : null,
   };
