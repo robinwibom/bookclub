@@ -1550,12 +1550,111 @@ byId("join-form").addEventListener("submit", async (e) => {
   }
   state.member = data.member;
   joinEl.close();
-  toast(joinMode === "new" ? `Welcome, ${data.member.name}` : `Welcome back, ${data.member.name}`);
+  // The welcome card says it in place when it's on screen; otherwise a toast does.
+  if (!welcomeJoined(data.member.name, joinMode === "back", !!afterJoin)) {
+    toast(joinMode === "new" ? `Welcome, ${data.member.name}` : `Welcome back, ${data.member.name}`);
+  }
   await load().catch(() => {});
   const action = afterJoin;
   afterJoin = null;
   action?.();
 });
+
+/* ---------- welcome for first-time visitors ---------- */
+
+// Someone without a name sees how the club picks its next book, once. After
+// they pick a name (or close it) it never comes back on this device.
+const WELCOME_KEY = "welcome-done";
+const CALM = "cubic-bezier(0.33, 0, 0.2, 1)";
+let welcomeEl = null;
+let welcomeLeaving = false;
+
+function welcomeSeen() {
+  try { return localStorage.getItem(WELCOME_KEY) === "1"; } catch { return false; }
+}
+function welcomeRemember() {
+  try { localStorage.setItem(WELCOME_KEY, "1"); } catch {}
+}
+
+function welcomeCard() {
+  return el("section", { class: "welcome", "aria-labelledby": "welcome-title" },
+    el("button", { class: "welcome-close", type: "button", "aria-label": "Hide this", onclick: welcomeDismiss }, "×"),
+    el("div", { class: "welcome-body" },
+      el("h2", { id: "welcome-title", class: "welcome-title", text: "Welcome. Here's how we pick the next book." }),
+      el("ol", { class: "welcome-steps" },
+        el("li", { text: "Suggest books you'd like to read" }),
+        el("li", { text: "Pick your top 3" }),
+        el("li", { text: "The admin starts the next book from everyone's picks" })),
+      el("button", { class: "btn btn-primary welcome-go", type: "button", onclick: () => openJoin() }, "Pick a name")));
+}
+
+afterRender.push(() => {
+  // Once anyone has a name here, the welcome is never needed again.
+  if (state.member) welcomeRemember();
+  if (welcomeLeaving) return;
+  const wanted = state.canWrite && !state.member && !welcomeSeen();
+  if (wanted && !welcomeEl) $("intro-slot").append(welcomeEl = welcomeCard());
+  else if (!wanted && welcomeEl) { welcomeEl.remove(); welcomeEl = null; }
+});
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function welcomeDismiss() {
+  if (!welcomeEl || welcomeLeaving) return;
+  welcomeLeaving = true;
+  welcomeRemember();
+  welcomeCollapse();
+}
+
+// Called right after a join. Returns false when the card isn't there to say it.
+function welcomeJoined(name, back, hadAction) {
+  if (!welcomeEl || welcomeLeaving) return false;
+  welcomeLeaving = true;
+  welcomeRemember();
+  welcomeSay(back ? `Welcome back, ${name}.` : `Welcome, ${name}.`, hadAction ? "" : "Now pick your top 3.").then(() => wait(2200)).then(welcomeCollapse);
+  return true;
+}
+
+// The steps fade out, the card settles to the height of one line, the line fades in.
+async function welcomeSay(hello, next) {
+  const card = welcomeEl;
+  const msg = el("p", { class: "welcome-done", role: "status" },
+    el("span", { class: "welcome-hello", text: hello }), next ? el("span", { class: "welcome-next", text: ` ${next}` }) : null);
+  if (reduceMotion.matches) { card.replaceChildren(msg); return; }
+  await wait(120); // let the dialog finish closing so the change is seen
+  const from = card.offsetHeight;
+  const old = [...card.children];
+  await Promise.all(old.map((n) =>
+    n.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: CALM, fill: "forwards" }).finished));
+  card.replaceChildren(msg);
+  const to = card.offsetHeight;
+  card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 380, easing: CALM });
+  await msg.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }],
+    { duration: 380, delay: 100, easing: CALM, fill: "backwards" }).finished;
+}
+
+// Folds away: the card fades a little ahead of the space closing, so the
+// page below glides up into an empty gap rather than pushing a card along.
+async function welcomeCollapse() {
+  const card = welcomeEl;
+  if (!card) return;
+  if (card.contains(document.activeElement)) document.activeElement.blur();
+  if (reduceMotion.matches) {
+    await card.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: "ease-out", fill: "forwards" }).finished;
+  } else {
+    const cs = getComputedStyle(card);
+    card.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(0.985)" }],
+      { duration: 300, easing: CALM, fill: "forwards" });
+    await card.animate([
+      { height: `${card.offsetHeight}px`, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom,
+        marginBottom: cs.marginBottom, borderTopWidth: cs.borderTopWidth, borderBottomWidth: cs.borderBottomWidth },
+      { height: "0px", paddingTop: "0px", paddingBottom: "0px", marginBottom: "0px", borderTopWidth: "0px", borderBottomWidth: "0px" },
+    ], { duration: 520, delay: 80, easing: CALM, fill: "forwards" }).finished;
+  }
+  card.remove();
+  welcomeEl = null;
+  welcomeLeaving = false;
+}
 
 // "Not you?" Unlinks this browser; the list stays saved under the name.
 byId("account-btn").addEventListener("click", async () => {
