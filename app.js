@@ -23,6 +23,8 @@ const state = {
   armedDelete: null,
   sheetId: null,
   pending: new Set(),
+  scores: new Map(),    // book id -> { average, ratings }, the club's score
+  myRatings: new Map(), // book id -> { score, skipped }, this member's own
 };
 
 /* ---------- small helpers ---------- */
@@ -75,14 +77,16 @@ function notice(text) {
 /* ---------- data ---------- */
 
 async function load() {
-  const [booksRes, marksRes, whoRes, ranksRes] = await Promise.all([
+  const [booksRes, marksRes, whoRes, ranksRes, scoresRes, ratingsRes] = await Promise.all([
     db.from("books")
-      .select("id,title,author,pitch,link,cover_url,added_by,created_at,status,started_at,finished_at")
+      .select("id,title,author,pitch,link,cover_url,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url")
       .is("deleted_at", null)
       .order("created_at", { ascending: true }),
     db.from("read_marks").select("device_id,book_id"),
     state.canWrite ? db.rpc("whoami") : Promise.resolve({ data: null }),
     state.canWrite ? db.from("ranks").select("member_id,position,book_id").order("position") : Promise.resolve({ data: [] }),
+    db.rpc("book_scores"),
+    state.canWrite ? db.from("ratings").select("member_id,book_id,score,skipped") : Promise.resolve({ data: [] }),
   ]);
   const failed = booksRes.error || marksRes.error;
   if (failed) throw failed;
@@ -95,7 +99,15 @@ async function load() {
       ? (ranksRes.data || []).filter((r) => r.member_id === state.member.id).map((r) => r.book_id)
       : [];
   }
+  // Scores are extra: if they fail to load, the board still shows.
+  state.scores = new Map((scoresRes.data || []).map((r) => [r.book_id, { average: Number(r.average), ratings: r.ratings }]));
+  if (!ratingSaving) {
+    state.myRatings = new Map((state.member ? ratingsRes.data || [] : [])
+      .filter((r) => r.member_id === state.member.id)
+      .map((r) => [r.book_id, { score: r.score == null ? null : Number(r.score), skipped: r.skipped }]));
+  }
   render();
+  maybePromptRating();
 }
 
 let reloadTimer;
@@ -111,6 +123,7 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "books" }, scheduleReload)
     .on("postgres_changes", { event: "*", schema: "public", table: "ranks" }, scheduleReload)
     .on("postgres_changes", { event: "*", schema: "public", table: "read_marks" }, scheduleReload)
+    .on("postgres_changes", { event: "*", schema: "public", table: "ratings" }, scheduleReload)
     .subscribe();
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") scheduleReload();
@@ -189,7 +202,7 @@ function render() {
   const done = finished();
   $("shelf-section").hidden = done.length === 0;
   $("shelf-count").textContent = String(done.length);
-  placeNodes($("shelf"), done.map(readTile));
+  placeNodes($("shelf"), done.map((b) => (state.formOpen && state.editingId === b.id ? formCard : readTile(b))));
 
   if (focusKey) document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
   for (const c of containers) animateNodes(c, before, rankOf);
@@ -448,25 +461,30 @@ function bottomSheet(dialog, gripId, closeId, onClosed) {
 
 const sheet = bottomSheet(byId("sheet"), "sheet-grip", "sheet-close", () => {
   const id = state.sheetId;
+  // Closing the rating prompt without rating counts as "Later": it stays away until the next visit.
+  if (state.sheetPrompt && id && !state.myRatings.has(id)) rememberLater(id);
   state.sheetId = null;
+  state.sheetPrompt = false;
   document.querySelector(`[data-key="open-${CSS.escape(id || "")}"]`)?.focus({ preventScroll: true });
 });
 const sheetEl = byId("sheet");
 let sheetArmedRemove = false;
 
-function openSheet(id) {
+function openSheet(id, { prompt = false } = {}) {
   state.sheetId = id;
+  state.sheetPrompt = prompt;
   sheetArmedRemove = false;
   renderSheet();
   sheet.show();
-  sheetEl.querySelector('[data-key="sheet-rank"]')?.focus({ preventScroll: true });
+  sheetEl.querySelector('[data-key="sheet-rank"], [data-key="rate-stars"]')?.focus({ preventScroll: true });
 }
 const closeSheet = () => sheet.close();
 
 function renderSheet() {
-  if (!state.sheetId) return;
-  const book = state.books.find((b) => b.id === state.sheetId && b.status === "suggested");
+  if (!state.sheetId || rateDragging) return;
+  const book = state.books.find((b) => b.id === state.sheetId && (b.status === "suggested" || b.status === "read"));
   if (!book) { if (sheet.open) closeSheet(); return; }
+  if (book.status === "read") { renderReadSheet(book); return; }
 
   const { rankOf, readers, iRead } = tallies();
   const rank = rankOf.get(book.id) || 0;
@@ -565,12 +583,24 @@ function chooseCard() {
 }
 
 function readTile(book) {
+  const club = state.scores.get(book.id);
+  const mine = state.myRatings.get(book.id);
+  const parts = [
+    club ? `Club ${oneDecimal(club.average)}` : null,
+    book.hc_rating != null ? `Hardcover ${oneDecimal(book.hc_rating)}` : null,
+  ].filter(Boolean);
   return el("article", { class: "read-tile", "data-id": book.id },
+    el("button", {
+      class: "card-open", type: "button", "data-key": `open-${book.id}`,
+      "aria-label": `Open ${book.title}${mine?.score != null ? `, you rated it ${mine.score}` : ""}`, "aria-haspopup": "dialog",
+      onclick: () => openSheet(book.id),
+    }),
     coverNode(book.cover_url, book.title, "cover cover-sm"),
     el("div", { class: "read-text" },
       el("h3", { text: book.title }),
       book.author ? el("p", { class: "author", text: book.author }) : null,
       book.finished_at ? el("p", { class: "since", text: fmt(monthYear, book.finished_at) }) : null,
+      parts.length ? el("p", { class: "tile-scores" }, starGlyph(), el("span", { text: parts.join(" · ") })) : null,
     ),
   );
 }
@@ -594,6 +624,240 @@ async function toggleMark(bookId, has) {
     render();
     toast("Couldn't save that. Try again.");
   }
+}
+
+/* ---------- ratings ---------- */
+
+// Scores go from 0 to 5 in half steps. A rating belongs to a member (name and
+// PIN), so it follows them to another phone. Who gave what stays private;
+// everyone sees the club average next to Hardcover's.
+
+const oneDecimal = (n) => Number(n).toFixed(1);
+const scoreText = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+const countText = (n, word) => `${n.toLocaleString("en-GB")} ${word}${n === 1 ? "" : "s"}`;
+
+const STAR_PATH = "M12 2.6l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.4l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z";
+function starSvg(size) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  for (const [k, v] of Object.entries({ width: size, height: size, viewBox: "0 0 24 24", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  const p = document.createElementNS(SVG_NS, "path");
+  p.setAttribute("d", STAR_PATH);
+  svg.append(p);
+  return svg;
+}
+const starGlyph = () => el("span", { class: "star-glyph", "aria-hidden": "true" }, starSvg(12));
+
+let ratingSaving = false;
+let rateDragging = false;
+
+function rememberLater(bookId) {
+  try { sessionStorage.setItem(`rate-later-${bookId}`, "1"); } catch { /* private mode: it just asks again */ }
+}
+function saidLater(bookId) {
+  try { return sessionStorage.getItem(`rate-later-${bookId}`) === "1"; } catch { return false; }
+}
+
+// Once a visit: a member who hasn't rated the newest finished book gets the rating screen.
+let promptedThisVisit = false;
+function maybePromptRating() {
+  if (promptedThisVisit || !state.member || !state.canWrite) return;
+  if (sheet.open || rankSheet.open || byId("join").open || state.formOpen) return;
+  const book = finished()[0];
+  if (!book || state.myRatings.has(book.id) || saidLater(book.id)) return;
+  promptedThisVisit = true;
+  openSheet(book.id, { prompt: true });
+}
+
+// Shows the change at once, then saves. The club average is adjusted locally
+// and corrected by the reload that follows.
+function rateBook(bookId, score) {
+  withMember(async () => {
+    const before = state.myRatings.get(bookId);
+    const club = state.scores.get(bookId);
+    const snapshot = { mine: new Map(state.myRatings), scores: new Map(state.scores) };
+    let sum = club ? club.average * club.ratings : 0;
+    let n = club?.ratings || 0;
+    if (before?.score != null) { sum -= before.score; n -= 1; }
+    if (score != null) { sum += score; n += 1; }
+    if (n > 0) state.scores.set(bookId, { average: sum / n, ratings: n });
+    else state.scores.delete(bookId);
+    if (score == null) state.myRatings.delete(bookId);
+    else state.myRatings.set(bookId, { score, skipped: false });
+    ratingSaving = true;
+    render();
+    const { error } = await db.rpc("set_rating", { p_book: bookId, p_score: score });
+    ratingSaving = false;
+    if (error) {
+      state.myRatings = snapshot.mine;
+      state.scores = snapshot.scores;
+      render();
+      toast(String(error.message).includes("NOT_READ") ? "That book isn't on the Read shelf anymore." : "Couldn't save your rating. Try again.");
+    }
+    scheduleReload();
+  });
+}
+
+async function skipRating(book) {
+  const snapshot = new Map(state.myRatings);
+  state.myRatings.set(book.id, { score: null, skipped: true });
+  closeSheet();
+  render();
+  const { error } = await db.rpc("skip_rating", { p_book: book.id });
+  if (error) {
+    state.myRatings = snapshot;
+    render();
+    toast("Couldn't save that. Try again.");
+    return;
+  }
+  toast(`Got it. You won't be asked about “${book.title}” again.`);
+}
+
+// Five stars: tap the left or right half of a star, drag across, or use the
+// arrow keys in steps of 0.5. The 0 button gives a real zero; Clear takes the
+// rating back.
+function starControl(book, value) {
+  const stars = (cls) => el("span", { class: cls }, ...Array.from({ length: 5 }, () => starSvg(34)));
+  const fill = stars("stars-fill");
+  const num = el("span", { class: "rate-num", "aria-hidden": "true" });
+  const slider = el("div", {
+    class: "stars", role: "slider", tabindex: "0", "data-key": "rate-stars",
+    "aria-label": `Your rating for ${book.title}`, "aria-valuemin": "0", "aria-valuemax": "5",
+  }, stars("stars-base"), fill);
+
+  let shown = value;
+  const show = (v) => {
+    shown = v;
+    fill.style.clipPath = `inset(0 ${100 - ((v ?? 0) / 5) * 100}% 0 0)`;
+    num.textContent = v == null ? "–" : scoreText(v);
+    slider.setAttribute("aria-valuenow", v == null ? "0" : String(v));
+    slider.setAttribute("aria-valuetext", v == null ? "Not rated" : `${scoreText(v)} out of 5`);
+  };
+  show(value);
+
+  const at = (x) => {
+    const r = slider.getBoundingClientRect();
+    const v = Math.ceil(Math.min(1, Math.max(0, (x - r.left) / r.width)) * 10) / 2;
+    return Math.max(0.5, v);
+  };
+  slider.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    rateDragging = true;
+    slider.setPointerCapture(e.pointerId);
+    show(at(e.clientX));
+  });
+  slider.addEventListener("pointermove", (e) => { if (rateDragging) show(at(e.clientX)); });
+  const release = (e, keep) => {
+    if (!rateDragging) return;
+    rateDragging = false;
+    if (keep && shown !== value) rateBook(book.id, shown);
+    else if (!keep) show(value);
+  };
+  slider.addEventListener("pointerup", (e) => release(e, true));
+  slider.addEventListener("pointercancel", (e) => release(e, false));
+
+  let keyTimer;
+  slider.addEventListener("keydown", (e) => {
+    const steps = { ArrowRight: 0.5, ArrowUp: 0.5, ArrowLeft: -0.5, ArrowDown: -0.5 };
+    let v;
+    if (e.key in steps) v = Math.min(5, Math.max(0, (shown ?? 0) + steps[e.key]));
+    else if (e.key === "Home") v = 0;
+    else if (e.key === "End") v = 5;
+    else return;
+    e.preventDefault();
+    show(v);
+    clearTimeout(keyTimer);
+    keyTimer = setTimeout(() => { if (shown !== value) rateBook(book.id, shown); }, 500);
+  });
+
+  return el("div", { class: "rate-row" },
+    el("button", {
+      class: "zero-btn", type: "button", "data-key": "rate-zero", "aria-pressed": String(value === 0),
+      "aria-label": "Rate 0 out of 5", onclick: () => rateBook(book.id, 0),
+    }, "0"),
+    slider,
+    num,
+    value != null
+      ? el("button", { class: "btn btn-quiet btn-sm rate-clear", type: "button", "data-key": "rate-clear",
+          onclick: () => rateBook(book.id, null) }, "Clear")
+      : null,
+  );
+}
+
+function scoreBox(label, value, sub, link) {
+  return el("div", { class: "score-box" },
+    el("p", { class: "score-label", text: label }),
+    el("p", { class: "score-value" }, value == null ? el("span", { class: "score-none", text: "–" }) : el("span", { text: oneDecimal(value) })),
+    el("p", { class: "score-sub", text: sub }),
+    link ? el("a", { class: "more", href: link, target: "_blank", rel: "noopener noreferrer", text: "On Hardcover" }) : null,
+  );
+}
+
+function renderReadSheet(book) {
+  const prompt = state.sheetPrompt;
+  const mine = state.myRatings.get(book.id);
+  const club = state.scores.get(book.id);
+  const { readers } = tallies();
+  const focusKey = sheetEl.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
+
+  const rate = el("section", { class: "rate", "aria-labelledby": "rate-title" },
+    el("h3", { id: "rate-title", class: "rate-title", text: prompt ? "What did you think?" : "Your rating" }),
+    state.canWrite
+      ? starControl(book, mine?.score ?? null)
+      : el("p", { class: "rate-note", text: "Rating is switched off right now." }),
+    mine?.skipped && !prompt ? el("p", { class: "rate-note", text: "You said you didn't read it. Rate it any time if you do." }) : null,
+  );
+
+  const hcSub = book.hc_rating == null ? "Not looked up yet"
+    : book.hc_ratings_count != null ? countText(book.hc_ratings_count, "rating") : "Typed in by hand";
+  const compare = el("div", { class: "compare" },
+    scoreBox("Our club", club?.average ?? null, club ? countText(club.ratings, "rating") : "No ratings yet"),
+    scoreBox("Hardcover", book.hc_rating, hcSub, book.hc_url && isHttps(book.hc_url) ? book.hc_url : null),
+  );
+
+  const rated = mine?.score != null;
+  const promptActions = prompt && state.canWrite
+    ? el("div", { class: "rate-actions" },
+        el("button", { class: "btn btn-quiet", type: "button", "data-key": "rate-skip", onclick: () => skipRating(book) }, "I didn't read it"),
+        el("button", { class: "btn btn-primary", type: "button", "data-key": "rate-done",
+          onclick: () => { if (!rated) rememberLater(book.id); closeSheet(); } }, rated ? "Done" : "Later"),
+      )
+    : null;
+
+  const manage = state.canWrite && !prompt
+    ? el("div", { class: "sheet-manage" },
+        el("button", { class: "btn btn-quiet", type: "button", "data-key": "sheet-edit",
+          onclick: () => { const b = book; closeSheet(); setTimeout(() => openForm(b), reduceMotion.matches ? 0 : 230); } }, "Edit"))
+    : null;
+
+  byId("sheet-body").replaceChildren(...[
+    el("div", { class: "sheet-head" },
+      coverWithReaders(book, readers.get(book.id) || 0, "cover cover-lg sheet-cover"),
+      el("div", { class: "sheet-meta" },
+        prompt ? el("p", { class: "since", text: "Just finished" }) : null,
+        el("h2", { id: "sheet-title", text: book.title }),
+        book.author ? el("p", { class: "author", text: book.author }) : null,
+        book.finished_at ? el("p", { class: "finished", text: `Finished ${fmt(monthYear, book.finished_at)}` }) : null,
+      ),
+    ),
+    rate,
+    compare,
+    promptActions,
+    manage,
+  ].filter(Boolean));
+  if (focusKey) sheetEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
+
+// Admin only: ask the hardcover-rating Edge Function to look the book up.
+async function lookupHardcover(book) {
+  const { data, error } = await db.functions.invoke("hardcover-rating", { body: { book_id: book.id } });
+  if (!error && data?.ok) {
+    scheduleReload();
+    return { found: data, message: data.hc_rating != null ? `Hardcover rates it ${oneDecimal(data.hc_rating)}.` : "Found on Hardcover, but it has no ratings yet." };
+  }
+  const code = data?.error;
+  return { found: null, message: code === "NO_TOKEN" ? "Hardcover isn't connected yet, so its rating wasn't looked up."
+    : code === "NOT_FOUND" ? "Couldn't find it on Hardcover. Type the rating in with Edit."
+    : "Couldn't reach Hardcover. Try Look up again from Edit." };
 }
 
 /* ---------- reading ---------- */
@@ -709,7 +973,8 @@ async function finishReading(book) {
     toast("Couldn't move the book. Try again.");
     return;
   }
-  toast(`“${book.title}” moved to Read`);
+  toast(`“${book.title}” moved to Read. Looking it up on Hardcover…`);
+  toast(`“${book.title}” moved to Read. ${(await lookupHardcover(book)).message}`);
 }
 
 /* ---------- your top 3 ---------- */
@@ -1162,6 +1427,8 @@ const form = {
   author: $("f-author"),
   pitch: $("f-pitch"),
   link: $("f-link"),
+  hcRating: $("f-hc-rating"),
+  hcLink: $("f-hc-link"),
   cover: null,
   coverOff: false,
   lookupSeq: 0,
@@ -1178,8 +1445,16 @@ function openForm(book = null) {
   form.link.value = book?.link || "";
   form.cover = book?.cover_url || null;
   form.coverOff = false;
+  // Read books also carry the Hardcover rating, which anyone can correct here.
+  const isRead = book?.status === "read";
+  $("hc-fields").hidden = !isRead;
+  $("hc-lookup").hidden = !(isRead && state.member?.is_admin);
+  form.hcRating.value = isRead && book.hc_rating != null ? String(Number(book.hc_rating)) : "";
+  form.hcLink.value = isRead ? book.hc_url || "" : "";
   $("f-title-error").hidden = true;
   $("f-link-error").hidden = true;
+  $("f-hc-error").hidden = true;
+  $("f-hc-link-error").hidden = true;
   state.formOpen = true;
   state.armedDelete = null;
   formCard.hidden = false;
@@ -1248,6 +1523,18 @@ async function saveForm(event) {
   const linkBad = link && !isHttps(link);
   $("f-link-error").hidden = !linkBad;
   if (linkBad) ok = false;
+
+  const editing = state.editingId ? state.books.find((b) => b.id === state.editingId) : null;
+  const hcRaw = form.hcRating.value.trim().replace(",", ".");
+  const hcRating = hcRaw === "" ? null : Number(hcRaw);
+  const hcLink = form.hcLink.value.trim();
+  if (editing?.status === "read") {
+    const ratingBad = hcRating != null && !(Number.isFinite(hcRating) && hcRating >= 0 && hcRating <= 5);
+    const hcLinkBad = hcLink && !hcLink.startsWith("https://hardcover.app/");
+    $("f-hc-error").hidden = !ratingBad;
+    $("f-hc-link-error").hidden = !hcLinkBad;
+    if (ratingBad || hcLinkBad) ok = false;
+  }
   if (!ok) return;
 
   const row = {
@@ -1257,6 +1544,13 @@ async function saveForm(event) {
     link: link || null,
     cover_url: !form.coverOff && isCoverUrl(form.cover) ? form.cover : null,
   };
+  if (editing?.status === "read") {
+    const rounded = hcRating == null ? null : Math.round(hcRating * 100) / 100;
+    row.hc_rating = rounded;
+    row.hc_url = hcLink || null;
+    // A number typed by hand isn't backed by Hardcover's count anymore.
+    if (rounded !== (editing.hc_rating == null ? null : Number(editing.hc_rating))) row.hc_ratings_count = null;
+  }
 
   const btn = $("save-form");
   btn.disabled = true;
@@ -1277,6 +1571,27 @@ async function saveForm(event) {
 form.title.addEventListener("input", () => { $("f-title-error").hidden = true; queueCoverLookup(); });
 form.author.addEventListener("input", queueCoverLookup);
 form.link.addEventListener("input", () => { $("f-link-error").hidden = true; });
+form.hcRating.addEventListener("input", () => { $("f-hc-error").hidden = true; });
+form.hcLink.addEventListener("input", () => { $("f-hc-link-error").hidden = true; });
+$("hc-lookup").addEventListener("click", async () => {
+  const book = state.books.find((b) => b.id === state.editingId);
+  if (!book) return;
+  const btn = $("hc-lookup");
+  btn.disabled = true;
+  btn.textContent = "Looking it up…";
+  const { found, message } = await lookupHardcover(book);
+  btn.disabled = false;
+  btn.textContent = "Look up on Hardcover";
+  if (found) {
+    form.hcRating.value = found.hc_rating != null ? String(found.hc_rating) : "";
+    form.hcLink.value = found.hc_url || "";
+    // The function already saved these; keep the count it found when the form is saved.
+    book.hc_rating = found.hc_rating;
+    book.hc_ratings_count = found.hc_ratings_count;
+    book.hc_url = found.hc_url;
+  }
+  toast(message);
+});
 $("cover-toggle").addEventListener("click", () => {
   form.coverOff = !form.coverOff;
   showCover(form.coverOff ? "Saving without a cover" : "Cover from Open Library");

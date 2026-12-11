@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261211-1545">
+  <link rel="stylesheet" href="style.css?v=20261211-1915">
 </head>
 <body>
   <header class="top">
@@ -42,6 +42,15 @@
             <label><span class="label-row"><span>Link <span class="optional">(optional)</span></span><span id="f-link-error" class="field-error" hidden>Start with https://</span></span>
               <input id="f-link" name="link" maxlength="500" inputmode="url" autocomplete="off" placeholder="https://www.goodreads.com/…">
             </label>
+            <div id="hc-fields" class="hc-fields" hidden>
+              <label><span class="label-row"><span>Hardcover rating <span class="optional">(0 to 5)</span></span><span id="f-hc-error" class="field-error" hidden>Use a number from 0 to 5.</span></span>
+                <input id="f-hc-rating" inputmode="decimal" autocomplete="off" placeholder="3.87">
+              </label>
+              <label><span class="label-row"><span>Hardcover link <span class="optional">(optional)</span></span><span id="f-hc-link-error" class="field-error" hidden>Use a hardcover.app link.</span></span>
+                <input id="f-hc-link" maxlength="500" inputmode="url" autocomplete="off" placeholder="https://hardcover.app/books/…">
+              </label>
+              <button id="hc-lookup" class="btn btn-quiet btn-sm" type="button" hidden>Look up on Hardcover</button>
+            </div>
           </div>
           <div class="cover-pick">
             <div id="cover-preview" class="cover cover-lg"><span>No cover</span></div>
@@ -200,6 +209,6 @@
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261211-1545"></script>
+  <script type="module" src="app.js?v=20261211-1915"></script>
 </body>
 </html>
