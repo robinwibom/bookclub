@@ -778,6 +778,14 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
 /* Fixed height, so the Update button can appear on this line without moving anything. */
 .rate-caption { margin: 6px 0 0; min-height: 32px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 15px; font-weight: 500; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .rate-update { padding: 5px 12px; }
+.rate-sep { color: var(--ink-3); }
+.rate-remove {
+  border: 0; background: none; padding: 4px 2px; border-radius: 6px; min-height: 32px;
+  font: inherit; font-size: 14px; font-weight: 500; color: var(--ink-3);
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer; transition: color 150ms ease;
+}
+@media (hover: hover) and (pointer: fine) { .rate-remove:hover { color: var(--ink); } }
+.rate-remove:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .rate-vote { display: block; width: 100%; margin-top: 10px; padding: 12px; font-weight: 600; }
 .rate-vote:disabled { opacity: 0.4; cursor: default; transform: none; }
 .rate-note { margin: 10px 0 0; font-size: 14px; color: var(--ink-2); }
