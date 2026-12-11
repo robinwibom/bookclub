@@ -767,13 +767,6 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
 .rate { margin-top: 22px; }
 .rate-title { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
 .rate-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.zero-btn {
-  min-width: 44px; height: 44px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface);
-  color: var(--ink-2); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
-  transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease;
-}
-.zero-btn:active { transform: scale(0.94); }
-.zero-btn[aria-pressed="true"] { background: var(--star); border-color: var(--star); color: var(--on-star); }
 /* The stars are one slider: grey stars underneath, filled ones on top, cut at the score. */
 .stars { position: relative; display: inline-flex; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; border-radius: 8px; padding: 2px 0; }
 .stars:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
@@ -782,7 +775,9 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
 .stars-fill { position: absolute; inset: 2px 0; pointer-events: none; }
 .stars-fill svg { fill: var(--star); }
 .rate-num { min-width: 2.4em; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
-.rate-clear { margin-left: auto; }
+.rate-vote { margin-left: auto; }
+.rate-vote.is-idle { visibility: hidden; }
+.rate-vote:disabled { opacity: 0.4; cursor: default; transform: none; }
 .rate-note { margin: 10px 0 0; font-size: 14px; color: var(--ink-2); }
 
 .compare { margin-top: 20px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -799,7 +794,6 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
   margin: 3px 0 0; font-size: 12px; line-height: 16px; color: var(--ink-2); overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
-.stars-locked { cursor: default; }
 /* Step two: the two scores rise in one after the other, right after you confirm. */
 .compare.reveal .score-box { animation: reveal 300ms var(--ease-out) both; }
 @keyframes reveal { from { opacity: 0; transform: translateY(8px); filter: blur(2px); } }
@@ -814,6 +808,4 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
 .hc-fields label { align-self: stretch; }
 
 @media (prefers-reduced-motion: reduce) {
-  .zero-btn, .read-tile { transition: none; }
-  .zero-btn:active, .read-tile:has(.card-open:active) { transform: none; }
-}
+    }

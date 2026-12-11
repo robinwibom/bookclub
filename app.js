@@ -749,9 +749,9 @@ async function skipRating(book, { close = true } = {}) {
 }
 
 // Five stars: tap the left or right half of a star, drag across, or use the
-// arrow keys in steps of 0.5. The 0 button gives a real zero; Clear empties
-// the pick. onPick gets each settled choice.
-function starControl(book, value, onPick) {
+// arrow keys in steps of 0.5. Dragging to the left edge gives 0. onPick gets
+// each settled choice; trailing (the Vote button) sits at the end of the row.
+function starControl(book, value, onPick, trailing = null) {
   const stars = (cls) => el("span", { class: cls }, ...Array.from({ length: 5 }, () => starSvg(34)));
   const fill = stars("stars-fill");
   const num = el("span", { class: "rate-num", "aria-hidden": "true" });
@@ -772,8 +772,10 @@ function starControl(book, value, onPick) {
 
   const at = (x) => {
     const r = slider.getBoundingClientRect();
-    const v = Math.ceil(Math.min(1, Math.max(0, (x - r.left) / r.width)) * 10) / 2;
-    return Math.max(0.5, v);
+    // Dragging to the left edge (or past it) gives 0.
+    const f = (x - r.left) / r.width;
+    if (f < 0.04) return 0;
+    return Math.ceil(Math.min(1, f) * 10) / 2;
   };
   slider.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
@@ -806,28 +808,9 @@ function starControl(book, value, onPick) {
   });
 
   return el("div", { class: "rate-row" },
-    el("button", {
-      class: "zero-btn", type: "button", "data-key": "rate-zero", "aria-pressed": String(value === 0),
-      "aria-label": "Rate 0 out of 5", onclick: () => onPick(0),
-    }, "0"),
     slider,
     num,
-    value != null
-      ? el("button", { class: "btn btn-quiet btn-sm rate-clear", type: "button", "data-key": "rate-clear",
-          onclick: () => onPick(null) }, "Clear")
-      : null,
-  );
-}
-
-// A confirmed rating: the same stars in the same place, read-only.
-function lockedStars(score) {
-  const stars = (cls) => el("span", { class: cls }, ...Array.from({ length: 5 }, () => starSvg(34)));
-  const fill = stars("stars-fill");
-  fill.style.clipPath = `inset(0 ${100 - (score / 5) * 100}% 0 0)`;
-  return el("div", { class: "rate-row" },
-    el("div", { class: "stars stars-locked", role: "img", "aria-label": `You rated it ${scoreText(score)} out of 5` },
-      stars("stars-base"), fill),
-    el("span", { class: "rate-num", "aria-hidden": "true", text: scoreText(score) }),
+    trailing,
   );
 }
 
@@ -847,23 +830,28 @@ function renderReadSheet(book) {
   const { readers } = tallies();
   const focusKey = sheetEl.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
 
-  // Two steps. "pick": only the stars and Confirm, nothing about other scores.
-  // "result": your rating, read-only, with the club's and Hardcover's beside it.
+  // Two steps. "pick": only the stars and Vote, nothing about other scores.
+  // "result": the club's and Hardcover's scores show, and your stars stay
+  // editable: change them and press Update.
   const step = !state.canWrite ? "off" : mine ? "result" : "pick";
   const picked = draft.bookId === book.id ? draft.score : null;
   const pick = (v) => { draft = { bookId: book.id, score: v }; renderSheet(); };
+  const saved = mine?.score ?? null;
   const confirm = () => {
-    if (picked == null) return;
+    if (picked == null || picked === saved) return;
     draft = { bookId: null, score: null };
     rateBook(book.id, picked);
   };
 
+  const idle = saved != null && (picked == null || picked === saved);
+  const voteBtn = el("button", { class: "btn btn-primary rate-vote" + (idle ? " is-idle" : ""), type: "button",
+    "aria-hidden": idle ? "true" : null, tabindex: idle ? "-1" : null, "data-key": "rate-confirm",
+    disabled: picked == null || picked === saved, onclick: confirm }, saved == null ? "Vote" : "Update");
   const rate = el("section", { class: "rate", "aria-labelledby": "rate-title" },
-    el("h3", { id: "rate-title", class: "rate-title", text: step === "result" ? "Your rating" : "What did you think?" }),
+    el("h3", { id: "rate-title", class: "rate-title", text: saved != null ? "Your rating" : "What did you think?" }),
     step === "off" ? el("p", { class: "rate-note", text: "Rating is switched off right now." })
-      : step === "pick" ? starControl(book, picked, pick)
-      : mine.score != null ? lockedStars(mine.score)
-      : el("p", { class: "rate-note", text: "You didn't read it." }),
+      : starControl(book, picked ?? saved, pick, voteBtn),
+    step === "result" && saved == null ? el("p", { class: "rate-note", text: "You said you didn't read it." }) : null,
   );
 
   let compare = null;
@@ -892,8 +880,6 @@ function renderReadSheet(book) {
           ? el("button", { class: "btn btn-quiet", type: "button", "data-key": "rate-later",
               onclick: () => { rememberLater(book.id); closeSheet(); } }, "Later")
           : null,
-        el("button", { class: "btn btn-primary", type: "button", "data-key": "rate-confirm",
-          disabled: picked == null, onclick: confirm }, "Confirm"),
       )
     : step === "result" && prompt
       ? el("div", { class: "rate-actions" },
