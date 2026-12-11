@@ -475,7 +475,8 @@ function renderSheet() {
       )
     : null;
 
-  byId("sheet-body").replaceChildren(
+  // replaceChildren would print a null child as the word "null", so drop empty parts first.
+  byId("sheet-body").replaceChildren(...[
     el("div", { class: "sheet-head" },
       coverWithReaders(book, readCount, "cover cover-lg sheet-cover"),
       el("div", { class: "sheet-meta" },
@@ -489,7 +490,7 @@ function renderSheet() {
     book.pitch ? el("p", { class: "sheet-pitch", text: book.pitch }) : null,
     actions,
     manage,
-  );
+  ].filter(Boolean));
   if (focusKey) sheet.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
 }
 

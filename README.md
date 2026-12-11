@@ -20,3 +20,7 @@ The site name, tagline, star limit and Supabase project are in `config.js`. The 
 
 - Restore a removed book: in the Supabase table editor, open `books` and clear its `deleted_at` value.
 - Reset all stars: in the SQL editor, run `delete from stars;`
+
+## Publishing a change
+
+GitHub Pages lets browsers keep files for up to 10 minutes. `index.html` loads `style.css` and `app.js` with a `?v=` version, so bump that value in both places with every change and people get the new code as soon as `index.html` refreshes.
