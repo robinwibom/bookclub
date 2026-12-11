@@ -790,6 +790,7 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
 .rate-you .trio-value { color: var(--star); }
 .trio-none { color: var(--ink-3); }
 .trio-label { display: block; margin: 2px 0 0; font-size: 12px; color: var(--ink-3); }
+a.trio-label { width: fit-content; margin-inline: auto; text-decoration: underline; text-underline-offset: 3px; }
 
 .tile-hint { color: var(--ink-3); }
 .tile-blurb {

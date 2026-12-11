@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261211-2345">
+  <link rel="stylesheet" href="style.css?v=20261211-2355">
 </head>
 <body>
   <header class="top">
@@ -48,13 +48,13 @@
               <textarea id="f-description" name="description" maxlength="5000" rows="4" placeholder="Fills in from a pasted link"></textarea>
             </label>
             <div id="hc-fields" class="hc-fields" hidden>
-              <label><span class="label-row"><span>Hardcover rating <span class="optional">(0 to 5)</span></span><span id="f-hc-error" class="field-error" hidden>Use a number from 0 to 5.</span></span>
+              <label><span class="label-row"><span>Other rating <span class="optional">(0 to 5)</span></span><span id="f-hc-error" class="field-error" hidden>Use a number from 0 to 5.</span></span>
                 <input id="f-hc-rating" inputmode="decimal" autocomplete="off" placeholder="3.87">
               </label>
-              <label><span class="label-row"><span>Hardcover link <span class="optional">(optional)</span></span><span id="f-hc-link-error" class="field-error" hidden>Use a hardcover.app link.</span></span>
+              <label><span class="label-row"><span>Other rating link <span class="optional">(optional)</span></span><span id="f-hc-link-error" class="field-error" hidden>Use a hardcover.app link.</span></span>
                 <input id="f-hc-link" maxlength="500" inputmode="url" autocomplete="off" placeholder="https://hardcover.app/books/…">
               </label>
-              <button id="hc-lookup" class="btn btn-quiet btn-sm" type="button" hidden>Look up on Hardcover</button>
+              <button id="hc-lookup" class="btn btn-quiet btn-sm" type="button" hidden>Look up rating</button>
             </div>
           </div>
           <div class="cover-pick">
@@ -145,7 +145,7 @@
     </div>
     <div class="sheet-body">
       <h2 id="rank-title" class="rank-title">Your top 3</h2>
-      <p class="rank-note">Drag to reorder. Only you and the club admin can see your list.</p>
+      <p class="rank-note">Drag to reorder. Only you and the group admin can see your list.</p>
       <ol id="rank-slots" class="rank-slots"></ol>
       <p id="rank-live" class="sr-only" aria-live="polite"></p>
       <h3 class="rank-pool-title">Suggestions</h3>
@@ -214,6 +214,6 @@
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261211-2345"></script>
+  <script type="module" src="app.js?v=20261211-2355"></script>
 </body>
 </html>

@@ -607,8 +607,8 @@ function readTile(book) {
   const parts = scoresVisible(book.id)
     ? [
         mine?.score != null ? `You ${scoreText(mine.score)}` : null,
-        club ? `Club ${oneDecimal(club.average)}` : null,
-        book.hc_rating != null ? `Hardcover ${oneDecimal(book.hc_rating)}` : null,
+        club ? `Group ${oneDecimal(club.average)}` : null,
+        book.hc_rating != null ? `Other ${oneDecimal(book.hc_rating)}` : null,
       ].filter(Boolean)
     : [];
   const hint = !parts.length && state.canWrite && !scoresVisible(book.id) ? "Not rated yet" : null;
@@ -816,12 +816,14 @@ function starControl(book, value, onPick, { caption = "Tap or drag the stars", t
   );
 }
 
-// One of the three numbers under the stars: You, Group, Other (Hardcover).
-function trioCell(label, value, cls = null) {
+// One of the three numbers under the stars: You, Group, Other (Hardcover, linked).
+function trioCell(label, value, cls = null, link = null) {
   return el("div", { class: "trio-cell" + (cls ? " " + cls : "") },
     el("p", { class: "trio-value" + (value == null ? " trio-none" : "") },
       value == null ? "–" : cls === "rate-you" ? scoreText(value) : oneDecimal(value)),
-    el("p", { class: "trio-label", text: label }),
+    link
+      ? el("a", { class: "trio-label", href: link, target: "_blank", rel: "noopener noreferrer", text: label })
+      : el("p", { class: "trio-label", text: label }),
   );
 }
 
@@ -873,7 +875,7 @@ function renderReadSheet(book) {
     trio = el("div", { class: "rate-trio" + (reveal ? " reveal" : "") },
       trioCell("You", saved, "rate-you"),
       trioCell(club ? `Group · ${club.ratings}` : "Group", club?.average ?? null),
-      trioCell("Other", book.hc_rating),
+      trioCell("Other", book.hc_rating, null, book.hc_url && isHttps(book.hc_url) ? book.hc_url : null),
     );
     // A negative delay starts a rebuilt cell at the point its animation had reached.
     if (reveal) [...trio.children].forEach((cell, i) => { cell.style.animationDelay = `${[0, 60, 110][i] - elapsed}ms`; });
@@ -929,12 +931,12 @@ async function lookupHardcover(book) {
   const { data, error } = await db.functions.invoke("hardcover-rating", { body: { book_id: book.id } });
   if (!error && data?.ok) {
     scheduleReload();
-    return { found: data, message: data.hc_rating != null ? `Hardcover rates it ${oneDecimal(data.hc_rating)}.` : "Found on Hardcover, but it has no ratings yet." };
+    return { found: data, message: data.hc_rating != null ? `Other rating: ${oneDecimal(data.hc_rating)}.` : "Found it, but it has no other ratings yet." };
   }
   const code = data?.error;
-  return { found: null, message: code === "NO_TOKEN" ? "Hardcover isn't connected yet, so its rating wasn't looked up."
-    : code === "NOT_FOUND" ? "Couldn't find it on Hardcover. Type the rating in with Edit."
-    : "Couldn't reach Hardcover. Try Look up again from Edit." };
+  return { found: null, message: code === "NO_TOKEN" ? "Rating lookup isn't connected yet, so the other rating wasn't looked up."
+    : code === "NOT_FOUND" ? "Couldn't find its other rating. Type it in with Edit."
+    : "Couldn't look up its other rating. Try Look up rating from Edit." };
 }
 
 /* ---------- reading ---------- */
@@ -1050,7 +1052,7 @@ async function finishReading(book) {
     toast("Couldn't move the book. Try again.");
     return;
   }
-  toast(`“${book.title}” moved to Read. Looking it up on Hardcover…`);
+  toast(`“${book.title}” moved to Read. Looking up its other rating…`);
   toast(`“${book.title}” moved to Read. ${(await lookupHardcover(book)).message}`);
 }
 
@@ -1354,7 +1356,7 @@ byId("join-form").addEventListener("submit", async (e) => {
   btn.disabled = true;
   const { data, error } = await db.rpc(joinMode === "new" ? "join_member" : "claim_member", { p_name: name, p_pin: pin });
   btn.disabled = false;
-  if (error || !data) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
+  if (error || !data) { joinMessage("Couldn't reach the group right now. Try again.", true); return; }
   if (!data.ok) {
     const messages = {
       NAME_TAKEN: "That name is taken. Pick another, or choose “I've been here” if it's you.",
@@ -1520,7 +1522,7 @@ const form = {
 };
 
 const LINK_HINT = "Fills in the title, author, cover and description.";
-const coverSource = (url) => (url?.startsWith("https://assets.hardcover.app/") ? "Cover from Hardcover" : "Cover from Open Library");
+const coverSource = (url) => (url?.startsWith("https://assets.hardcover.app/") ? "Cover from the link" : "Cover from Open Library");
 
 function openForm(book = null) {
   if (!state.canWrite) return;
@@ -1648,15 +1650,15 @@ function fillField(key, value) {
 async function lookupLink(url) {
   const seq = ++form.linkSeq;
   const status = $("link-status");
-  status.textContent = "Looking it up on Hardcover…";
+  status.textContent = "Looking it up…";
   const { data, error } = await db.functions.invoke("book-from-link", { body: { url } });
   // A newer link, or a closed form, wins over a late answer.
   if (seq !== form.linkSeq || !state.formOpen) return;
   if (error || !data?.ok) {
     const code = data?.error;
-    status.textContent = code === "NOT_FOUND" ? "Couldn't find that book on Hardcover. Type the title instead."
-      : code === "NO_TOKEN" ? "Hardcover isn't connected right now. Type the title instead."
-      : "Couldn't reach Hardcover. Type the title instead.";
+    status.textContent = code === "NOT_FOUND" ? "Couldn't find that book. Type the title instead."
+      : code === "NO_TOKEN" ? "Links can't be looked up right now. Type the title instead."
+      : "Couldn't look up that link. Type the title instead.";
     return;
   }
   const changed = [fillField("title", data.title), fillField("author", data.author), fillField("description", data.description)].some(Boolean);
@@ -1669,13 +1671,13 @@ async function lookupLink(url) {
     form.cover = data.cover_url;
     form.coverOff = false;
     form.coverFromLink = true;
-    showCover("Cover from Hardcover");
+    showCover("Cover from the link");
   } else {
     form.coverFromLink = false;
     queueCoverLookup();
   }
-  status.textContent = changed || !form.title.value.trim() ? "Filled in from Hardcover."
-    : `Found “${data.title}” on Hardcover. What you typed is kept.`;
+  status.textContent = changed || !form.title.value.trim() ? "Filled in from the link."
+    : `Found “${data.title}”. What you typed is kept.`;
 }
 
 async function saveForm(event) {
@@ -1750,7 +1752,7 @@ $("hc-lookup").addEventListener("click", async () => {
   btn.textContent = "Looking it up…";
   const { found, message } = await lookupHardcover(book);
   btn.disabled = false;
-  btn.textContent = "Look up on Hardcover";
+  btn.textContent = "Look up rating";
   if (found) {
     form.hcRating.value = found.hc_rating != null ? String(found.hc_rating) : "";
     form.hcLink.value = found.hc_url || "";
