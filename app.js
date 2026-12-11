@@ -816,14 +816,12 @@ function starControl(book, value, onPick, { caption = "Tap or drag the stars", t
   );
 }
 
-// One of the three numbers under the stars: You, Club, Hardcover.
-function trioCell(label, value, cls = null, link = null) {
+// One of the three numbers under the stars: You, Group, Other (Hardcover).
+function trioCell(label, value, cls = null) {
   return el("div", { class: "trio-cell" + (cls ? " " + cls : "") },
     el("p", { class: "trio-value" + (value == null ? " trio-none" : "") },
       value == null ? "–" : cls === "rate-you" ? scoreText(value) : oneDecimal(value)),
-    link
-      ? el("a", { class: "trio-label", href: link, target: "_blank", rel: "noopener noreferrer", text: label })
-      : el("p", { class: "trio-label", text: label }),
+    el("p", { class: "trio-label", text: label }),
   );
 }
 
@@ -872,11 +870,10 @@ function renderReadSheet(book) {
     revealPending = null;
     const elapsed = revealStart.bookId === book.id ? performance.now() - revealStart.at : Infinity;
     const reveal = elapsed < 400;
-    const hcLink = book.hc_url && isHttps(book.hc_url) ? book.hc_url : null;
     trio = el("div", { class: "rate-trio" + (reveal ? " reveal" : "") },
       trioCell("You", saved, "rate-you"),
-      trioCell(club ? `Club · ${club.ratings}` : "Club", club?.average ?? null),
-      trioCell("Hardcover", book.hc_rating, null, hcLink),
+      trioCell(club ? `Group · ${club.ratings}` : "Group", club?.average ?? null),
+      trioCell("Other", book.hc_rating),
     );
     // A negative delay starts a rebuilt cell at the point its animation had reached.
     if (reveal) [...trio.children].forEach((cell, i) => { cell.style.animationDelay = `${[0, 60, 110][i] - elapsed}ms`; });
