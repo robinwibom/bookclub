@@ -799,21 +799,17 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
   margin: 3px 0 0; font-size: 12px; line-height: 16px; color: var(--ink-2); overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
-/* Step one of rating: the pick, then the button that locks it in. */
-.lock-row { margin-top: 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-.lock-row .btn:disabled { opacity: 0.45; cursor: default; }
-.lock-note { margin: 0; font-size: 13px; color: var(--ink-3); }
 .stars-locked { cursor: default; }
-.compare-hidden {
-  margin-top: 20px; padding: 16px; border: 1px dashed var(--line); border-radius: 14px;
-  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+/* Step two: the two scores rise in one after the other, right after you confirm. */
+.compare.reveal .score-box { animation: reveal 300ms var(--ease-out) both; }
+@keyframes reveal { from { opacity: 0; transform: translateY(8px); filter: blur(2px); } }
+@media (prefers-reduced-motion: reduce) {
+  .compare.reveal .score-box { animation: reveal-fade 200ms ease both; }
 }
-.compare-hidden p { margin: 0; font-size: 14px; color: var(--ink-2); }
-.compare-hidden .btn { margin-left: -12px; }
-/* The scores fade up once, right after you rate. */
-.compare.reveal { animation: reveal 260ms var(--ease-out) both; }
-@keyframes reveal { from { opacity: 0; transform: translateY(6px); } }
-.rate-actions { margin-top: 22px; display: flex; justify-content: flex-end; gap: 8px; }
+@keyframes reveal-fade { from { opacity: 0; } }
+.rate-actions .spacer { flex: 1; }
+.rate-actions .btn:disabled { opacity: 0.4; cursor: default; transform: none; }
+.rate-actions { margin-top: 22px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .hc-fields { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
 .hc-fields label { align-self: stretch; }
 
