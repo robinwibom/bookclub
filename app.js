@@ -1054,32 +1054,74 @@ byId("account-btn").addEventListener("click", async () => {
 
 const resultsSheet = bottomSheet(byId("results"), "results-grip", "results-close", () => byId("results-btn").focus({ preventScroll: true }));
 
+const ORD = ["", "1st", "2nd", "3rd"];
+
 byId("results-btn").addEventListener("click", async () => {
   const { data, error } = await db.rpc("admin_results");
-  if (error) { toast("Couldn't load the results."); return; }
-  const books = data?.books || [];
-  const people = data?.people || [];
-  const top = books[0]?.points || 0;
-  byId("results-body").replaceChildren(
-    el("h3", { class: "rank-pool-title", text: "Books" }),
-    books.length
-      ? el("ol", { class: "results-books" }, ...books.map((b) => el("li", { class: "result-row" },
-          el("span", { class: "slot-text" },
-            el("span", { class: "slot-title", text: b.title }),
-            el("span", { class: "slot-author", text: `1st ×${b.firsts} · 2nd ×${b.seconds} · 3rd ×${b.thirds}` })),
-          el("span", { class: "result-points" + (top && b.points === top ? " lead" : ""), text: `${b.points} ${b.points === 1 ? "pt" : "pts"}` }))))
-      : el("p", { class: "rank-note", text: "No suggestions yet." }),
-    el("h3", { class: "rank-pool-title", text: `People (${people.filter((p) => p.complete).length} of ${people.length} done)` }),
-    people.length
-      ? el("ul", { class: "results-people" }, ...people.map((p) => el("li", { class: "result-row" },
-          el("span", { class: "slot-text" },
-            el("span", { class: "slot-title", text: p.name }),
-            el("span", { class: "slot-author", text: p.ranking.length ? p.ranking.map((t, i) => `${i + 1}. ${t}`).join("  ·  ") : "Hasn't ranked yet" })),
-          el("span", { class: "result-status" + (p.complete ? " done" : ""), text: p.complete ? "Done" : "Not finished" }))))
-      : el("p", { class: "rank-note", text: "Nobody has picked a name yet." }),
-  );
+  if (error) { toast("Couldn't load the leaderboard."); return; }
+  renderLeaderboard(data || {});
   resultsSheet.show();
 });
+
+function renderLeaderboard({ books = [], people = [] }) {
+  const top = books[0]?.points || 0;
+  const done = people.filter((p) => p.complete).length;
+
+  // Shared places: two books with the same points get the same number.
+  const place = (b) => 1 + books.filter((x) => x.points > b.points).length;
+
+  const bookRows = books.map((b) => {
+    const leads = top > 0 && b.points === top;
+    const voters = (b.voters || []).map((v) => el("span", {
+      class: "voter" + (v.position === 1 ? " first" : "") + (v.counted ? "" : " uncounted"),
+      title: v.counted ? `${v.name} put this ${ORD[v.position]}` : `${v.name} put this ${ORD[v.position]}. Counts once their list is finished.`,
+    },
+      el("span", { class: "voter-pos", text: String(v.position) }),
+      el("span", { class: "voter-name", text: v.name }),
+    ));
+    return el("li", { class: "lb-row" + (leads ? " lead" : "") },
+      el("span", { class: "lb-place", text: String(place(b)) }),
+      coverNode(b.cover_url, b.title, leads ? "cover lb-cover-lg" : "cover cover-sm"),
+      el("div", { class: "lb-main" },
+        leads ? el("span", { class: "lb-tag", text: books.filter((x) => x.points === top).length > 1 ? "Tied for the lead" : "Leading" }) : null,
+        el("span", { class: "slot-title", text: b.title }),
+        b.author ? el("span", { class: "slot-author", text: b.author }) : null,
+        el("div", { class: "lb-bar", "aria-hidden": "true" },
+          el("span", { style: `transform: scaleX(${top ? b.points / top : 0})` })),
+        voters.length ? el("div", { class: "voters" }, ...voters)
+          : el("span", { class: "lb-none", text: "Not in anyone's top 3 yet" }),
+      ),
+      el("span", { class: "lb-points" },
+        el("strong", { text: String(b.points) }),
+        el("span", { text: b.points === 1 ? "pt" : "pts" })),
+    );
+  });
+
+  const personRows = people.map((p) => el("li", { class: "lb-person" },
+    el("span", { class: "avatar", "aria-hidden": "true", text: p.name.slice(0, 1).toUpperCase() }),
+    el("span", { class: "lb-main" },
+      el("span", { class: "slot-title", text: p.name }),
+      el("span", { class: "result-status" + (p.complete ? " done" : ""),
+        text: p.complete ? "Done" : p.ranking.length ? `${p.ranking.length} of 3 picked, not counted yet` : "Hasn't picked yet" })),
+    el("span", { class: "topbar-slots", role: "img",
+      "aria-label": p.ranking.length ? p.ranking.map((r, i) => `${i + 1}. ${r.title}`).join(", ") : "No picks" },
+      ...[0, 1, 2].map((i) => {
+        const r = p.ranking[i];
+        return el("span", { class: "mini-slot" + (r ? " filled" : ""), title: r ? `${i + 1}. ${r.title}` : null },
+          r ? coverNode(r.cover_url, r.title, "cover cover-mini") : null,
+          el("span", { class: "mini-num", text: String(i + 1) }));
+      })),
+  ));
+
+  byId("results-body").replaceChildren(
+    el("h3", { class: "rank-pool-title", text: "Books" }),
+    books.length ? el("ol", { class: "lb-books" }, ...bookRows)
+      : el("p", { class: "rank-note", text: "No suggestions yet." }),
+    el("h3", { class: "rank-pool-title", text: people.length ? `People · ${done} of ${people.length} done` : "People" }),
+    people.length ? el("ul", { class: "lb-people" }, ...personRows)
+      : el("p", { class: "rank-note", text: "Nobody has picked a name yet." }),
+  );
+}
 
 /* ---------- remove / undo ---------- */
 

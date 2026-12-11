@@ -476,18 +476,51 @@ body.has-topbar { padding-bottom: 96px; }
 .pool-add[aria-disabled="true"] { color: var(--ink-3); }
 .pool-empty { font-size: 14px; color: var(--ink-3); padding: 8px 0; }
 
-/* ---------- results (admin) ---------- */
+/* ---------- leaderboard (admin) ---------- */
 
-.results-books { counter-reset: r; }
-.results-books .result-row::before {
-  counter-increment: r; content: counter(r);
-  width: 22px; flex: none; font-weight: 700; color: var(--ink-3); font-variant-numeric: tabular-nums;
+.lb-books, .lb-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.lb-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.lb-row:last-child, .lb-person:last-child { border-bottom: 0; }
+.lb-row.lead {
+  margin: 0 -12px 6px; padding: 14px 12px; border: 0; border-radius: 16px;
+  background: var(--star-soft);
 }
-.result-points { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink-2); }
-.result-points.lead { color: var(--star); }
-.result-status { font-size: 13px; color: var(--ink-3); white-space: nowrap; }
+.lb-place {
+  width: 20px; flex: none; padding-top: 2px; text-align: center;
+  font-weight: 700; font-size: 15px; color: var(--ink-3); font-variant-numeric: tabular-nums;
+}
+.lb-row.lead .lb-place { color: var(--star); }
+.lb-cover-lg { width: 72px; height: 108px; flex: none; box-shadow: 0 4px 12px rgba(40, 30, 20, 0.18); }
+.lb-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lb-tag { font-size: 12px; font-weight: 600; color: var(--star); text-transform: uppercase; letter-spacing: 0.06em; }
+.lb-row.lead .slot-title { font-size: 19px; }
+/* Points relative to the leader. Drawn with scaleX, so it never changes layout. */
+.lb-bar { height: 4px; margin: 8px 0 2px; border-radius: 2px; background: var(--line); overflow: hidden; max-width: 220px; }
+.lb-bar span { display: block; height: 100%; background: var(--star); transform-origin: left; border-radius: 2px; }
+.lb-row.lead .lb-bar { background: color-mix(in srgb, var(--star) 18%, transparent); }
+.voters { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.voter {
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px 0 3px;
+  border-radius: 999px; font-size: 13px; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--line);
+}
+.voter-pos {
+  width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 11px; font-weight: 700; background: var(--star-soft); color: var(--star);
+}
+.voter.first .voter-pos { background: var(--star); color: var(--on-star); }
+.voter.uncounted { border-style: dashed; color: var(--ink-3); background: transparent; }
+.voter.uncounted .voter-pos { background: var(--line); color: var(--ink-3); }
+.lb-none { margin-top: 6px; font-size: 13px; color: var(--ink-3); }
+.lb-points { flex: none; display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; padding-top: 2px; }
+.lb-points strong { font-size: 20px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.lb-row.lead .lb-points strong { font-size: 26px; color: var(--star); }
+.lb-points span { font-size: 12px; color: var(--ink-3); }
+.lb-person { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.lb-person .avatar { width: 34px; height: 34px; font-size: 14px; }
+.result-status { font-size: 13px; color: var(--ink-3); }
 .result-status.done { color: var(--read-ink); font-weight: 600; }
-.results-people .slot-author { white-space: normal; }
+@media (prefers-color-scheme: dark) { [data-theme="paper"] .result-status.done { color: #c3a6ec; } }
 
 /* ---------- join ---------- */
 

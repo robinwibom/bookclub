@@ -231,3 +231,7 @@ alter publication supabase_realtime add table public.ranks;
 -- admin_results above already skips hidden members.
 alter table public.members add column if not exists hidden boolean not null default false;
 update public.members set hidden = true where lower(btrim(name)) = 'admin';
+
+-- The leaderboard version of admin_results (covers, authors, who ranked each
+-- book and whether their list counts yet) is in the migration
+-- leaderboard_covers_and_names.
