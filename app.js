@@ -897,9 +897,15 @@ function renderReadSheet(book) {
               onclick: () => { rememberLater(book.id); closeSheet(); } }, "Later")
           : null,
       )
-    : step === "result" && prompt
+    : step === "result" && (prompt || saved != null)
       ? el("div", { class: "rate-actions" },
-          el("button", { class: "btn btn-primary", type: "button", "data-key": "rate-done", onclick: closeSheet }, "Done"))
+          // Taking your rating back returns the sheet to step one, scores hidden.
+          saved != null
+            ? el("button", { class: "btn btn-quiet", type: "button", "data-key": "rate-remove",
+                onclick: () => { draft = { bookId: null, score: null }; rateBook(book.id, null); } }, "Remove my rating")
+            : null,
+          el("span", { class: "spacer" }),
+          prompt ? el("button", { class: "btn btn-primary", type: "button", "data-key": "rate-done", onclick: closeSheet }, "Done") : null)
       : null;
 
   const manage = state.canWrite && !prompt
