@@ -2,7 +2,10 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { CONFIG } from "./config.js";
 
 const MAX = CONFIG.starsPerPerson;
-const $ = (id) => document.getElementById(id);
+const byId = (id) => document.getElementById(id);
+// The form card moves in and out of the board, so look inside it when it's detached.
+const formCard = byId("form-card");
+const $ = (id) => byId(id) || formCard.querySelector(`#${CSS.escape(id)}`);
 
 const db = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
   auth: { persistSession: true, autoRefreshToken: true },
@@ -14,6 +17,7 @@ const state = {
   books: [],
   stars: [],
   editingId: null,
+  formOpen: false,
   armedDelete: null,
   pending: new Set(),
 };
@@ -141,7 +145,6 @@ function render() {
     const d = (counts.get(b.id) || 0) - (counts.get(a.id) || 0);
     return d !== 0 ? d : a.created_at.localeCompare(b.created_at);
   });
-  $("empty").hidden = sorted.length > 0;
 
   // Remember where each card was and which control had focus, so the
   // rebuilt board can slide cards to their new places and keep focus.
@@ -151,8 +154,11 @@ function render() {
   const active = document.activeElement;
   const focusKey = active?.dataset?.key;
 
-  board.replaceChildren(...sorted.map((book) =>
-    card(book, counts.get(book.id) || 0, mine.has(book.id))));
+  const nodes = sorted.map((book) =>
+    state.formOpen && state.editingId === book.id ? formCard : card(book, counts.get(book.id) || 0, mine.has(book.id)));
+  if (state.formOpen && !state.editingId) nodes.push(formCard);
+  else if (state.canWrite) nodes.push(addCard());
+  placeNodes(board, nodes);
 
   if (focusKey) board.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
   animateBoard(board, before, counts);
@@ -160,10 +166,32 @@ function render() {
   firstPaint = false;
 }
 
+// Put nodes in order without detaching the form card, so typing never loses focus.
+function placeNodes(board, nodes) {
+  const keep = new Set(nodes);
+  for (const child of [...board.children]) if (!keep.has(child)) child.remove();
+  let cursor = board.firstChild;
+  for (const node of nodes) {
+    if (node === cursor) cursor = cursor.nextSibling;
+    else board.insertBefore(node, cursor);
+  }
+}
+
+function addCard() {
+  return el("button", {
+    class: "add-card", type: "button", "data-id": "add", "data-key": "add",
+    onclick: () => openForm(),
+  },
+    el("span", { class: "plus", "aria-hidden": "true", text: "+" }),
+    el("span", { text: "Suggest a book" }),
+  );
+}
+
 function animateBoard(board, before, counts) {
   if (reduceMotion.matches) return;
   [...board.children].forEach((node, i) => {
     const id = node.dataset.id;
+    if (id === "form") return;
     const old = before.get(id);
     if (firstPaint) {
       // Short stagger on first load only.
@@ -228,6 +256,7 @@ function card(book, count, isMine) {
     el("span", { class: "icon", "aria-hidden": "true", text: isMine ? "★" : "☆" }),
     el("span", { class: "count", text: String(count) }),
   );
+  starBtn.title = isMine ? "Take back your star" : "Give a star";
 
   const foot = state.canWrite
     ? [
@@ -243,6 +272,7 @@ function card(book, count, isMine) {
     : [];
 
   return el("article", { class: "book", "data-id": book.id },
+    starBtn,
     coverNode(book.cover_url, book.title),
     el("div", { class: "book-body" },
       el("h3", { text: book.title }),
@@ -251,7 +281,7 @@ function card(book, count, isMine) {
       book.link && isHttps(book.link)
         ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
         : null,
-      el("div", { class: "book-foot" }, starBtn, el("span", { class: "spacer" }), ...foot),
+      foot.length ? el("div", { class: "book-foot" }, ...foot) : null,
     ),
   );
 }
@@ -357,15 +387,21 @@ function openForm(book = null) {
   form.coverOff = false;
   $("f-title-error").hidden = true;
   $("f-link-error").hidden = true;
+  state.formOpen = true;
+  state.armedDelete = null;
+  formCard.hidden = false;
+  render();
   showCover(form.cover ? "Cover from Open Library" : "The cover is looked up from the title.");
-  $("form-card").hidden = false;
-  $("form-card").scrollIntoView({ behavior: "smooth", block: "start" });
+  formCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
   form.title.focus({ preventScroll: true });
 }
 
 function closeForm() {
-  $("form-card").hidden = true;
+  const wasAdding = state.formOpen && !state.editingId;
+  state.formOpen = false;
   state.editingId = null;
+  render();
+  if (wasAdding) document.querySelector('[data-key="add"]')?.focus({ preventScroll: true });
 }
 
 function showCover(status) {
@@ -453,10 +489,8 @@ $("cover-toggle").addEventListener("click", () => {
 });
 $("book-form").addEventListener("submit", saveForm);
 $("cancel-form").addEventListener("click", closeForm);
-$("open-form").addEventListener("click", () => openForm());
-$("empty-add").addEventListener("click", () => openForm());
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !$("form-card").hidden) closeForm();
+  if (e.key === "Escape" && state.formOpen) closeForm();
 });
 
 /* ---------- start ---------- */
@@ -480,7 +514,6 @@ async function start() {
   applyTheme();
   document.title = CONFIG.siteName;
   $("site-name").textContent = CONFIG.siteName;
-  $("tagline").textContent = CONFIG.tagline;
 
   try {
     const user = await signIn();
@@ -488,8 +521,6 @@ async function start() {
     state.canWrite = true;
   } catch {
     state.canWrite = false;
-    $("open-form").hidden = true;
-    $("empty-add").hidden = true;
     notice("You can look, but adding books and starring is switched off right now.");
   }
 

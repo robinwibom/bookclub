@@ -114,12 +114,10 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; letter-spacing: -0.01em; }
 
 .top {
   max-width: 1180px; margin: 0 auto; padding: 40px 20px 28px;
-  display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
 }
 .top h1 { font-size: 34px; font-weight: var(--title-weight); line-height: 1.1; }
 [data-theme="editorial"] .top h1 { font-size: 44px; }
-.tagline { margin: 4px 0 0; color: var(--ink-2); font-size: 15px; }
-.top-actions { display: flex; align-items: center; gap: 14px; }
 .stars-left { font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stars-left .dots { color: var(--star); letter-spacing: 1px; margin-right: 6px; }
 
@@ -151,8 +149,9 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; letter-spacing: -0.01em; }
 /* ---------- form ---------- */
 
 .form-card {
+  grid-column: 1 / -1;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--card-radius);
-  padding: 20px; margin-bottom: 28px;
+  padding: 20px;
   transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
   @starting-style { opacity: 0; transform: translateY(-6px); }
 }
@@ -204,7 +203,7 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 }
 [data-theme="editorial"] .book { border-width: 0 0 1px; border-radius: 0; padding: 18px 0; background: transparent; }
 
-.book-body { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.book-body { min-width: 0; flex: 1; display: flex; flex-direction: column; padding-right: 44px; }
 .book h3 { font-size: var(--title-size); font-weight: var(--title-weight); line-height: 1.2; overflow-wrap: anywhere; }
 .author { margin: 2px 0 0; color: var(--ink-2); font-size: 14px; overflow-wrap: anywhere; }
 .pitch {
@@ -213,38 +212,47 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 }
 .more { margin-top: 6px; font-size: 13px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; width: fit-content; }
 
-.book-foot { margin-top: auto; padding-top: 12px; display: flex; align-items: center; gap: 4px; }
-.book-foot .spacer { flex: 1; }
+.book-foot { margin-top: auto; padding-top: 10px; margin-right: -44px; display: flex; justify-content: flex-end; gap: 2px; }
 .book-foot .btn-sm { color: var(--ink-3); }
 .btn-armed { color: #b3261e !important; }
 
-/* ---------- star button ---------- */
+/* ---------- star ---------- */
 
 .star-btn {
-  display: inline-flex; align-items: center; gap: 6px;
-  font: inherit; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums;
-  min-width: 64px; justify-content: center;
-  padding: 7px 14px; border-radius: 999px; cursor: pointer;
-  border: 1px solid var(--line); background: transparent; color: var(--ink-2);
-  transition: transform 160ms var(--ease-out), background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  position: absolute; top: 10px; right: 10px;
+  display: flex; flex-direction: column; align-items: center; gap: 0;
+  min-width: 40px; padding: 4px 6px; border-radius: 10px;
+  font: inherit; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
+  border: 0; background: transparent; color: var(--ink-3); cursor: pointer;
+  transition: transform 160ms var(--ease-out), color 150ms ease;
 }
-.star-btn:active { transform: scale(0.95); }
-.star-btn[aria-pressed="true"] { background: var(--star); border-color: var(--star); color: var(--on-star); }
-.star-btn .icon { font-size: 17px; line-height: 1; display: inline-block; }
-.star-btn .count { display: inline-block; min-width: 1ch; }
+.star-btn:active { transform: scale(0.92); }
+.star-btn .icon { font-size: 24px; line-height: 1.05; display: block; }
+.star-btn .count { display: block; line-height: 1.2; }
+.star-btn[aria-pressed="true"] { color: var(--star); }
 @media (hover: hover) and (pointer: fine) {
-  .star-btn:hover:not([aria-pressed="true"]) { border-color: var(--star); color: var(--star); }
+  .star-btn:hover { color: var(--star); }
 }
 
-/* ---------- empty / loading ---------- */
+/* ---------- add card ---------- */
+
+.add-card {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 142px; padding: 16px;
+  font: inherit; font-size: 16px; font-weight: 500; color: var(--ink-2);
+  background: transparent; border: 1.5px dashed color-mix(in srgb, var(--ink-3) 45%, transparent); border-radius: var(--card-radius);
+  cursor: pointer;
+  transition: transform 160ms var(--ease-out), color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+.add-card .plus { font-size: 22px; line-height: 1; font-weight: 400; }
+.add-card:active { transform: scale(0.98); }
+@media (hover: hover) and (pointer: fine) {
+  .add-card:hover { color: var(--ink); border-color: var(--ink-3); background: var(--surface); }
+}
+
+/* ---------- loading ---------- */
 
 .loading { color: var(--ink-3); padding: 48px 0; text-align: center; }
-.empty {
-  text-align: center; padding: 56px 20px;
-  border: 1.5px dashed var(--line); border-radius: var(--card-radius);
-}
-.empty h2 { font-size: 26px; font-weight: var(--title-weight); margin-bottom: 6px; }
-.empty p { color: var(--ink-2); max-width: 380px; margin: 0 auto 18px; }
 
 /* ---------- toast ---------- */
 
@@ -264,15 +272,15 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 }
 
 @media (max-width: 560px) {
-  .top { padding-top: 28px; align-items: flex-start; flex-direction: column; }
-  .top-actions { width: 100%; justify-content: space-between; }
+  .top { padding-top: 28px; }
   .top h1 { font-size: 30px; }
   .form-grid { grid-template-columns: 1fr; }
   .cover-pick { flex-direction: row; text-align: left; }
   .cover-lg { width: 80px; height: 120px; }
+  .add-card { min-height: 96px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .btn, .star-btn, .form-card, .toast { transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease; }
-  .btn:active, .star-btn:active { transform: none; }
+  .btn, .star-btn, .add-card, .form-card, .toast { transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease; }
+  .btn:active, .star-btn:active, .add-card:active { transform: none; }
 }

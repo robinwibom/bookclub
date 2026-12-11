@@ -15,20 +15,14 @@
 </head>
 <body>
   <header class="top">
-    <div>
-      <h1 id="site-name">Next Read</h1>
-      <p id="tagline" class="tagline">Suggest books and star your favorites</p>
-    </div>
-    <div class="top-actions">
-      <span id="stars-left" class="stars-left" aria-live="polite" hidden></span>
-      <button id="open-form" class="btn btn-primary" type="button">Suggest a book</button>
-    </div>
+    <h1 id="site-name">Next Read</h1>
+    <span id="stars-left" class="stars-left" aria-live="polite" hidden></span>
   </header>
 
   <main>
     <div id="notice" class="notice" role="status" hidden></div>
 
-    <section id="form-card" class="form-card" hidden aria-labelledby="form-title">
+    <section id="form-card" class="form-card" data-id="form" hidden aria-labelledby="form-title">
       <h2 id="form-title">Suggest a book</h2>
       <form id="book-form" novalidate>
         <div class="form-grid">
@@ -62,11 +56,6 @@
     </section>
 
     <div id="loading" class="loading">Loading…</div>
-    <section id="empty" class="empty" hidden>
-      <h2>Suggest the first book</h2>
-      <p>Add a book you'd like the group to read. Everyone gets 3 stars to give.</p>
-      <button id="empty-add" class="btn btn-primary" type="button">Suggest a book</button>
-    </section>
     <section id="board" class="board" aria-label="Suggested books, most stars first"></section>
   </main>
 
