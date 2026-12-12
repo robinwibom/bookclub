@@ -248,6 +248,7 @@ const fmt = (f, iso) => (iso ? f.format(new Date(iso)) : "");
 
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let firstPaint = true;
+let readingClub = null; // Reading now only eases in for the club already on screen
 let prevCounts = new Map();
 
 function render() {
@@ -267,8 +268,17 @@ function render() {
   for (const c of containers) for (const node of c.children) before.set(node.dataset.id, node.getBoundingClientRect());
   const focusKey = document.activeElement?.dataset?.key;
 
-  // Reading now
+  // Reading now. A new club with nothing suggested yet shows only Suggestions;
+  // Reading now eases in once there is a book to choose.
   const now = current();
+  const readingSection = $("reading-section");
+  const hideReading = !now && suggestions().length === 0;
+  const sameClub = readingClub === clubId();
+  readingClub = clubId();
+  if (readingSection.hidden && !hideReading && sameClub && !firstPaint && !reduceMotion.matches) {
+    readingSection.animate({ opacity: [0, 1], transform: ["translateY(8px)", "none"] }, { duration: 320, easing: CALM });
+  }
+  readingSection.hidden = hideReading;
   placeNodes($("reading"), now
     ? [state.formOpen && state.editingId === now.id ? formCard : readingCard(now)]
     : [chooseCard()]);
@@ -1465,7 +1475,7 @@ function chooseCard() {
     onclick: () => (state.canWrite && any ? openPicker() : null),
   },
     el("span", { class: "plus", "aria-hidden": "true", text: "+" }),
-    el("span", { text: any ? "Choose the next book" : "Nothing being read. Suggest a book first." }),
+    el("span", { text: "Choose the next book" }),
   );
 }
 
@@ -3067,22 +3077,26 @@ async function clearPicks() {
 const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   (state.club ? byId("club-menu-btn") : byId("account-btn")).focus({ preventScroll: true }));
 const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", admin: "Admin" };
-const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", invite: "menu" };
+const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", invite: "menu", crop: "settings" };
 let clubTab = "profile";
+let crop = null; // the photo being framed in Club settings, see openCrop
 let clubMembers = [];
 let historyRows = [];
 let historyDone = false;
 const HISTORY_PAGE = 60;
 
 function setClubTab(tab) {
+  if (tab !== "crop" && crop) { crop.done(); crop = null; }
   clubTab = tab;
   byId("club-title").textContent = {
     profile: "Profile", menu: state.club?.name || "", members: "Members", history: "History", settings: "Club settings", invite: "Invite",
+    crop: crop?.key === "badge" ? "Badge photo" : "Banner photo",
   }[tab];
   byId("club-back").hidden = !TAB_PARENT[tab];
 }
 byId("club-back").replaceChildren(chevronIcon());
 byId("club-back").addEventListener("click", () => {
+  if (clubTab === "crop") { leaveCrop(); return; }
   const from = clubTab;
   setClubTab(TAB_PARENT[clubTab] || "menu");
   renderMenu();
@@ -3337,50 +3351,247 @@ function renderSettings() {
   sync();
 }
 
-// Photos are made small in the browser before they leave it: a badge is a
-// 512 px square from the middle of the photo, a banner at most 1600 px wide.
-// They go to the club's own folder, which only its admins can write to.
+// Choosing a photo opens a second view where it is framed: drag to move it,
+// pinch, scroll or slide to zoom. What falls outside the frame is dimmed, so
+// you see what will be cut off, and the club tile below shows the result live.
+// Only the framed part is made small (a badge is a 512 px square, a banner at
+// most 1600 x 640) and uploaded, to the club's own folder.
+const CROP_OUT = { badge: { w: 512, h: 512 }, banner: { w: 1600, h: 640 } };
+const CROP_MAX_ZOOM = 4;
+
 function pickPhoto(key) {
   const input = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp" });
   input.addEventListener("change", async () => {
     const file = input.files?.[0];
     if (!file) return;
-    const msg = byId("club-body").querySelector(".settings-foot .profile-msg");
-    try {
-      say(msg, "Uploading…");
-      const blob = await shrinkPhoto(file, key === "badge" ? { square: 512 } : { width: 1600, height: 640 });
-      const path = `${clubId()}/${key}-${Date.now()}.jpg`;
-      const { error } = await db.storage.from("club-photos").upload(path, blob, { contentType: "image/jpeg", upsert: false });
-      if (error) throw error;
-      const { data } = db.storage.from("club-photos").getPublicUrl(path);
-      clubDraft[`${key}_url`] = data.publicUrl;
-      clubDraft[key] = "photo";
-      renderSettings();
-      say(byId("club-body").querySelector(".settings-foot .profile-msg"), "Save to use it.");
-    } catch {
-      say(msg, "Couldn't upload the photo. Try a smaller one.", true);
+    let bitmap;
+    try { bitmap = await createImageBitmap(file); }
+    catch {
+      const msg = byId("club-body").querySelector(".profile-msg");
+      if (msg) say(msg, "That file isn't a photo we can open.", true);
+      return;
     }
+    openCrop(key, file, bitmap);
   });
   input.click();
 }
 
-async function shrinkPhoto(file, { square, width, height }) {
-  const img = await createImageBitmap(file);
-  let sx = 0, sy = 0, sw = img.width, sh = img.height, w, h;
-  if (square) {
-    const side = Math.min(img.width, img.height);
-    sx = (img.width - side) / 2; sy = (img.height - side) / 2; sw = sh = side;
-    w = h = Math.min(square, side);
+function openCrop(key, file, bitmap) {
+  const again = clubTab === "crop";
+  crop?.done();
+  const url = URL.createObjectURL(file);
+  crop = { key, bitmap, url, s: 1, x: 0, y: 0, done: () => { URL.revokeObjectURL(url); bitmap.close?.(); } };
+  setClubTab("crop");
+  renderCrop();
+  if (!again) slideView(1);
+  byId("club-back").focus({ preventScroll: true });
+}
+
+function leaveCrop(used) {
+  crop?.done();
+  crop = null;
+  setClubTab("settings");
+  renderSettings();
+  slideView(-1);
+  if (used) say(byId("club-body").querySelector(".settings-foot .profile-msg"), "Save to use it.");
+}
+
+function renderCrop() {
+  const k = crop;
+  const { key, bitmap } = k;
+  const iw = bitmap.width, ih = bitmap.height;
+  const c = state.club;
+
+  const img = el("img", { class: "crop-img", src: k.url, alt: "", draggable: "false", width: String(iw), height: String(ih) });
+  const frame = el("div", { class: `crop-frame${key === "badge" ? " is-round" : ""}` },
+    el("div", { class: "crop-grid", "aria-hidden": "true" }, el("span"), el("span"), el("span"), el("span")));
+  const stage = el("div", { class: `crop-stage crop-${key}`, tabindex: "0", role: "application",
+    "aria-label": "Photo. Drag to move it, use + and − to zoom, or the arrow keys to move it." }, img, frame);
+
+  // The club tile with the framed photo drawn in, redrawn as it moves.
+  const out = CROP_OUT[key];
+  const live = el("canvas", { class: key === "badge" ? "" : "banner-photo", width: String(key === "badge" ? 132 : 600), height: String(key === "badge" ? 132 : 240) });
+  const tile = clubTile({ ...c, ...clubDraft, covers: c.covers, banner: key === "banner" ? "covers" : clubDraft.banner, badge: key === "badge" ? "symbol" : clubDraft.badge });
+  tile.tabIndex = -1;
+  if (key === "banner") {
+    const art = tile.querySelector(".banner-art");
+    art.querySelector(".banner-rows, .banner-photo")?.remove();
+    art.classList.add("is-photo");
+    art.prepend(live);
   } else {
-    // Cut to the banner's shape from the middle, then scale down.
-    const ratio = width / height;
-    if (img.width / img.height > ratio) { sw = img.height * ratio; sx = (img.width - sw) / 2; }
-    else { sh = img.width / ratio; sy = (img.height - sh) / 2; }
-    w = Math.min(width, Math.round(sw)); h = Math.round(w / ratio);
+    tile.querySelector(".club-badge").replaceChildren(live);
   }
-  const canvas = el("canvas", { width: String(w), height: String(h) });
-  canvas.getContext("2d").drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
-  return new Promise((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error("no image"))), "image/jpeg", 0.85));
+  const preview = el("div", { class: "settings-preview crop-preview" }, tile);
+
+  const zoom = el("input", { class: "crop-zoom", type: "range", min: "0", max: "1000", step: "1", value: "0", "aria-label": "Zoom" });
+  const zoomRow = el("div", { class: "crop-zoom-row" },
+    el("button", { class: "crop-zoom-btn", type: "button", "aria-label": "Zoom out", "data-key": "crop-out", onclick: () => nudgeZoom(-1) }, svgIcon("M3.5 8h9", 16, 1.6)),
+    zoom,
+    el("button", { class: "crop-zoom-btn", type: "button", "aria-label": "Zoom in", "data-key": "crop-in", onclick: () => nudgeZoom(1) }, svgIcon("M3.5 8h9M8 3.5v9", 16, 1.6)));
+
+  const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  const use = el("button", { class: "btn btn-primary", type: "button", "data-key": "crop-use" }, "Use photo");
+  const another = el("button", { class: "btn btn-quiet", type: "button", "data-key": "crop-another", onclick: () => pickPhoto(key) }, "Choose another");
+
+  byId("club-body").replaceChildren(stage, zoomRow, preview, el("div", { class: "settings-foot crop-foot" }, another, msg, use));
+
+  // Geometry: s is the photo's scale, (x, y) its centre from the frame's centre.
+  let fw = 0, fh = 0, minS = 1;
+  const measure = () => {
+    const r = frame.getBoundingClientRect();
+    fw = r.width; fh = r.height;
+    minS = Math.max(fw / iw, fh / ih);
+  };
+  const limits = (s) => ({ x: Math.max(0, (iw * s - fw) / 2), y: Math.max(0, (ih * s - fh) / 2) });
+  const clampS = (s) => Math.min(minS * CROP_MAX_ZOOM, Math.max(minS, s));
+  const clampXY = () => { const l = limits(k.s); k.x = Math.max(-l.x, Math.min(l.x, k.x)); k.y = Math.max(-l.y, Math.min(l.y, k.y)); };
+  // Past the edge the photo follows with growing resistance, then settles back.
+  const rubber = (v, l) => (Math.abs(v) <= l ? v : Math.sign(v) * (l + (Math.abs(v) - l) * 0.35 / (1 + (Math.abs(v) - l) / 120)));
+  let shown = { x: 0, y: 0 };
+  let frameReq = 0;
+  const paint = (soft = false) => {
+    const l = limits(k.s);
+    shown = { x: rubber(k.x, l.x), y: rubber(k.y, l.y) };
+    img.style.transition = soft && !reduceMotion.matches ? `transform 320ms ${CALM}` : "none";
+    img.style.transform = `translate(-50%, -50%) translate(${shown.x}px, ${shown.y}px) scale(${k.s})`;
+    zoom.value = String(Math.round(Math.log(k.s / minS) / Math.log(CROP_MAX_ZOOM) * 1000));
+    if (!frameReq) frameReq = requestAnimationFrame(() => { frameReq = 0; drawLive(); });
+  };
+  // The part of the photo inside the frame, in the photo's own pixels.
+  const source = () => {
+    clampXY();
+    return { sx: (iw * k.s / 2 - k.x - fw / 2) / k.s, sy: (ih * k.s / 2 - k.y - fh / 2) / k.s, sw: fw / k.s, sh: fh / k.s };
+  };
+  const drawLive = () => {
+    const l = limits(k.s);
+    const x = Math.max(-l.x, Math.min(l.x, shown.x)), y = Math.max(-l.y, Math.min(l.y, shown.y));
+    const ctx = live.getContext("2d");
+    ctx.drawImage(bitmap, (iw * k.s / 2 - x - fw / 2) / k.s, (ih * k.s / 2 - y - fh / 2) / k.s, fw / k.s, fh / k.s, 0, 0, live.width, live.height);
+  };
+  // Zoom keeps the point under the finger (or the frame's centre) in place.
+  const zoomTo = (s, px = 0, py = 0) => {
+    const next = clampS(s);
+    const f = next / k.s;
+    k.x = px - (px - k.x) * f; k.y = py - (py - k.y) * f;
+    k.s = next;
+  };
+  function nudgeZoom(dir) {
+    zoomTo(k.s * (dir > 0 ? 1.25 : 0.8));
+    clampXY();
+    paint(true);
+  }
+  zoom.addEventListener("input", () => {
+    zoomTo(minS * Math.pow(CROP_MAX_ZOOM, Number(zoom.value) / 1000));
+    clampXY();
+    paint();
+  });
+
+  // Drag with one finger, pinch with two; a third finger is ignored.
+  const pointers = new Map();
+  let start = null;
+  const centreOf = (e) => { const r = frame.getBoundingClientRect(); return { x: e.clientX - r.left - fw / 2, y: e.clientY - r.top - fh / 2 }; };
+  const begin = () => {
+    const pts = [...pointers.values()];
+    if (pts.length === 1) start = { mode: "drag", px: pts[0].x, py: pts[0].y, x: k.x, y: k.y };
+    else {
+      const [a, b] = pts;
+      start = { mode: "pinch", d: Math.hypot(b.x - a.x, b.y - a.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, s: k.s, x: k.x, y: k.y };
+    }
+  };
+  stage.addEventListener("pointerdown", (e) => {
+    if (pointers.size >= 2) return;
+    stage.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, centreOf(e));
+    stage.classList.add("is-moving");
+    // Clamp before taking over, so a photo still settling doesn't jump.
+    clampXY();
+    begin();
+  });
+  stage.addEventListener("pointermove", (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, centreOf(e));
+    const pts = [...pointers.values()];
+    if (start.mode === "drag") {
+      k.x = start.x + pts[0].x - start.px; k.y = start.y + pts[0].y - start.py;
+    } else if (pts.length === 2) {
+      const [a, b] = pts;
+      const d = Math.hypot(b.x - a.x, b.y - a.y);
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      k.s = start.s; k.x = start.x; k.y = start.y;
+      zoomTo(start.s * d / start.d, start.mx, start.my);
+      k.x += mx - start.mx; k.y += my - start.my;
+    }
+    paint();
+  });
+  const end = (e) => {
+    if (!pointers.delete(e.pointerId)) return;
+    if (pointers.size) { begin(); return; }
+    stage.classList.remove("is-moving");
+    clampXY();
+    paint(true);
+  };
+  stage.addEventListener("pointerup", end);
+  stage.addEventListener("pointercancel", end);
+  stage.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const p = centreOf(e);
+    zoomTo(k.s * Math.exp(-e.deltaY * 0.0015), p.x, p.y);
+    clampXY();
+    paint();
+  }, { passive: false });
+  stage.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 40 : 10;
+    const moves = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
+    if (moves[e.key]) { k.x += moves[e.key][0]; k.y += moves[e.key][1]; }
+    else if (e.key === "+" || e.key === "=") zoomTo(k.s * 1.1);
+    else if (e.key === "-" || e.key === "_") zoomTo(k.s / 1.1);
+    else return;
+    e.preventDefault();
+    clampXY();
+    paint();
+  });
+
+  use.addEventListener("click", async () => {
+    use.disabled = another.disabled = true;
+    say(msg, "Uploading…");
+    try {
+      const { sx, sy, sw, sh } = source();
+      const w = Math.max(1, Math.min(out.w, Math.round(sw)));
+      const h = Math.round(w * out.h / out.w);
+      const canvas = el("canvas", { width: String(w), height: String(h) });
+      const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, w, h);
+      const blob = await new Promise((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error("no image"))), "image/jpeg", 0.85));
+      const path = `${clubId()}/${key}-${Date.now()}.jpg`;
+      const { error } = await db.storage.from("club-photos").upload(path, blob, { contentType: "image/jpeg", upsert: false });
+      if (error) throw error;
+      if (crop !== k) return;
+      const { data } = db.storage.from("club-photos").getPublicUrl(path);
+      clubDraft[`${key}_url`] = data.publicUrl;
+      clubDraft[key] = "photo";
+      leaveCrop(true);
+    } catch {
+      if (crop !== k) return;
+      use.disabled = another.disabled = false;
+      say(msg, "Couldn't upload the photo. Try again.", true);
+    }
+  });
+
+  // Start with the whole frame filled, centred, and fade the photo in.
+  const fit = () => {
+    measure();
+    k.s = clampS(k.fitted ? k.s : minS);
+    k.fitted = true;
+    clampXY();
+    paint();
+  };
+  fit();
+  const ro = new ResizeObserver(() => { if (crop === k) fit(); });
+  ro.observe(stage);
+  const done = k.done;
+  k.done = () => { ro.disconnect(); done(); };
+  img.animate({ opacity: [0, 1] }, { duration: 240, easing: CALM });
 }
 
 async function loadMembers() {
