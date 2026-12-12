@@ -127,6 +127,7 @@ async function load() {
   // Left this club while it loaded: drop the answer.
   if (clubId() !== club) return;
   state.books = booksRes.data;
+  warmCovers();
   // Read marks, scores and ratings come for all your clubs; keep this club's.
   const here = new Set(state.books.map((b) => b.id));
   state.marks = marksRes.data.filter((m) => here.has(m.book_id));
@@ -151,9 +152,20 @@ async function load() {
       .map((r) => [r.book_id, { score: r.score == null ? null : Number(r.score), skipped: r.skipped }]));
   }
   await loadMeetings();
+  // The echo of your own change, a tab coming back to the front, a reload with
+  // nothing new: the screen already shows this, so leave it alone. Rebuilding
+  // it would restart covers and cut animations off halfway.
+  if (stateSig() === renderedSig) return;
   render();
   maybePromptRating();
 }
+
+// What the screen is drawn from, to tell a reload that changes nothing from one that does.
+let renderedSig = null;
+const stateSig = () => JSON.stringify([
+  state.club, state.canWrite, state.books, state.marks, state.member, state.ranking,
+  [...state.scores], [...state.myRatings], state.meetings, state.memberCount,
+]);
 
 // The meetings of the book being read. Extra, like scores: the board still
 // shows if they fail to load.
@@ -304,6 +316,8 @@ function render() {
   if (sheet.open) renderSheet();
   if (rankSheet.open) renderRankSheet();
   for (const fn of afterRender) fn();
+  renderedSig = stateSig();
+  pruneCovers();
 }
 
 function renderHeader() {
@@ -321,7 +335,7 @@ function renderTopbar() {
   $("topbar-slots").replaceChildren(...[0, 1, 2].map((i) => {
     const book = state.books.find((b) => b.id === list[i]);
     return el("span", { class: "mini-slot" + (book ? " filled" : "") },
-      book ? coverNode(book.cover_url, book.title, "cover cover-mini") : null,
+      book ? coverNode(book.cover_url, book.title, "cover cover-mini", `mini-${book.id}`) : null,
       el("span", { class: "mini-num", text: String(i + 1) }));
   }));
   const left = need - list.length;
@@ -390,10 +404,40 @@ function animateNodes(container, before, ranks) {
   });
 }
 
-function coverNode(url, title, cls = "cover") {
+// A redraw rebuilds every card, but the cover keeps its picture: with a scope the
+// same cover element is handed back, so nothing blinks while the image loads again.
+// The scope says where it sits (one place per book), so it is never used twice.
+const coverKeep = new Map();
+function pruneCovers() {
+  if (coverKeep.size < 60) return;
+  for (const [k, n] of coverKeep) if (!n.isConnected) coverKeep.delete(k);
+}
+// Pictures are fetched ahead, so a sheet opens with its covers already there.
+const warmed = new Set();
+function warmCovers() {
+  for (const b of state.books) {
+    if (!isCoverUrl(b.cover_url) || warmed.has(b.cover_url)) continue;
+    warmed.add(b.cover_url);
+    const img = new Image();
+    img.decoding = "async";
+    img.src = b.cover_url;
+    img.decode?.().catch(() => {});
+  }
+}
+
+function coverNode(url, title, cls = "cover", scope = null) {
+  const key = scope && isCoverUrl(url) ? `${scope}|${url}|${cls}` : null;
+  const kept = key && coverKeep.get(key);
+  if (kept) {
+    kept.querySelector("img")?.setAttribute("alt", `Cover of ${title}`);
+    return kept;
+  }
   if (isCoverUrl(url)) {
-    const img = el("img", { src: url, alt: `Cover of ${title}`, loading: "lazy" });
+    // Lazy only for the long lists; the sheets and the bar are already on screen.
+    const eager = scope && /^(sheet|mini)-/.test(scope);
+    const img = el("img", { src: url, alt: `Cover of ${title}`, decoding: "async", ...(eager ? {} : { loading: "lazy" }) });
     const wrap = el("div", { class: cls + " has-img" }, img);
+    if (key) coverKeep.set(key, wrap);
     img.addEventListener("error", () => {
       wrap.classList.remove("has-img");
       wrap.replaceChildren(el("span", { text: title }));
@@ -452,7 +496,7 @@ function card(book, rank, readCount) {
 
   return el("article", { class: "book" + (readCount > 0 ? " has-readers" : ""), "data-id": book.id },
     openBtn,
-    coverWithReaders(book, readCount, "cover"),
+    coverWithReaders(book, readCount, "cover", null, "card"),
     el("div", { class: "book-body" },
       el("h3", { text: book.title }),
       authorLine(book),
@@ -466,15 +510,15 @@ const readByText = (n) => `Read by ${n} ${n === 1 ? "person" : "people"}`;
 
 // "Read by" sits on the cover, which never changes size, so it can appear and
 // disappear without moving anything around it.
-function coverWithReaders(book, readCount, cls, reveal = null) {
+function coverWithReaders(book, readCount, cls, reveal = null, scope = null) {
   const rise = reveal ? " " + reveal : "";
   return el("div", { class: "cover-wrap" },
-    coverNode(book.cover_url, book.title, cls),
+    coverNode(book.cover_url, book.title, cls, scope && `${scope}-${book.id}`),
     ...(readCount > 0
       ? [
           // A blurred copy of the cover, not backdrop-filter: a backdrop blur drops out
           // while anything around it fades (flipping between books), then pops back.
-          el("span", { class: "read-fade" + rise, "aria-hidden": "true" }, coverNode(book.cover_url, book.title, cls)),
+          el("span", { class: "read-fade" + rise, "aria-hidden": "true" }, coverNode(book.cover_url, book.title, cls, scope && `${scope}-fade-${book.id}`)),
           el("span", { class: "read-band" + rise, title: readByText(readCount) }, bookIcon(12), el("span", { text: `Read by ${readCount}` })),
         ]
       : []),
@@ -2339,7 +2383,7 @@ function renderRankSheet() {
     }, gripIcon());
     return el("li", { class: "slot filled", "data-book": book.id },
       el("span", { class: "slot-num", text: String(i + 1) }),
-      coverNode(book.cover_url, book.title, "cover cover-sm"),
+      coverNode(book.cover_url, book.title, "cover cover-sm", `sheet-${book.id}`),
       el("span", { class: "slot-text" },
         el("span", { class: "slot-title", text: book.title }),
         book.author ? el("span", { class: "slot-author", text: book.author }) : null),
@@ -2359,7 +2403,7 @@ function renderRankSheet() {
     .map((book) => {
       const r = readers.get(book.id) || 0;
       return el("li", { class: "pool-row", "data-book": book.id },
-        coverNode(book.cover_url, book.title, "cover cover-sm"),
+        coverNode(book.cover_url, book.title, "cover cover-sm", `sheet-${book.id}`),
         el("span", { class: "slot-text" },
           el("span", { class: "slot-title", text: book.title }),
           el("span", { class: "slot-author", text: [book.author, r ? readByText(r) : null].filter(Boolean).join(" · ") })),
@@ -2719,6 +2763,8 @@ function settleIn(nodes, dx) {
 let firstView = true;
 
 function clearClub() {
+  renderedSig = null;
+  coverKeep.clear();
   state.books = [];
   state.marks = [];
   state.member = null;
