@@ -4115,7 +4115,7 @@ function showMatch() {
   $("cover-side").classList.toggle("matched", !!useful);
   if (!useful) return;
   // The title was just typed: the cover and author are what tell books apart.
-  $("cover-match-info").textContent = [m.author, m.pages ? pagesText(m.pages) : null].filter(Boolean).join(" · ");
+  $("cover-match-info").textContent = m.author ? `by ${m.author}` : "";
   const yes = $("cover-match-yes");
   yes.disabled = false;
   yes.textContent = "Yes, use it";
