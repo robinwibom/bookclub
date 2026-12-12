@@ -1232,15 +1232,15 @@ function renderReadSheet(book) {
     ];
   } else {
     // The caption line names your score and carries its one action: Update
-    // when you've changed the stars, otherwise a small Remove that takes the
+    // when you've changed the stars, otherwise a small Clear rating that takes the
     // rating back (the sheet returns to step one, scores hidden).
     const trailing = changed
       ? el("button", { class: "btn btn-primary btn-sm rate-update", type: "button", "data-key": "rate-confirm", onclick: confirm },
           saved == null ? "Vote" : "Update")
       : saved != null
         ? [el("span", { class: "rate-sep", "aria-hidden": "true", text: "·" }),
-           el("button", { class: "rate-remove", type: "button", "data-key": "rate-remove", "aria-label": "Remove my rating",
-             onclick: () => { draft = { bookId: null, score: null }; rateBook(book.id, null); } }, "Remove")]
+           el("button", { class: "rate-remove", type: "button", "data-key": "rate-remove", "aria-label": "Clear my rating",
+             onclick: () => { draft = { bookId: null, score: null }; rateBook(book.id, null); } }, "Clear rating")]
         : null;
     body = [starControl(book, picked ?? saved, pick, { caption: "You said you didn't read it", trailing })];
   }
