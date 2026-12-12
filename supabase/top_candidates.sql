@@ -3,7 +3,8 @@
 -- people's 3rd picks still beat one person's favourite. Each book's score is its share of the most it could get,
 -- 0 to 100 (points / (finished lists x 10) x 100, rounded); a book nobody
 -- picked has no score (null). Ties go to the book with more first picks, and
--- books that still tie share a place.
+-- books that still tie share a place. Picks of one's own book never count, and
+-- a list is finished at three books the member didn't suggest (own_books.sql).
 --   admin_results(): the admin account, with who picked what and who is done.
 --   club_results():  every member with a name, scores only, never names.
 
@@ -15,9 +16,11 @@ returns json language sql stable security definer set search_path = '' as $$
     join public.books b on b.id = r.book_id
     join public.members m on m.id = r.member_id
     where b.status = 'suggested' and b.deleted_at is null and not m.hidden
+      and not public.owns_book(r.member_id, b.added_by)
   ), complete as (
-    select member_id from live group by member_id
-    having count(*) >= least(3, (select count(*) from public.books where status = 'suggested' and deleted_at is null))
+    select l.member_id from live l group by l.member_id
+    having count(*) >= least(3, (select count(*) from public.books k
+      where k.status = 'suggested' and k.deleted_at is null and not public.owns_book(l.member_id, k.added_by)))
   ), counted as (
     select l.*, (case l.position when 1 then 10 when 2 then 8 else 5 end) as pts
     from live l where l.member_id in (select member_id from complete)
@@ -63,9 +66,11 @@ begin
     join public.books b on b.id = r.book_id
     join public.members m on m.id = r.member_id
     where b.status = 'suggested' and b.deleted_at is null and not m.hidden
+      and not public.owns_book(r.member_id, b.added_by)
   ), complete as (
-    select member_id from live group by member_id
-    having count(*) >= least(3, (select count(*) from public.books where status = 'suggested' and deleted_at is null))
+    select l.member_id from live l group by l.member_id
+    having count(*) >= least(3, (select count(*) from public.books k
+      where k.status = 'suggested' and k.deleted_at is null and not public.owns_book(l.member_id, k.added_by)))
   )
   select json_build_object(
     'books', public.top_candidates_books(true),

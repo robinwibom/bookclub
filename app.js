@@ -160,13 +160,18 @@ const finished = () => state.books
   .filter((b) => b.status === "read")
   .sort((a, b) => (b.finished_at || "").localeCompare(a.finished_at || ""));
 
+// A book you suggested yourself, from this device or another one under your name.
+const isMine = (book) => book.added_by === state.me || !!state.member?.own_books?.includes(book.id);
+// Suggestions you can put in your top 3: everyone's but your own.
+const rankable = () => suggestions().filter((b) => !isMine(b));
+
 // This member's list, keeping only books that are still suggestions.
 function myRanking() {
-  const open = new Set(suggestions().map((b) => b.id));
+  const open = new Set(rankable().map((b) => b.id));
   return state.ranking.filter((id) => open.has(id));
 }
-// How many books make a full list: three, or fewer if there aren't three suggestions.
-const needed = () => Math.min(TOP, suggestions().length);
+// How many books make a full list: three, or fewer if there aren't three to pick from.
+const needed = () => Math.min(TOP, rankable().length);
 
 function tallies() {
   const rankOf = new Map(myRanking().map((id, i) => [id, i + 1]));
@@ -250,7 +255,7 @@ function renderHeader() {
 
 // The bar at the bottom: your three slots at a glance, and the way into the ranking sheet.
 function renderTopbar() {
-  const show = state.canWrite && suggestions().length > 0;
+  const show = state.canWrite && rankable().length > 0;
   $("topbar").hidden = !show;
   document.body.classList.toggle("has-topbar", show);
   if (!show) return;
@@ -374,7 +379,10 @@ function card(book, rank, readCount) {
     onclick: () => openSheet(book.id),
   });
 
-  const rankBtn = state.canWrite
+  // Your own suggestion has no add button: a quiet tag sits where it would be.
+  const rankBtn = state.canWrite && isMine(book)
+    ? el("span", { class: "own-tag", title: "Your suggestion" }, "Yours")
+    : state.canWrite
     ? el("button", {
         class: "rank-btn" + (rank ? " ranked" : ""),
         type: "button",
@@ -545,7 +553,7 @@ function renderSheet() {
 
   const actions = state.canWrite
     ? el("div", { class: "sheet-actions" },
-        el("button", {
+        isMine(book) ? el("div", { class: "sheet-btn sheet-own" }, "Your suggestion") : el("button", {
           class: "sheet-btn sheet-star", type: "button", "data-key": "sheet-rank",
           "aria-pressed": String(!!rank),
           "aria-label": rank ? `Number ${rank} in your top 3. Remove ${book.title} from your top 3.` : `Add ${book.title} to your top 3`,
@@ -1485,6 +1493,7 @@ function addToRanking(bookId) {
     const list = myRanking();
     if (list.includes(bookId)) return;
     const book = state.books.find((b) => b.id === bookId);
+    if (!book || isMine(book)) return;
     if (list.length >= TOP) return offerReplace(list, book);
     // From the top 3 sheet the card and the bar are hidden behind it, so the
     // book moves inside the sheet instead.
@@ -1720,7 +1729,7 @@ function renderRankSheet() {
   byId("rank-slots").replaceChildren(...slots);
 
   const full = list.length >= TOP;
-  const pool = suggestions()
+  const pool = rankable()
     .filter((b) => !list.includes(b.id))
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
     .map((book) => {
