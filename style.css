@@ -363,26 +363,31 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 }
 .read-band svg { flex: none; }
 .read-fade {
-  --fade: 39px; --blur: 10px;
-  position: absolute; left: 0; right: 0; top: 0; bottom: 20px;
-  overflow: hidden; border-radius: 3px 6px 0 0; pointer-events: none;
-  /* Fades in along t² (a late, gentle start), sampled in six steps. */
-  -webkit-mask-image: linear-gradient(to bottom, transparent calc(100% - var(--fade)), rgba(0, 0, 0, 0.000) calc(100% - var(--fade) * 1.000), rgba(0, 0, 0, 0.028) calc(100% - var(--fade) * 0.833), rgba(0, 0, 0, 0.111) calc(100% - var(--fade) * 0.667), rgba(0, 0, 0, 0.250) calc(100% - var(--fade) * 0.500), rgba(0, 0, 0, 0.444) calc(100% - var(--fade) * 0.333), rgba(0, 0, 0, 0.694) calc(100% - var(--fade) * 0.167), rgba(0, 0, 0, 1.000) 100%);
-  mask-image: linear-gradient(to bottom, transparent calc(100% - var(--fade)), rgba(0, 0, 0, 0.000) calc(100% - var(--fade) * 1.000), rgba(0, 0, 0, 0.028) calc(100% - var(--fade) * 0.833), rgba(0, 0, 0, 0.111) calc(100% - var(--fade) * 0.667), rgba(0, 0, 0, 0.250) calc(100% - var(--fade) * 0.500), rgba(0, 0, 0, 0.444) calc(100% - var(--fade) * 0.333), rgba(0, 0, 0, 0.694) calc(100% - var(--fade) * 0.167), rgba(0, 0, 0, 1.000) 100%);
+  --fade: 39px; --blur: 10px; --band: 20px;
+  /* Down to the cover's bottom edge, under the band too, so while the band
+     rises the blur is already there below it and never shows where it ends. */
+  position: absolute; inset: 0;
+  overflow: hidden; border-radius: 3px 6px 6px 3px; pointer-events: none;
+  /* Fades in along t² (a late, gentle start), sampled in six steps, and is
+     whole from the band's top edge down. */
+  -webkit-mask-image: linear-gradient(to bottom, transparent calc(100% - var(--band) - var(--fade)), rgba(0, 0, 0, 0.000) calc(100% - var(--band) - var(--fade) * 1.000), rgba(0, 0, 0, 0.028) calc(100% - var(--band) - var(--fade) * 0.833), rgba(0, 0, 0, 0.111) calc(100% - var(--band) - var(--fade) * 0.667), rgba(0, 0, 0, 0.250) calc(100% - var(--band) - var(--fade) * 0.500), rgba(0, 0, 0, 0.444) calc(100% - var(--band) - var(--fade) * 0.333), rgba(0, 0, 0, 0.694) calc(100% - var(--band) - var(--fade) * 0.167), rgba(0, 0, 0, 1.000) calc(100% - var(--band)));
+  mask-image: linear-gradient(to bottom, transparent calc(100% - var(--band) - var(--fade)), rgba(0, 0, 0, 0.000) calc(100% - var(--band) - var(--fade) * 1.000), rgba(0, 0, 0, 0.028) calc(100% - var(--band) - var(--fade) * 0.833), rgba(0, 0, 0, 0.111) calc(100% - var(--band) - var(--fade) * 0.667), rgba(0, 0, 0, 0.250) calc(100% - var(--band) - var(--fade) * 0.500), rgba(0, 0, 0, 0.444) calc(100% - var(--band) - var(--fade) * 0.333), rgba(0, 0, 0, 0.694) calc(100% - var(--band) - var(--fade) * 0.167), rgba(0, 0, 0, 1.000) calc(100% - var(--band)));
 }
 .read-fade > .cover {
   position: absolute; top: 0; left: 0; box-shadow: none;
   filter: blur(var(--blur)) saturate(0.8);
-  /* A touch larger, so the blur's soft edge stays outside the cover. */
-  transform: scale(1.06); transform-origin: 50% calc(100% - var(--fade) / 2);
+  /* Larger, so the blur's soft, see-through rim stays outside the cover. The
+     scale grows from the fade's middle, so the haze above the band lines up
+     with the cover as before. */
+  transform: scale(1.06); transform-origin: 50% calc(100% - var(--band) - var(--fade) / 2);
 }
 .read-fade::after {
   content: ""; position: absolute; inset: 0;
-  background: linear-gradient(to bottom, transparent calc(100% - var(--fade)), rgba(0, 0, 0, 0.5) 100%);
+  background: linear-gradient(to bottom, transparent calc(100% - var(--band) - var(--fade)), rgba(0, 0, 0, 0.5) calc(100% - var(--band)));
 }
 .sheet-head .read-band { height: 24px; font-size: 12px; }
 /* The sheet cover is 112px wide to the card's 88, so the same look scaled up. */
-.sheet-head .read-fade { --fade: 50px; --blur: 12px; bottom: 24px; }
+.sheet-head .read-fade { --fade: 50px; --blur: 12px; --band: 24px; }
 /* When the sheet opens, the band rises from the cover's bottom edge and the
    haze above it fades in, once the sheet has nearly settled. The curve starts
    softly and lands slowly, so the band glides into place instead of snapping;
