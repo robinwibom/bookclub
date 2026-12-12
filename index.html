@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Next Read</title>
-  <meta name="description" content="Suggest books and star your favorites for our next book club read.">
+  <meta name="description" content="Suggest books and pick your three favourites for our next book club read.">
   <meta property="og:title" content="Next Read">
-  <meta property="og:description" content="Suggest books and star your favorites for our next book club read.">
+  <meta property="og:description" content="Suggest books and pick your three favourites for our next book club read.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <script>
     // Put on the chosen look before the first paint, so the page doesn't flash the default one.
@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261212-1100">
+  <link rel="stylesheet" href="style.css?v=20261212-1101">
 </head>
 <body>
   <header class="top">
@@ -229,7 +229,6 @@
   <dialog id="picker" class="confirm picker" aria-labelledby="picker-title">
     <form id="picker-form" method="dialog">
       <h2 id="picker-title">Choose the next book</h2>
-      <p class="picker-note">Starting a book clears all stars, so everyone gets 3 new ones for the next round.</p>
       <div id="picker-list" class="picker-list" role="radiogroup" aria-labelledby="picker-title"></div>
       <span id="picker-error" class="field-error" hidden>Pick a book first.</span>
       <div class="confirm-actions">
@@ -244,6 +243,6 @@
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261212-1100"></script>
+  <script type="module" src="app.js?v=20261212-1101"></script>
 </body>
 </html>
