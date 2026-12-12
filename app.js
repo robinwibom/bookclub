@@ -76,6 +76,26 @@ function notice(text) {
   n.hidden = !text;
 }
 
+/* ---------- extension points ---------- */
+
+// Keys that work anywhere on the page: one entry per key, so features add
+// their own without editing a shared handler. Typing in a field never triggers them,
+// except Escape.
+const KEYS = new Map();
+function onKey(key, fn) {
+  const list = KEYS.get(key) || [];
+  list.push(fn);
+  KEYS.set(key, list);
+}
+document.addEventListener("keydown", (e) => {
+  const typing = e.target.closest?.("input, textarea, select, [contenteditable]");
+  if (typing && e.key !== "Escape") return;
+  for (const fn of KEYS.get(e.key) || []) fn(e);
+});
+
+// Called at the end of every render, after the cards are placed.
+const afterRender = [];
+
 /* ---------- data ---------- */
 
 async function load() {
@@ -212,6 +232,7 @@ function render() {
   firstPaint = false;
   if (sheet.open) renderSheet();
   if (rankSheet.open) renderRankSheet();
+  for (const fn of afterRender) fn();
 }
 
 function renderHeader() {
@@ -1936,9 +1957,7 @@ $("cover-toggle").addEventListener("click", () => {
 });
 $("book-form").addEventListener("submit", saveForm);
 $("cancel-form").addEventListener("click", closeForm);
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && state.formOpen) closeForm();
-});
+onKey("Escape", () => { if (state.formOpen) closeForm(); });
 
 /* ---------- start ---------- */
 
