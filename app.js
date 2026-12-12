@@ -76,12 +76,32 @@ function notice(text) {
   n.hidden = !text;
 }
 
+/* ---------- extension points ---------- */
+
+// Keys that work anywhere on the page: one entry per key, so features add
+// their own without editing a shared handler. Typing in a field never triggers them,
+// except Escape.
+const KEYS = new Map();
+function onKey(key, fn) {
+  const list = KEYS.get(key) || [];
+  list.push(fn);
+  KEYS.set(key, list);
+}
+document.addEventListener("keydown", (e) => {
+  const typing = e.target.closest?.("input, textarea, select, [contenteditable]");
+  if (typing && e.key !== "Escape") return;
+  for (const fn of KEYS.get(e.key) || []) fn(e);
+});
+
+// Called at the end of every render, after the cards are placed.
+const afterRender = [];
+
 /* ---------- data ---------- */
 
 async function load() {
   const [booksRes, marksRes, whoRes, ranksRes, scoresRes, ratingsRes] = await Promise.all([
     db.from("books")
-      .select("id,title,author,pages,description,link,cover_url,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url")
+      .select("id,title,author,pages,description,link,cover_url,cover_color,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url")
       .is("deleted_at", null)
       .order("created_at", { ascending: true }),
     db.from("read_marks").select("device_id,book_id"),
@@ -192,8 +212,8 @@ function render() {
     ? [state.formOpen && state.editingId === now.id ? formCard : readingCard(now)]
     : [chooseCard()]);
 
-  // Suggestions, newest first. Rankings stay private, so they never set the order.
-  const sorted = suggestions().sort((a, b) => b.created_at.localeCompare(a.created_at));
+  // Suggestions in the order chosen above the board. Rankings stay private, so they never set the order.
+  const sorted = sortSuggestions(suggestions());
   const nodes = sorted.map((book) =>
     state.formOpen && state.editingId === book.id ? formCard : card(book, rankOf.get(book.id) || 0, readers.get(book.id) || 0));
   if (state.formOpen && !state.editingId) nodes.unshift(formCard);
@@ -212,6 +232,7 @@ function render() {
   firstPaint = false;
   if (sheet.open) renderSheet();
   if (rankSheet.open) renderRankSheet();
+  for (const fn of afterRender) fn();
 }
 
 function renderHeader() {
@@ -322,9 +343,14 @@ function coverNode(url, title, cls = "cover") {
 
 // "Author · 320 pages", or whichever of the two the book has.
 const pagesText = (n) => (n ? `${n.toLocaleString("en-US")} ${n === 1 ? "page" : "pages"}` : null);
+// The page count is one unit: a narrow line breaks at the " · ", never inside "304 pages".
 function authorLine(book) {
-  const text = [book.author, pagesText(book.pages)].filter(Boolean).join(" · ");
-  return text ? el("p", { class: "author", text }) : null;
+  const pages = pagesText(book.pages);
+  if (!book.author && !pages) return null;
+  return el("p", { class: "author" },
+    book.author || null,
+    book.author && pages ? " · " : null,
+    pages ? el("span", { class: "pages", text: pages }) : null);
 }
 
 // Cards show the start of the description, clamped to a few lines.
@@ -507,6 +533,7 @@ function renderSheet() {
   if (!state.sheetId || rateDragging || finishTimer || finishDone) return;
   const book = state.books.find((b) => b.id === state.sheetId);
   if (!book) { if (sheet.open) closeSheet(); return; }
+  syncBrowse(book);
   if (book.status === "read") { renderReadSheet(book); return; }
   if (book.status === "reading") { renderReadingSheet(book); return; }
 
@@ -583,6 +610,164 @@ function aboutBook(book) {
   );
 }
 
+/* ---------- flipping between suggestions in the sheet ---------- */
+
+// Comparing two suggestions shouldn't mean closing the sheet and finding the
+// next card. Arrows, ← → and a sideways swipe step through them in the
+// board's own order; the sheet stays put and only its content moves.
+const BROWSE_EASE = "cubic-bezier(0.33, 0, 0.2, 1)";
+const browseBtn = (dir) => {
+  const icon = chevronIcon();
+  icon.setAttribute("class", "browse-icon" + (dir < 0 ? " back" : ""));
+  return el("button", {
+    class: "browse-btn", type: "button", "data-key": dir < 0 ? "browse-prev" : "browse-next",
+    "aria-label": dir < 0 ? "Previous suggestion" : "Next suggestion",
+    onclick: () => browseTo(dir),
+  }, icon);
+};
+const browsePrev = browseBtn(-1);
+const browseNext = browseBtn(1);
+const browseCount = el("span", { class: "browse-count", "aria-live": "polite" });
+const browseNav = el("div", { class: "browse", hidden: true }, browsePrev, browseCount, browseNext);
+byId("sheet-grip").prepend(browseNav);
+
+// The board's order as drawn, so the sheet follows whatever order the cards are in.
+function boardOrder() {
+  const open = new Set(suggestions().map((b) => b.id));
+  return [...$("board").children].map((n) => n.dataset.id).filter((id) => open.has(id));
+}
+
+function syncBrowse(book) {
+  const order = book.status === "suggested" ? boardOrder() : [];
+  const i = order.indexOf(book.id);
+  browseNav.hidden = i < 0 || order.length < 2;
+  if (browseNav.hidden) return;
+  browseCount.textContent = `${i + 1} of ${order.length}`;
+  browsePrev.disabled = i === 0;
+  browseNext.disabled = i === order.length - 1;
+}
+
+const canBrowse = () => sheet.open && !sheetEl.classList.contains("closing") && !browseNav.hidden;
+
+// fromX: where the content already is, when a swipe hands over mid-drag.
+function browseTo(dir, fromX = 0) {
+  if (!canBrowse()) return false;
+  const order = boardOrder();
+  const next = order[order.indexOf(state.sheetId) + dir];
+  if (!next) return false;
+  const body = byId("sheet-body");
+
+  // Stop anything still moving, so quick presses never stack.
+  sheetEl.querySelector(".browse-ghost")?.remove();
+  for (const a of [...body.getAnimations(), ...sheetEl.getAnimations()]) a.cancel();
+  const fromH = sheetEl.offsetHeight;
+
+  // The old content stays on top as a copy and leaves while the new one comes in.
+  let ghost = null;
+  if (!reduceMotion.matches) {
+    ghost = body.cloneNode(true);
+    ghost.removeAttribute("id");
+    for (const n of ghost.querySelectorAll("[id]")) n.removeAttribute("id");
+    ghost.classList.add("browse-ghost");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.inert = true;
+    Object.assign(ghost.style, { top: `${body.offsetTop}px`, width: `${body.offsetWidth}px`, height: `${body.offsetHeight}px` });
+    sheetEl.append(ghost);
+    ghost.scrollTop = body.scrollTop;
+  }
+
+  state.sheetId = next;
+  sheetArmedRemove = false;
+  readersReveal = null;
+  renderSheet();
+  body.scrollTop = 0;
+
+  if (reduceMotion.matches) {
+    body.animate({ opacity: [0, 1] }, { duration: 150, easing: "ease" });
+    return true;
+  }
+  const toH = sheetEl.offsetHeight;
+  const timing = { duration: 360, easing: BROWSE_EASE };
+  // Forward moves the content left, back moves it right, like the keys.
+  const shift = 28 * dir;
+  // The old view is mostly gone before the new one is mostly there, so two
+  // full sheets never sit on top of each other for long.
+  ghost.animate([
+    { transform: `translateX(${fromX}px)`, opacity: 1 },
+    { opacity: 0, offset: 0.7 },
+    { transform: `translateX(${fromX - shift}px)`, opacity: 0 },
+  ], { duration: 300, easing: BROWSE_EASE, fill: "forwards" }).finished.then(() => ghost.remove(), () => {});
+  body.animate([
+    { transform: `translateX(${fromX + shift}px)`, opacity: 0 },
+    { opacity: 0, offset: 0.12 },
+    { transform: "none", opacity: 1 },
+  ], { ...timing, delay: 60, fill: "backwards" });
+  if (Math.abs(toH - fromH) > 1) sheetEl.animate({ height: [`${fromH}px`, `${toH}px`] }, timing);
+  return true;
+}
+
+onKey("ArrowLeft", (e) => browseKey(e, -1));
+onKey("ArrowRight", (e) => browseKey(e, 1));
+function browseKey(e, dir) {
+  if (!canBrowse() || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  // The star slider uses the same keys.
+  if (document.activeElement?.closest?.('[role="slider"]')) return;
+  // Only when the details sheet is the dialog on top.
+  if ([...document.querySelectorAll("dialog[open]")].some((d) => d !== sheetEl && !d.classList.contains("closing"))) return;
+  e.preventDefault();
+  browseTo(dir);
+}
+
+// Phones: a sideways swipe on the sheet's content. Up and down still scroll,
+// and the grip still drags the sheet closed.
+{
+  const body = byId("sheet-body");
+  let drag = null;
+  let swallowClick = false;
+  body.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch" || browseNav.hidden || drag) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), sideways: null, dx: 0 };
+  });
+  body.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    if (drag.sideways === null) {
+      if (Math.hypot(dx, dy) < 10) return;
+      drag.sideways = Math.abs(dx) > Math.abs(dy) * 1.2;
+      if (!drag.sideways) { drag = null; return; }
+      body.setPointerCapture(e.pointerId);
+      for (const a of body.getAnimations()) a.finish();
+    }
+    // Follows the finger, but less so where there's nothing to flip to.
+    const order = boardOrder();
+    const edge = !order[order.indexOf(state.sheetId) + (dx < 0 ? 1 : -1)];
+    drag.dx = edge ? Math.sign(dx) * Math.sqrt(Math.abs(dx)) * 3 : dx * 0.6;
+    body.style.transform = `translateX(${drag.dx}px)`;
+    body.style.opacity = String(1 - Math.min(Math.abs(drag.dx) / 400, 0.35));
+  });
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const { dx, sideways, t } = drag;
+    const raw = e.clientX - drag.x;
+    drag = null;
+    if (!sideways) return;
+    swallowClick = true;
+    setTimeout(() => (swallowClick = false), 0);
+    const fast = Math.abs(raw) / Math.max(1, performance.now() - t) > 0.4;
+    const opacity = body.style.opacity || "1";
+    body.style.removeProperty("transform");
+    body.style.removeProperty("opacity");
+    if (e.type === "pointerup" && (Math.abs(raw) > 70 || (Math.abs(raw) > 24 && fast)) && browseTo(raw < 0 ? 1 : -1, dx)) return;
+    body.animate({ transform: [`translateX(${dx}px)`, "none"], opacity: [opacity, 1] },
+      { duration: 300, easing: BROWSE_EASE });
+  };
+  body.addEventListener("pointerup", end);
+  body.addEventListener("pointercancel", end);
+  // A swipe that ends on a button isn't a tap on it.
+  body.addEventListener("click", (e) => { if (swallowClick) { e.stopPropagation(); e.preventDefault(); } }, true);
+}
+
 // Finishing and editing happen about once a book, so the card carries no
 // buttons: the whole card opens a small sheet that does both.
 function readingCard(book) {
@@ -593,15 +778,46 @@ function readingCard(book) {
         onclick: () => openSheet(book.id),
       })
     : null;
-  return el("article", { class: "book book-reading" + (openBtn ? " can-open" : ""), "data-id": book.id },
+  const colour = /^#[0-9a-f]{6}$/.test(book.cover_color ?? "") ? book.cover_color : null;
+  if (book.cover_color == null) pickCoverColour(book);
+  return el("article", {
+      class: "book book-reading tinted" + (openBtn ? " can-open" : ""), "data-id": book.id,
+      style: colour ? `--cover: ${colour}` : null,
+    },
     openBtn,
     coverNode(book.cover_url, book.title, "cover cover-lg"),
     el("div", { class: "book-body" },
-      book.started_at ? el("p", { class: "since", text: `Since ${fmt(dayMonth, book.started_at)}` }) : null,
+      book.started_at
+        ? el("p", { class: "since" },
+            el("span", { class: "since-week", text: readingWeek(book.started_at) }),
+            el("span", { class: "since-date", text: ` · since ${fmt(dayMonth, book.started_at)}` }))
+        : null,
       ...bookText(book),
     ),
     openBtn ? chevronIcon() : null,
   );
+}
+
+// "Week 3": which week of the book the club is in, counting the first as 1.
+function readingWeek(startedAt) {
+  const days = Math.max(0, Math.floor((Date.now() - new Date(startedAt)) / 86400000));
+  return `Week ${Math.floor(days / 7) + 1}`;
+}
+
+// The card takes its colour from the cover. The colour is picked once on the
+// server and stored on the book; until then the card shows its plain dark colour
+// and eases into the cover's when it arrives. Asked at most once per visit.
+const colourAsked = new Set();
+async function pickCoverColour(book) {
+  if (!isCoverUrl(book.cover_url) || colourAsked.has(book.id)) return;
+  colourAsked.add(book.id);
+  const { data, error } = await db.functions.invoke("cover-color", { body: { book_id: book.id } });
+  if (error || !data?.ok) return;
+  const b = state.books.find((x) => x.id === book.id);
+  if (!b || b.cover_url !== book.cover_url) return;
+  b.cover_color = data.cover_color;
+  const card = document.querySelector(`.book-reading[data-id="${book.id}"]`);
+  if (card && /^#[0-9a-f]{6}$/.test(data.cover_color)) card.style.setProperty("--cover", data.cover_color);
 }
 
 function chevronIcon() {
@@ -755,27 +971,30 @@ function chooseCard() {
 function readTile(book) {
   const club = state.scores.get(book.id);
   const mine = state.myRatings.get(book.id);
-  const parts = scoresVisible(book.id)
-    ? [
-        mine?.score != null ? `You ${scoreText(mine.score)}` : null,
-        club ? `Group ${oneDecimal(club.average)}` : null,
-        book.hc_rating != null ? `Other ${oneDecimal(book.hc_rating)}` : null,
-      ].filter(Boolean)
-    : [];
-  const hint = !parts.length && state.canWrite && !scoresVisible(book.id) ? "Not rated yet" : null;
+  // The group score is the one thing the shelf shows, and only after you voted.
+  const shown = scoresVisible(book.id);
+  const score = shown && club
+    ? el("p", { class: "tile-scores shelf-score" },
+        starGlyph(),
+        el("span", { class: "shelf-avg", text: oneDecimal(club.average) }),
+        mine?.score != null ? el("span", { class: "shelf-mine", text: `you ${scoreText(mine.score)}` }) : null)
+    : null;
+  const hint = !shown && state.canWrite ? "Not rated yet" : null;
+  const said = [
+    `Open ${book.title}`,
+    score ? `group score ${oneDecimal(club.average)}` : null,
+    mine?.score != null ? `you rated it ${mine.score}` : null,
+  ].filter(Boolean).join(", ");
   return el("article", { class: "read-tile", "data-id": book.id },
     el("button", {
       class: "card-open", type: "button", "data-key": `open-${book.id}`,
-      "aria-label": `Open ${book.title}${mine?.score != null ? `, you rated it ${mine.score}` : ""}`, "aria-haspopup": "dialog",
+      "aria-label": said, "aria-haspopup": "dialog",
       onclick: () => openSheet(book.id),
     }),
-    coverNode(book.cover_url, book.title, "cover cover-sm"),
+    coverNode(book.cover_url, book.title, "cover cover-shelf"),
     el("div", { class: "read-text" },
       el("h3", { text: book.title }),
-      authorLine(book),
-      book.finished_at ? el("p", { class: "since", text: fmt(monthYear, book.finished_at) }) : null,
-      book.description ? el("p", { class: "tile-blurb", text: book.description }) : null,
-      parts.length ? el("p", { class: "tile-scores" }, starGlyph(), el("span", { text: parts.join(" · ") })) : null,
+      score,
       hint ? el("p", { class: "tile-scores tile-hint", text: hint }) : null,
     ),
   );
@@ -1263,8 +1482,12 @@ function addToRanking(bookId) {
       return;
     }
     const book = state.books.find((b) => b.id === bookId);
+    // Read the cover before render moves anything, so the copy starts where it really is.
+    const from = document.querySelector(`#board article.book[data-id="${CSS.escape(bookId)}"] .cover`);
+    const fromRect = from?.getBoundingClientRect();
     setRanking([...list, bookId], { announce: `${book?.title} added as number ${list.length + 1}` });
     popRank(bookId);
+    if (from) flyToSlot(bookId, from, fromRect);
   });
 }
 
@@ -1281,6 +1504,63 @@ function popRank(bookId) {
     [{ transform: "scale(0.6)" }, { transform: "none" }],
     { duration: 260, easing: "cubic-bezier(0.23, 1, 0.32, 1)" },
   );
+}
+
+// A copy of the cover glides from the card into its slot in the bar, so you
+// see where your pick went. The slot stays empty until the copy lands.
+const inFlight = new Set();
+const slotFor = (bookId) => {
+  const i = myRanking().indexOf(bookId);
+  return i < 0 ? null : $("topbar-slots").children[i] || null;
+};
+// Re-renders redraw the bar mid-flight; keep the waiting slot looking empty.
+afterRender.push(() => {
+  for (const id of inFlight) slotFor(id)?.classList.replace("filled", "awaiting");
+});
+
+function flyToSlot(bookId, from, r) {
+  const slot = slotFor(bookId);
+  if (reduceMotion.matches || !slot || $("topbar").hidden || !r?.width) return;
+  const t = slot.getBoundingClientRect();
+  if (r.bottom < 0 || r.top > innerHeight) return;
+  // Lands a touch large, then the slot settles down to size: the second beat.
+  const LAND = 1.08;
+  const k = (t.width / r.width) * LAND;
+  const dx = t.left + t.width / 2 - (r.left + r.width / 2);
+  const dy = t.top + t.height / 2 - (r.top + r.height / 2);
+
+  // Two layers so x and y can ease differently: the path bends gently downward.
+  const ghost = from.cloneNode(true);
+  ghost.removeAttribute("aria-hidden");
+  Object.assign(ghost.style, { width: `${r.width}px`, height: `${r.height}px`, margin: "0" });
+  const inner = el("div", { class: "rank-flight-y" }, ghost);
+  const outer = el("div", { class: "rank-flight", "aria-hidden": "true" }, inner);
+  Object.assign(outer.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+  document.body.append(outer);
+
+  inFlight.add(bookId);
+  slot.classList.replace("filled", "awaiting");
+
+  const TRAVEL = 600;
+  outer.animate([{ transform: "none" }, { transform: `translateX(${dx}px)` }],
+    { duration: TRAVEL, easing: "cubic-bezier(0.33, 0, 0.2, 1)", fill: "forwards" });
+  const fly = inner.animate([
+    { transform: "none" },
+    { transform: `translateY(${dy}px) scale(${k})` },
+  ], { duration: TRAVEL, easing: "cubic-bezier(0.5, 0, 0.25, 1)", fill: "forwards" });
+
+  const land = () => {
+    inFlight.delete(bookId);
+    outer.remove();
+    const now = slotFor(bookId);
+    if (!now) return;
+    now.classList.replace("awaiting", "filled");
+    now.animate([{ transform: `scale(${LAND})` }, { transform: "none" }],
+      { duration: 380, easing: "cubic-bezier(0.33, 0, 0.2, 1)" });
+    now.querySelector(".mini-num")?.animate([{ opacity: 0 }, { opacity: 1 }],
+      { duration: 240, delay: 90, easing: "ease-out", fill: "backwards" });
+  };
+  fly.finished.then(land, land);
 }
 
 const rankSheetEl = byId("rank-sheet");
@@ -1529,12 +1809,82 @@ byId("join-form").addEventListener("submit", async (e) => {
   }
   state.member = data.member;
   joinEl.close();
-  toast(joinMode === "new" ? `Welcome, ${data.member.name}` : `Welcome back, ${data.member.name}`);
+  // No hello toast: the name in the header and the bar turning into your list say it.
   await load().catch(() => {});
   const action = afterJoin;
   afterJoin = null;
   action?.();
 });
+
+/* ---------- welcome for first-time visitors ---------- */
+
+// Until someone has a name on this device, a quiet line under the title says
+// how the club works, and the bar at the bottom says Welcome with Join. Once
+// they have a name the intro folds away and the bar becomes Your top 3.
+const CALM = "cubic-bezier(0.33, 0, 0.2, 1)";
+let introEl = null;
+let introLeaving = false;
+
+function welcomeIntro() {
+  return el("section", { class: "welcome", "aria-labelledby": "welcome-title" },
+    el("h2", { id: "welcome-title", class: "welcome-title", text: "Welcome to the club." }),
+    el("p", { class: "welcome-text",
+      text: "We each suggest books we’d like to read and pick our three favourites. The book most of us want is the one we read next." }));
+}
+
+const topbarTitle = document.querySelector(".topbar-text strong");
+const topbarCta = document.querySelector(".topbar-cta");
+let invited = null;
+
+afterRender.push(() => {
+  const visitor = state.canWrite && !state.member;
+  if (visitor && !introEl) $("intro-slot").append(introEl = welcomeIntro());
+  else if (!visitor && introEl && !introLeaving) introFold();
+
+  // The bar: Welcome and Join for a visitor, Your top 3 once they have a name.
+  // "Pick your top 3" until the first pick, for visitors and new members alike.
+  if (visitor || myRanking().length === 0) $("topbar-sub").textContent = "Pick your top 3";
+  if (invited === visitor) return;
+  const first = invited === null;
+  invited = visitor;
+  const apply = () => {
+    topbarTitle.textContent = visitor ? "Welcome" : "Your top 3";
+    topbarCta.textContent = visitor ? "Join" : "Open";
+    $("topbar-btn").classList.toggle("invite", visitor);
+  };
+  if (first || reduceMotion.matches) { apply(); return; }
+  barSwap(apply);
+});
+
+// The bar's words change in place: a short blur bridges old and new, so it
+// reads as one bar changing rather than two swapping.
+async function barSwap(apply) {
+  const parts = [document.querySelector(".topbar-text"), topbarCta];
+  const out = { opacity: [1, 0.2], filter: ["blur(0)", "blur(2px)"] };
+  await Promise.all(parts.map((n) => n.animate(out, { duration: 160, easing: CALM, fill: "forwards" }).finished));
+  apply();
+  for (const n of parts) n.animate({ opacity: [0.2, 1], filter: ["blur(2px)", "blur(0)"] }, { duration: 240, easing: CALM, fill: "forwards" });
+}
+
+// The intro fades a little ahead of its space closing, so the page glides up
+// into an empty gap instead of pushing text along.
+async function introFold() {
+  const node = introEl;
+  introLeaving = true;
+  if (reduceMotion.matches) {
+    await node.animate({ opacity: [1, 0] }, { duration: 200, easing: "ease-out", fill: "forwards" }).finished;
+  } else {
+    const cs = getComputedStyle(node);
+    node.animate({ opacity: [1, 0] }, { duration: 200, easing: CALM, fill: "forwards" });
+    await node.animate([
+      { height: `${node.offsetHeight}px`, marginBottom: cs.marginBottom },
+      { height: "0px", marginBottom: "0px" },
+    ], { duration: 380, delay: 120, easing: CALM, fill: "forwards" }).finished;
+  }
+  node.remove();
+  introEl = null;
+  introLeaving = false;
+}
 
 // "Not you?" Unlinks this browser; the list stays saved under the name.
 byId("account-btn").addEventListener("click", async () => {
@@ -1623,6 +1973,83 @@ function renderLeaderboard({ books = [], people = [] }) {
     el("h3", { class: "rank-pool-title", text: people.length ? `People · ${done} of ${people.length} done` : "People" }),
     people.length ? el("ul", { class: "lb-people" }, ...personRows)
       : el("p", { class: "rank-note", text: "Nobody has picked a name yet." }),
+  );
+}
+
+/* ---------- our books in numbers ---------- */
+
+// What the club has read together, and how its taste compares with
+// Hardcover's readers. Scores only count for books this member has rated,
+// the same rule as everywhere else, so the sheet never gives one away.
+const statsSheet = bottomSheet(byId("stats"), "stats-grip", "stats-close", () => byId("stats-btn").focus({ preventScroll: true }));
+
+byId("stats-btn").addEventListener("click", () => {
+  renderStats({ grow: true });
+  statsSheet.show();
+});
+// A live update redraws it settled, without growing the bars again.
+afterRender.push(() => { if (statsSheet.open) renderStats(); });
+
+function statCell(value, label) {
+  return el("div", { class: "stats-cell" },
+    el("p", { class: "stats-value", text: value }),
+    el("p", { class: "stats-label", text: label }));
+}
+
+// One bar on the 0–5 scale. Drawn with scaleX, so it never changes layout.
+function statsBar(value, cls, index) {
+  return el("span", { class: "stats-bar " + cls },
+    el("span", { style: `transform: scaleX(${value == null ? 0 : value / 5}); --i: ${index}` }));
+}
+
+function renderStats({ grow = false } = {}) {
+  const books = finished();
+  const pages = books.reduce((sum, b) => sum + (b.pages || 0), 0);
+  const scored = books
+    .filter((b) => scoresVisible(b.id) && state.scores.has(b.id))
+    .map((b) => ({ book: b, score: state.scores.get(b.id).average }));
+  const average = scored.length ? scored.reduce((sum, s) => sum + s.score, 0) / scored.length : null;
+  // Highest first; a tie keeps the newer book first, as the list is newest first.
+  const ranked = [...scored].sort((a, b) => b.score - a.score);
+  const best = ranked[0];
+  const worst = ranked.length > 1 ? ranked[ranked.length - 1] : null;
+
+  const pick = (label, s) => el("li", { class: "stats-pick" },
+    coverNode(s.book.cover_url, s.book.title, "cover cover-sm"),
+    el("span", { class: "lb-main" },
+      el("span", { class: "stats-pick-label", text: label }),
+      el("span", { class: "slot-title", text: s.book.title })),
+    el("span", { class: "stats-pick-score", text: oneDecimal(s.score) }));
+
+  const rows = books.map((b, i) => {
+    const club = scoresVisible(b.id) ? state.scores.get(b.id)?.average ?? null : null;
+    const other = b.hc_rating ?? null;
+    const head = el("div", { class: "stats-row-head" }, el("span", { class: "slot-title", text: b.title }));
+    if (!scoresVisible(b.id)) {
+      head.append(el("span", { class: "stats-hidden", text: "Rate it to see" }));
+      return el("li", { class: "stats-row" }, head);
+    }
+    return el("li", { class: "stats-row", "aria-label": `${b.title}: group ${club == null ? "no score" : oneDecimal(club)}, other ${other == null ? "no score" : oneDecimal(other)}` },
+      head,
+      el("div", { class: "stats-pair", "aria-hidden": "true" },
+        statsBar(club, "group", i * 2), el("span", { class: "stats-num group", text: club == null ? "–" : oneDecimal(club) }),
+        statsBar(other, "other", i * 2 + 1), el("span", { class: "stats-num", text: other == null ? "–" : oneDecimal(other) })));
+  });
+
+  byId("stats-body").replaceChildren(
+    el("div", { class: "stats-trio" },
+      statCell(String(books.length), books.length === 1 ? "book read" : "books read"),
+      statCell(pages.toLocaleString("en-US"), "pages"),
+      statCell(average == null ? "–" : oneDecimal(average), "group average")),
+    best ? el("ul", { class: "stats-picks" },
+      pick("Favourite", best),
+      worst ? pick("Least favourite", worst) : null) : null,
+    el("div", { class: "stats-compare-head" },
+      el("h3", { class: "rank-pool-title", text: "Group and Other" }),
+      el("span", { class: "stats-key", "aria-hidden": "true" },
+        el("span", { class: "stats-swatch group" }), "Group",
+        el("span", { class: "stats-swatch other" }), "Other")),
+    el("ol", { class: "stats-rows" + (grow ? " grow" : "") }, ...rows),
   );
 }
 
@@ -1936,9 +2363,85 @@ $("cover-toggle").addEventListener("click", () => {
 });
 $("book-form").addEventListener("submit", saveForm);
 $("cancel-form").addEventListener("click", closeForm);
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && state.formOpen) closeForm();
+onKey("Escape", () => { if (state.formOpen) closeForm(); });
+
+/* ---------- sorting the suggestions ---------- */
+
+// Most recently added first unless this device chose otherwise. Never by votes: rankings stay private.
+const SORTS = [
+  { key: "newest", label: "Recently added" },
+  { key: "pages", label: "By pages" },
+  { key: "az", label: "A to Z" },
+];
+const SORT_KEY = "suggestion-sort";
+let sortBy = (() => {
+  try { const k = localStorage.getItem(SORT_KEY); return SORTS.some((s) => s.key === k) ? k : "newest"; } catch { return "newest"; }
+})();
+
+function sortSuggestions(list) {
+  const newest = (a, b) => b.created_at.localeCompare(a.created_at);
+  const by = {
+    newest,
+    // Shortest to longest. Books without a page count go last: we can't place them.
+    pages: (a, b) => (a.pages || Infinity) - (b.pages || Infinity) || newest(a, b),
+    az: (a, b) => a.title.localeCompare(b.title, "en", { sensitivity: "base", numeric: true }) || newest(a, b),
+  }[sortBy];
+  return list.sort(by);
+}
+
+const sortLabel = el("span", { class: "sort-label" });
+const sortBtn = el("button", {
+  class: "btn btn-quiet btn-sm sort-btn", type: "button", "aria-haspopup": "menu", "aria-expanded": "false",
+  onclick: () => (sortMenu.classList.contains("open") ? closeSortMenu() : openSortMenu()),
+}, sortLabel, el("span", { class: "sort-caret", "aria-hidden": "true" }));
+const sortMenu = el("div", { class: "sort-menu", role: "menu", "aria-label": "Sort suggestions" },
+  ...SORTS.map((s) => el("button", {
+    class: "sort-item", type: "button", role: "menuitemradio", "data-sort": s.key, tabindex: "-1",
+    onclick: () => chooseSort(s.key),
+  }, el("span", { text: s.label }), checkIcon())));
+const sortWrap = el("div", { class: "sort", hidden: true }, sortBtn, sortMenu);
+byId("board-tools").append(sortWrap);
+
+function syncSort() {
+  const current = SORTS.find((s) => s.key === sortBy);
+  sortLabel.textContent = current.label;
+  sortBtn.setAttribute("aria-label", `Sort suggestions: ${current.label}`);
+  for (const item of sortMenu.children) item.setAttribute("aria-checked", String(item.dataset.sort === sortBy));
+}
+syncSort();
+
+function openSortMenu() {
+  sortMenu.classList.add("open");
+  sortBtn.setAttribute("aria-expanded", "true");
+  sortMenu.querySelector('[aria-checked="true"]').focus({ preventScroll: true });
+}
+function closeSortMenu(refocus = true) {
+  if (!sortMenu.classList.contains("open")) return;
+  sortMenu.classList.remove("open");
+  sortBtn.setAttribute("aria-expanded", "false");
+  if (refocus && sortWrap.contains(document.activeElement)) sortBtn.focus({ preventScroll: true });
+}
+function chooseSort(key) {
+  closeSortMenu();
+  if (key === sortBy) return;
+  sortBy = key;
+  try { localStorage.setItem(SORT_KEY, key); } catch {}
+  syncSort();
+  // A plain re-render: the cards slide to their new places on their own.
+  if (!firstPaint) render();
+}
+
+sortMenu.addEventListener("keydown", (e) => {
+  const items = [...sortMenu.children];
+  const i = items.indexOf(document.activeElement);
+  const go = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key];
+  if (go != null) { e.preventDefault(); items[(go + items.length) % items.length].focus(); }
+  else if (e.key === "Tab") closeSortMenu(false);
 });
+document.addEventListener("pointerdown", (e) => { if (!sortWrap.contains(e.target)) closeSortMenu(false); });
+onKey("Escape", () => closeSortMenu());
+// Sorting one book is no sorting at all.
+afterRender.push(() => { sortWrap.hidden = suggestions().length < 2; });
 
 /* ---------- start ---------- */
 
@@ -1950,12 +2453,120 @@ async function signIn() {
   return data.user;
 }
 
+/* ---------- looks ---------- */
+
 const THEMES = ["paper", "sage", "midnight", "editorial"];
-function applyTheme() {
-  const asked = new URLSearchParams(location.search).get("theme");
-  const theme = THEMES.includes(asked) ? asked : THEMES.includes(CONFIG.theme) ? CONFIG.theme : "paper";
-  document.documentElement.dataset.theme = theme;
+const THEME_NAMES = { paper: "Paper", sage: "Sage", midnight: "Midnight", editorial: "Editorial" };
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+
+function savedTheme() {
+  try { return localStorage.getItem("theme"); } catch { return null; }
 }
+
+// The address wins, then a look chosen on this device, then the device's
+// dark mode (so the page isn't bright at night), then the site's setting.
+function pickTheme() {
+  const asked = new URLSearchParams(location.search).get("theme");
+  if (THEMES.includes(asked)) return asked;
+  const saved = savedTheme();
+  if (THEMES.includes(saved)) return saved;
+  if (systemDark.matches) return "midnight";
+  return THEMES.includes(CONFIG.theme) ? CONFIG.theme : "paper";
+}
+
+function setTheme(theme) {
+  const root = document.documentElement;
+  root.dataset.theme = theme;
+  // Phone browsers tint their own bar with this, so it reads as part of the page.
+  let meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) meta = document.head.appendChild(el("meta", { name: "theme-color" }));
+  meta.content = getComputedStyle(root).getPropertyValue("--bg").trim();
+  for (const item of document.querySelectorAll(".theme-item")) {
+    item.setAttribute("aria-checked", String(item.dataset.pick === theme));
+  }
+}
+
+function applyTheme() {
+  setTheme(pickTheme());
+  buildThemePicker();
+}
+systemDark.addEventListener("change", () => setTheme(pickTheme()));
+
+const themeBtn = el("button", {
+  class: "theme-btn", type: "button", "aria-label": "Choose a look",
+  "aria-haspopup": "menu", "aria-expanded": "false", "aria-controls": "theme-menu",
+});
+themeBtn.innerHTML = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor"/></svg>';
+const themeMenu = el("div", { id: "theme-menu", class: "theme-menu", role: "menu", "aria-label": "Look" });
+const themeItems = () => [...themeMenu.querySelectorAll(".theme-item")];
+
+function buildThemePicker() {
+  const current = document.documentElement.dataset.theme;
+  for (const theme of THEMES) {
+    themeMenu.append(el("button", {
+      class: "theme-item", type: "button", role: "menuitemradio", tabindex: "-1",
+      "data-pick": theme, "aria-checked": String(theme === current),
+      onclick: () => chooseTheme(theme),
+      // The pointer and the keyboard share one highlight.
+      onpointerenter: (e) => e.currentTarget.focus(),
+    },
+    // The swatch carries the theme itself, so it shows that theme's own colours.
+    el("span", { class: "theme-swatch", "data-theme": theme, "aria-hidden": "true" }),
+    el("span", { class: "theme-name", text: THEME_NAMES[theme] })));
+  }
+  themeBtn.addEventListener("click", () => (themeMenuOpen() ? closeThemeMenu() : openThemeMenu()));
+  $("top-slot").append(el("span", { class: "theme-pick" }, themeBtn, themeMenu));
+}
+
+const themeMenuOpen = () => themeMenu.classList.contains("open");
+
+function openThemeMenu() {
+  themeMenu.classList.add("open");
+  themeBtn.setAttribute("aria-expanded", "true");
+  (themeItems().find((i) => i.getAttribute("aria-checked") === "true") || themeItems()[0]).focus();
+}
+
+// instant: when the page crossfades anyway, the menu leaves with the old page.
+function closeThemeMenu({ focus = false, instant = false } = {}) {
+  if (!themeMenuOpen()) return;
+  if (instant) themeMenu.style.transition = "none";
+  themeMenu.classList.remove("open");
+  themeBtn.setAttribute("aria-expanded", "false");
+  if (instant) requestAnimationFrame(() => { themeMenu.style.transition = ""; });
+  if (focus) themeBtn.focus();
+}
+
+function chooseTheme(theme) {
+  try { localStorage.setItem("theme", theme); } catch { /* private mode: it just lasts this visit */ }
+  const root = document.documentElement;
+  const change = () => { closeThemeMenu({ instant: true }); setTheme(theme); };
+  if (theme === root.dataset.theme || !document.startViewTransition || reduceMotion.matches) {
+    change();
+    themeBtn.focus();
+    return;
+  }
+  // A soft crossfade of the whole page, scoped by the class so other
+  // view transitions (if any are added) keep their own timing.
+  root.classList.add("theme-fade");
+  const fade = document.startViewTransition(change);
+  fade.finished.finally(() => { root.classList.remove("theme-fade"); themeBtn.focus(); });
+}
+
+themeMenu.addEventListener("keydown", (e) => {
+  const items = themeItems();
+  const at = items.indexOf(document.activeElement);
+  const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[e.key];
+  if (to != null) {
+    e.preventDefault();
+    items[(to + items.length) % items.length].focus();
+  } else if (e.key === "Tab") {
+    closeThemeMenu();
+  }
+});
+onKey("Escape", () => closeThemeMenu({ focus: true }));
+document.addEventListener("pointerdown", (e) => {
+  if (themeMenuOpen() && !e.target.closest(".theme-pick")) closeThemeMenu();
+});
 
 async function start() {
   applyTheme();

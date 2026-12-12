@@ -410,6 +410,12 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
   background: var(--line); border-radius: 999px; padding: 1px 8px;
 }
 .spacer { flex: 1; }
+/* Slots that features fill: a row beside each section title, the header, the top of the page. */
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
+.section-head .section-title { margin: 0; }
+.section-tools { display: flex; align-items: center; gap: 8px; }
+.section-tools:empty, .intro-slot:empty { display: none; }
+.top-slot { display: contents; }
 
 /* Reading now: one wide card */
 .reading { display: grid; }
@@ -945,3 +951,375 @@ a.trio-label { width: fit-content; margin-inline: auto; text-decoration: underli
 
 @media (prefers-reduced-motion: reduce) {
     }
+
+/* ---------- reading-hero: the Reading now card in its cover's colour ---------- */
+
+/* The card's background is the cover's own colour, picked on the server and
+   made deep enough that cream text always reads (7:1 or better). A cover with
+   no colour to give, or one not picked yet, gets a dark ink. The colour eases
+   in when it arrives instead of snapping. */
+.book-reading.tinted {
+  --cover-ink: #f3ead6; --cover-ink-2: #c9c0ae; --cover-text: #e9e1cf; --cover-accent: #e2c88f;
+  background: var(--cover, var(--cover-fallback, #2b2a28)); color: var(--cover-ink);
+  border-color: transparent; box-shadow: 0 2px 6px rgb(40 30 20 / 0.08), 0 14px 32px rgb(40 30 20 / 0.14);
+  transition: background-color 380ms cubic-bezier(0.33, 0, 0.2, 1), transform 160ms var(--ease-out), box-shadow 200ms ease;
+}
+[data-theme="editorial"] .book-reading.tinted { border-radius: 14px; padding: 20px; }
+/* In the dark looks the plain card (a cover with no colour, or no cover) takes
+   a lifted tone of the look itself, and every card gets a faint edge, so it
+   lifts off the page instead of sinking into it. */
+[data-theme="midnight"] .book-reading.tinted {
+  --cover-fallback: #343c50;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07), 0 2px 6px rgb(0 0 0 / 0.25), 0 14px 32px rgb(0 0 0 / 0.35);
+}
+@media (prefers-color-scheme: dark) {
+  [data-theme="paper"] .book-reading.tinted {
+    --cover-fallback: #463b30;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07), 0 2px 6px rgb(0 0 0 / 0.25), 0 14px 32px rgb(0 0 0 / 0.35);
+  }
+}
+.book-reading.tinted h3 { color: var(--cover-ink); }
+.book-reading.tinted .author { color: var(--cover-ink-2); }
+.book-reading.tinted .pitch { color: var(--cover-text); }
+.book-reading.tinted .more { color: var(--cover-ink); }
+.book-reading.tinted .card-chev { stroke: var(--cover-ink-2); }
+.book-reading.tinted .cover-lg { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12), 0 10px 30px rgb(0 0 0 / 0.35); }
+.book-reading.tinted .card-open:focus-visible { outline-color: var(--cover-accent); }
+@media (hover: hover) and (pointer: fine) {
+  .book.book-reading.tinted:has(.card-open:hover) {
+    border-color: transparent; box-shadow: 0 3px 8px rgb(40 30 20 / 0.12), 0 18px 40px rgb(40 30 20 / 0.2);
+  }
+  .book.book-reading.tinted:has(.card-open:hover) .card-chev { stroke: var(--cover-ink); }
+}
+
+.book-reading .since { display: flex; flex-wrap: wrap; align-items: baseline; margin: 0 0 6px; }
+.book-reading.tinted .since-week { color: var(--cover-accent); font-weight: 600; }
+.book-reading.tinted .since-date { color: var(--cover-ink-2); font-weight: 400; white-space: pre; }
+.book-reading .pitch { line-height: 1.6; }
+
+/* Computer: a big cover, the title and how far in beside it, the description
+   in its own column, so the width is used instead of left empty. */
+@media (min-width: 720px) {
+  .book-reading.tinted { padding: 28px 32px; gap: 36px; align-items: center; }
+  [data-theme="editorial"] .book-reading.tinted { padding: 28px 32px; }
+  .book-reading.tinted .cover-lg { width: 150px; height: 225px; font-size: 16px; }
+  .book-reading.tinted.can-open .book-body { padding-right: 40px; }
+  .book-reading.tinted h3 { font-size: 34px; line-height: 1.12; text-wrap: balance; }
+  .book-reading.tinted .author { font-size: 16px; margin-top: 6px; }
+  .book-reading.tinted .since { font-size: 14px; }
+  .book-reading.tinted .pitch { font-size: 15px; -webkit-line-clamp: 6; max-width: 62ch; margin-top: 14px; text-wrap: pretty; }
+  .book-reading.tinted .card-chev { right: 22px; }
+}
+@media (min-width: 1080px) {
+  .book-reading.tinted .cover-lg { width: 170px; height: 255px; }
+  .book-reading.tinted .book-body {
+    display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    grid-template-rows: auto auto auto 1fr auto; column-gap: 40px; align-content: center;
+  }
+  .book-reading.tinted .book-body > .since, .book-reading.tinted .book-body > h3, .book-reading.tinted .book-body > .author { grid-column: 1; }
+  .book-reading.tinted .book-body > .pitch { grid-column: 2; grid-row: 1 / 5; margin: 0; align-self: center; }
+  .book-reading.tinted .book-body > .more { grid-column: 2; grid-row: 5; justify-self: start; margin-top: 10px; }
+  .book-reading.tinted h3 { font-size: 38px; }
+}
+
+/* Phone: just the book. A small cover, the title and the author in one calm
+   row; the week and the description live in the sheet the card opens. */
+@media (max-width: 719px) {
+  .book-reading.tinted { padding: 16px; gap: 16px; align-items: center; }
+  [data-theme="editorial"] .book-reading.tinted { padding: 16px; }
+  .book-reading.tinted .cover-lg { width: 64px; height: 97px; font-size: 10px; }
+  .book-reading.tinted .since, .book-reading.tinted .pitch, .book-reading.tinted .more, .book-reading.tinted .book-foot { display: none; }
+  .book-reading.tinted h3 { font-size: 21px; line-height: 1.2; }
+  .book-reading.tinted .author { font-size: 14px; margin-top: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .book-reading.tinted { transition: none; }
+}
+
+/* ---------- theme picker: choose a look, and dark at night ---------- */
+
+.theme-pick { position: relative; display: inline-flex; }
+.theme-btn {
+  width: 36px; height: 36px; padding: 0; display: grid; place-items: center;
+  border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--ink-2);
+  cursor: pointer; box-shadow: var(--shadow-xs);
+  transition: transform 160ms var(--ease-out), border-color 150ms ease, color 150ms ease;
+}
+.theme-btn:active { transform: scale(0.97); }
+.theme-btn[aria-expanded="true"] { border-color: var(--ink-3); color: var(--ink); }
+@media (hover: hover) and (pointer: fine) { .theme-btn:hover { border-color: var(--ink-3); color: var(--ink); } }
+
+/* Grows out of the button it belongs to; leaves quicker than it came. */
+.theme-menu {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 20;
+  min-width: 176px; padding: 4px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-md);
+  transform-origin: top right;
+  opacity: 0; visibility: hidden; transform: translateY(-4px) scale(0.97);
+  transition: opacity 160ms ease, transform 160ms var(--ease-out), visibility 0s 160ms;
+}
+.theme-menu.open {
+  opacity: 1; visibility: visible; transform: none;
+  transition: opacity 280ms cubic-bezier(0.33, 0, 0.2, 1), transform 280ms cubic-bezier(0.33, 0, 0.2, 1), visibility 0s;
+}
+.theme-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 10px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--ink);
+  font: inherit; font-size: 14px; text-align: left; cursor: pointer;
+  transition: background-color 150ms ease;
+}
+.theme-item:focus-visible { outline-offset: -2px; }
+.theme-item:focus, .theme-item:active { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+@media (hover: hover) and (pointer: fine) { .theme-item:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); } }
+.theme-name { flex: 1; }
+/* The tick for the current look, drawn as a short L turned on its side. */
+.theme-item[aria-checked="true"]::after {
+  content: ""; width: 9px; height: 5px; margin: -3px 2px 0 0;
+  border: solid var(--ink-2); border-width: 0 0 1.6px 1.6px; transform: rotate(-45deg);
+}
+/* Each swatch wears its own theme: page colour with the star colour in the middle. */
+.theme-swatch {
+  width: 18px; height: 18px; border-radius: 50%; flex: none;
+  background: radial-gradient(circle, var(--star) 0 3.5px, var(--bg) 4px);
+  /* Ringed in its own ink, so a dark swatch still shows on a dark menu and a white one on white. */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent);
+}
+
+/* Switching looks: the whole page crossfades, calm rather than a flash. */
+html.theme-fade::view-transition-old(root),
+html.theme-fade::view-transition-new(root) {
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(0.33, 0, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-menu, .theme-menu.open { transform: none; }
+}
+
+/* ---------- read-shelf: the Read section as a shelf of covers ---------- */
+/* Big covers, newest first, title and the group score under each. */
+.shelf { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 28px 24px; }
+.read-tile { display: block; padding: 0; transition: none; }
+.read-tile .card-open { inset: -6px; border-radius: 10px; }
+.read-tile:has(.card-open:active) { transform: none; }
+.read-tile .cover-shelf {
+  width: 100%; height: auto; aspect-ratio: 2 / 3; border-radius: 3px 7px 7px 3px;
+  font-size: 15px; padding: 12px;
+  /* Calm lift under the pointer, a press when tapped */
+  transition: transform 320ms cubic-bezier(0.33, 0, 0.2, 1), box-shadow 320ms cubic-bezier(0.33, 0, 0.2, 1);
+}
+.read-tile .cover-shelf.has-img { padding: 0; }
+.read-tile .cover-shelf > span { -webkit-line-clamp: 6; }
+.read-tile:has(.card-open:active) .cover-shelf { transform: scale(0.97); transition-duration: 160ms; }
+.read-tile .read-text { margin-top: 12px; }
+.read-tile h3 {
+  font-size: 15px; line-height: 1.3;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.shelf-score { margin: 6px 0 0; gap: 5px; align-items: baseline; }
+.shelf-score .star-glyph { align-self: center; }
+.shelf-avg { font-size: 17px; font-weight: 600; line-height: 1; color: var(--ink); letter-spacing: -0.01em; }
+.shelf-mine { font-size: 12px; color: var(--ink-3); margin-left: 3px; }
+.read-tile .tile-hint { margin-top: 6px; font-size: 13px; }
+@media (hover: hover) and (pointer: fine) {
+  .read-tile:has(.card-open:hover) .cover-shelf {
+    transform: translateY(-6px);
+    box-shadow: inset 3px 0 0 rgba(0, 0, 0, 0.07), var(--shadow-md);
+  }
+}
+.read-tile .card-open:focus-visible { outline-offset: 0; }
+/* Phones: a three-column grid, so every finished book is in view without sideways scrolling. */
+@media (max-width: 560px) {
+  .shelf { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 14px; }
+  .read-tile .cover-shelf { font-size: 11px; padding: 6px; }
+  .read-tile .read-text { margin-top: 8px; }
+  .read-tile h3 { font-size: 13px; }
+  .shelf-avg { font-size: 15px; }
+  .shelf-mine { display: none; }
+  .read-tile .tile-hint { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .read-tile .cover-shelf { transition: box-shadow 200ms ease; }
+  .read-tile:has(.card-open:hover) .cover-shelf, .read-tile:has(.card-open:active) .cover-shelf { transform: none; }
+}
+
+/* ---------- club-stats: our books in numbers ---------- */
+
+/* Three totals, laid out like the rating trio. */
+.stats-trio { margin-top: 16px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); text-align: center; padding: 16px 6px; border-radius: 16px; background: var(--bg); }
+.stats-cell { padding: 0 6px; min-width: 0; }
+.stats-cell + .stats-cell { border-left: 1px solid var(--line); }
+.stats-value { margin: 0; font-family: var(--sans); font-size: 28px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; font-variant-numeric: lining-nums tabular-nums; color: var(--ink); }
+.stats-label { margin: 2px 0 0; font-size: 12px; color: var(--ink-3); }
+
+.stats-picks { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; }
+.stats-pick { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.stats-pick:last-child { border-bottom: 0; }
+.stats-pick .cover { flex: none; }
+.stats-pick-label { font-size: 12px; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; }
+.stats-pick:first-child .stats-pick-label { color: var(--star); }
+.stats-pick-score { flex: none; font-family: var(--sans); font-size: 20px; font-weight: 600; font-variant-numeric: lining-nums tabular-nums; color: var(--ink); }
+
+.stats-compare-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 24px 0 8px; }
+.stats-compare-head .rank-pool-title { margin: 0; }
+.stats-key { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); }
+.stats-swatch { width: 10px; height: 4px; border-radius: 2px; }
+.stats-key .stats-swatch.other { margin-left: 8px; }
+.stats-swatch.group, .stats-bar.group span { background: var(--star); }
+.stats-swatch.other, .stats-bar.other span { background: var(--ink-3); }
+
+.stats-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.stats-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.stats-row:last-child { border-bottom: 0; }
+.stats-row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.stats-row-head .slot-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stats-hidden { flex: none; font-size: 13px; color: var(--ink-3); }
+/* Group above Other on one 0–5 scale, the number at the end of each. */
+.stats-pair { margin-top: 6px; display: grid; grid-template-columns: 1fr 30px; align-items: center; column-gap: 10px; row-gap: 5px; }
+.stats-bar { display: block; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.stats-bar span { display: block; height: 100%; border-radius: 3px; transform-origin: left; }
+.stats-num { font-family: var(--sans); font-size: 13px; font-weight: 500; text-align: right; font-variant-numeric: lining-nums tabular-nums; color: var(--ink-3); }
+.stats-num.group { color: var(--ink); font-weight: 600; }
+
+/* On open the bars grow in as a second beat, once the sheet has nearly
+   settled, one after another down the list. Calm, not snappy. */
+.stats-rows.grow .stats-bar span {
+  animation: stats-grow 380ms cubic-bezier(0.33, 0, 0.2, 1) both;
+  animation-delay: calc(180ms + var(--i, 0) * 45ms);
+}
+@keyframes stats-grow { from { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .stats-rows.grow .stats-bar span { animation: reveal-fade 200ms ease both; animation-delay: 0ms; }
+}
+
+/* ---------- welcome for first-time visitors ---------- */
+
+/* No box: a line under the title, like the opening of a letter. It fades up
+   once on arrival; it is only there until you have a name. */
+.welcome {
+  margin: -4px 0 32px; max-width: 60ch; overflow: hidden;
+  transition: opacity 380ms cubic-bezier(0.33, 0, 0.2, 1), transform 380ms cubic-bezier(0.33, 0, 0.2, 1);
+  @starting-style { opacity: 0; transform: translateY(6px); }
+}
+.welcome-title { font-family: var(--serif); font-size: 22px; font-weight: 500; line-height: 1.3; }
+[data-theme="editorial"] .welcome-title { font-size: 26px; }
+.welcome-text { margin: 6px 0 0; font-size: 15px; line-height: 1.55; color: var(--ink-2); text-wrap: pretty; }
+@media (min-width: 760px) {
+  .welcome-title { font-size: 26px; }
+  .welcome-text { font-size: 16px; }
+}
+
+/* The bar invites a visitor in: a soft amber ring until they join. */
+.topbar-btn.invite {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 0 0 3px color-mix(in srgb, var(--star) 22%, transparent), var(--shadow-md);
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome { transition: opacity 200ms ease; @starting-style { opacity: 0; transform: none; } }
+}
+
+/* ---------- sheet-browse: flip between suggestions in the sheet ---------- */
+/* Small and quiet, top left of the sheet, out of the way of the drag grip and the close button. */
+.sheet-grip { position: relative; }
+.browse {
+  position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+  display: flex; align-items: center; gap: 0; color: var(--ink-3);
+}
+.browse[hidden] { display: none; }
+.browse-count { min-width: 52px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink-3); user-select: none; }
+.browse-btn {
+  width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink-2);
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, opacity 150ms ease, transform 160ms var(--ease-out);
+}
+.browse-btn:active:not(:disabled) { transform: scale(0.92); }
+.browse-btn:disabled { opacity: 0.35; cursor: default; }
+.browse-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) { .browse-btn:hover:not(:disabled) { color: var(--ink); background: var(--line); } }
+.browse-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.browse-icon.back { transform: scaleX(-1); }
+/* Sideways swipes reach the script; up and down still scroll. */
+.sheet:has(.browse:not([hidden])) .sheet-body { touch-action: pan-y; }
+/* The old content, leaving on top of the new. */
+.browse-ghost { position: absolute; left: 0; overflow: hidden; pointer-events: none; margin: 0; }
+@media (min-width: 720px) {
+  .browse { left: 18px; top: 8px; transform: none; height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .browse-btn { transition: none; }
+}
+
+/* ---------- suggestion-sort: order the suggestions ---------- */
+
+.sort { position: relative; }
+.sort[hidden] { display: none; }
+.sort-btn { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); margin-right: -8px; }
+.sort-caret {
+  width: 6px; height: 6px; margin-top: -3px;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg); transition: transform 240ms cubic-bezier(0.33, 0, 0.2, 1), margin 240ms cubic-bezier(0.33, 0, 0.2, 1);
+}
+.sort-btn[aria-expanded="true"] { color: var(--ink); background: var(--line); }
+.sort-btn[aria-expanded="true"] .sort-caret { transform: rotate(225deg); margin-top: 3px; }
+
+/* Grows from the control it belongs to, and leaves a little faster than it came. */
+.sort-menu {
+  position: absolute; top: calc(100% + 6px); right: -8px; z-index: 30;
+  min-width: 184px; padding: 5px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+  transform-origin: top right;
+  opacity: 0; transform: translateY(-4px) scale(0.97); visibility: hidden;
+  transition: opacity 160ms ease, transform 160ms var(--ease-out), visibility 0s 160ms;
+}
+.sort-menu.open {
+  opacity: 1; transform: none; visibility: visible;
+  transition: opacity 240ms cubic-bezier(0.33, 0, 0.2, 1), transform 240ms cubic-bezier(0.33, 0, 0.2, 1), visibility 0s;
+}
+.sort-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%;
+  font: inherit; font-size: 14px; color: var(--ink-2); text-align: left;
+  background: none; border: 0; border-radius: 7px; padding: 7px 10px; cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.sort-item .check-icon { width: 14px; height: 14px; opacity: 0; color: var(--ink); }
+.sort-item[aria-checked="true"] { color: var(--ink); font-weight: 500; }
+.sort-item[aria-checked="true"] .check-icon { opacity: 1; }
+.sort-item:focus-visible { outline: none; background: var(--line); color: var(--ink); }
+@media (hover: hover) and (pointer: fine) {
+  .sort-item:hover { background: var(--line); color: var(--ink); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sort-menu, .sort-menu.open { transform: none; }
+  .sort-caret { transition: none; }
+}
+/* The longer labels stay on one line in the menu. */
+.sort-item { white-space: nowrap; }
+
+/* ---------- rank-flight: your pick glides into your top 3 ---------- */
+.rank-flight { position: fixed; z-index: 6; pointer-events: none; will-change: transform; }
+.rank-flight-y { transform-origin: 50% 50%; will-change: transform; }
+.rank-flight .cover { box-shadow: var(--shadow-md); }
+/* The slot waits empty while the cover is on its way. */
+.mini-slot.awaiting .cover-mini { visibility: hidden; }
+
+/* ---------- phone header ---------- */
+
+/* On phones the title stays on one line and the header gives its height back to the page:
+   a smaller title, less air above, and the name chip shrinks to its avatar (the name stays in its aria-label). */
+@media (max-width: 560px) {
+  .top { padding: 18px 20px 16px; gap: 12px; }
+  .top h1 { font-size: 26px; white-space: nowrap; }
+  [data-theme="editorial"] .top h1 { font-size: 34px; }
+  .top-actions { flex: none; }
+  .account-btn { width: 36px; padding: 0; justify-content: center; }
+  .account-name { display: none; }
+}
+/* The smallest phones: a step smaller again, so a header button added later still fits. */
+@media (max-width: 350px) {
+  .top { gap: 8px; }
+  .top h1 { font-size: 22px; }
+  [data-theme="editorial"] .top h1 { font-size: 28px; }
+}
+
+/* pages-nowrap: "304 pages" stays together; the line breaks at the " · " instead. */
+.author .pages { white-space: nowrap; }
