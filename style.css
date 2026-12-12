@@ -291,6 +291,18 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .link-inner { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
 .link-field.folded { grid-template-rows: 0fr; margin-bottom: -12px; opacity: 0; }
 .link-field.folded > .link-inner { overflow: hidden; }
+/* While a link is looked up: a small ring turns slowly inside the field. */
+.link-input { position: relative; display: block; }
+.link-field.looking input { padding-right: 40px; }
+.link-spinner {
+  position: absolute; right: 13px; top: 50%; width: 16px; height: 16px; margin-top: -8px;
+  border-radius: 50%; border: 2px solid color-mix(in srgb, var(--ink-3) 30%, transparent); border-top-color: var(--ink-2);
+  opacity: 0; pointer-events: none; transition: opacity 200ms ease;
+  animation: link-spin 900ms linear infinite; animation-play-state: paused;
+}
+.link-field.looking .link-spinner { opacity: 1; animation-play-state: running; }
+@keyframes link-spin { to { transform: rotate(360deg); } }
+@keyframes link-breathe { to { opacity: 0.35; } }
 .manual-entry { align-self: flex-start; margin-top: 6px; margin-left: -10px; }
 .book-form:not(.start) .link-field:not(.folded) .manual-entry { display: none; }
 /* The book's own fields open below the link with the same calm curve. The
@@ -968,6 +980,7 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
   .btn:active, .rank-btn:active, .add-card:active, .topbar-btn:active, .account-btn:active { transform: none; }
   .slot { transition: none; }
   .link-field, .book-fields { transition: opacity 150ms ease; }
+  .link-spinner { animation: link-breathe 800ms ease-in-out infinite alternate; animation-play-state: paused; }
   .read-band.rise, .read-fade.rise { animation: reveal-fade 150ms ease both; }
 }
 

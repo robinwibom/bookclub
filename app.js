@@ -3975,6 +3975,7 @@ function openForm(book = null) {
   form.linkSeq++;
   form.linkLen = form.link.value.length;
   clearTimeout(linkTimer);
+  setLooking(false);
   $("link-status").textContent = "";
   // A book that already has its link doesn't need the field again.
   setLinkFolded(!!(book?.link && book.title), false);
@@ -4065,6 +4066,7 @@ function onLinkInput(e) {
   const whole = grew > 1 || /paste|drop|replacement/i.test(e?.inputType || "");
   if (!BOOK_LINK.test(url)) {
     form.linkSeq++;
+    setLooking(false);
     $("link-status").textContent = url && isHttps(url) ? "Only Goodreads and Hardcover links fill in the form." : "";
     // The link that gave the cover is gone: the title picks the cover again.
     if (form.coverFromLink && !url) {
@@ -4086,13 +4088,21 @@ function fillField(key, value) {
   return current !== value;
 }
 
+// A spinner turns in the link field while the book is looked up.
+function setLooking(looking) {
+  $("link-field").classList.toggle("looking", looking);
+  form.link.toggleAttribute("aria-busy", looking);
+}
+
 async function lookupLink(url) {
   const seq = ++form.linkSeq;
   const status = $("link-status");
-  status.textContent = "Looking it up…";
+  status.textContent = "Finding the book…";
+  setLooking(true);
   const { data, error } = await db.functions.invoke("book-from-link", { body: { url } });
   // A newer link, or a closed form, wins over a late answer.
   if (seq !== form.linkSeq || !state.formOpen) return;
+  setLooking(false);
   if (error || !data?.ok) {
     const code = data?.error;
     status.textContent = code === "NOT_FOUND" ? "Couldn't find that book. Type it in below."
