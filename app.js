@@ -1214,7 +1214,6 @@ function renderReadSheet(book) {
   const prompt = state.sheetPrompt;
   const mine = state.myRatings.get(book.id);
   const club = state.scores.get(book.id);
-  const { readers } = tallies();
   const focusKey = sheetEl.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
 
   // Two steps. "pick": only the stars and Vote, nothing about other scores.
@@ -1302,7 +1301,8 @@ function renderReadSheet(book) {
   byId("sheet-body").replaceChildren(...[
     more,
     el("div", { class: "sheet-head read-head" },
-      coverWithReaders(book, readers.get(book.id) || 0, "cover cover-lg sheet-cover", takeReadersReveal()),
+      // "Read by" helps pick a book few have read, so a read book's cover goes without it.
+      coverNode(book.cover_url, book.title, "cover cover-lg sheet-cover"),
       el("div", { class: "sheet-meta" },
         prompt ? el("p", { class: "since", text: "Just finished" }) : null,
         el("h2", { id: "sheet-title", text: book.title }),
