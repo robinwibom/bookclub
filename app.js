@@ -1904,10 +1904,15 @@ function confirmMove({ title, points, ok, swap }) {
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true });
   });
 }
+// The new book on the left (from the suggestions), the current number 3 on the right.
+// The arrows cross over: the new book goes right into the top 3, the old one comes back left.
 function swapPicture({ out, in: book, number }) {
-  const slot = (b, cls) => el("div", { class: "swap-slot " + cls },
-    coverNode(b.cover_url, b.title, "cover cover-md"), el("span", { class: "swap-num", text: String(number) }));
-  return [slot(out, "out"), el("span", { class: "swap-arrow", "aria-hidden": "true" }, "→"), slot(book, "new")];
+  return [
+    el("div", { class: "swap-slot new" }, coverNode(book.cover_url, book.title, "cover cover-md")),
+    el("span", { class: "swap-arrows", "aria-hidden": "true" }, el("span", { text: "→" }), el("span", { text: "←" })),
+    el("div", { class: "swap-slot out" }, coverNode(out.cover_url, out.title, "cover cover-md"),
+      el("span", { class: "swap-num", text: String(number) })),
+  ];
 }
 $("confirm").addEventListener("click", (e) => {
   // Clicking the backdrop cancels.

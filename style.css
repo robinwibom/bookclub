@@ -793,15 +793,12 @@ body.has-topbar { padding-bottom: 96px; }
 .confirm-swap[hidden] { display: none; }
 .swap-slot { position: relative; width: 80px; height: 120px; flex: none; }
 .swap-slot .cover { width: 80px; height: 120px; font-size: 12px; }
-.swap-slot.out .cover { opacity: 0.5; filter: saturate(0.5); }
-.swap-slot.new .cover { outline: 2px solid var(--star); outline-offset: 2px; }
 .swap-num {
   position: absolute; left: -8px; bottom: -8px; width: 26px; height: 26px; border-radius: 50%;
   display: grid; place-items: center; font-size: 14px; font-weight: 700;
   background: var(--star); color: var(--on-star); box-shadow: 0 0 0 2px var(--surface);
 }
-.swap-slot.out .swap-num { opacity: 0.5; }
-.swap-arrow { color: var(--ink-3); font-size: 24px; line-height: 1; }
+.swap-arrows { display: flex; flex-direction: column; gap: 14px; color: var(--ink-3); font-size: 26px; line-height: 1; }
 .confirm-list { margin: 12px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 15px; }
 .confirm-list li + li { margin-top: 4px; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
