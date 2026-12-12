@@ -384,26 +384,31 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 }
 .read-band svg { flex: none; }
 .read-fade {
-  --fade: 39px; --blur: 10px;
-  position: absolute; left: 0; right: 0; top: 0; bottom: 20px;
-  overflow: hidden; border-radius: 3px 6px 0 0; pointer-events: none;
-  /* Fades in along t² (a late, gentle start), sampled in six steps. */
-  -webkit-mask-image: linear-gradient(to bottom, transparent calc(100% - var(--fade)), rgba(0, 0, 0, 0.000) calc(100% - var(--fade) * 1.000), rgba(0, 0, 0, 0.028) calc(100% - var(--fade) * 0.833), rgba(0, 0, 0, 0.111) calc(100% - var(--fade) * 0.667), rgba(0, 0, 0, 0.250) calc(100% - var(--fade) * 0.500), rgba(0, 0, 0, 0.444) calc(100% - var(--fade) * 0.333), rgba(0, 0, 0, 0.694) calc(100% - var(--fade) * 0.167), rgba(0, 0, 0, 1.000) 100%);
-  mask-image: linear-gradient(to bottom, transparent calc(100% - var(--fade)), rgba(0, 0, 0, 0.000) calc(100% - var(--fade) * 1.000), rgba(0, 0, 0, 0.028) calc(100% - var(--fade) * 0.833), rgba(0, 0, 0, 0.111) calc(100% - var(--fade) * 0.667), rgba(0, 0, 0, 0.250) calc(100% - var(--fade) * 0.500), rgba(0, 0, 0, 0.444) calc(100% - var(--fade) * 0.333), rgba(0, 0, 0, 0.694) calc(100% - var(--fade) * 0.167), rgba(0, 0, 0, 1.000) 100%);
+  --fade: 39px; --blur: 10px; --band: 20px;
+  /* Down to the cover's bottom edge, under the band too, so while the band
+     rises the blur is already there below it and never shows where it ends. */
+  position: absolute; inset: 0;
+  overflow: hidden; border-radius: 3px 6px 6px 3px; pointer-events: none;
+  /* Fades in along t² (a late, gentle start), sampled in six steps, and is
+     whole from the band's top edge down. */
+  -webkit-mask-image: linear-gradient(to bottom, transparent calc(100% - var(--band) - var(--fade)), rgba(0, 0, 0, 0.000) calc(100% - var(--band) - var(--fade) * 1.000), rgba(0, 0, 0, 0.028) calc(100% - var(--band) - var(--fade) * 0.833), rgba(0, 0, 0, 0.111) calc(100% - var(--band) - var(--fade) * 0.667), rgba(0, 0, 0, 0.250) calc(100% - var(--band) - var(--fade) * 0.500), rgba(0, 0, 0, 0.444) calc(100% - var(--band) - var(--fade) * 0.333), rgba(0, 0, 0, 0.694) calc(100% - var(--band) - var(--fade) * 0.167), rgba(0, 0, 0, 1.000) calc(100% - var(--band)));
+  mask-image: linear-gradient(to bottom, transparent calc(100% - var(--band) - var(--fade)), rgba(0, 0, 0, 0.000) calc(100% - var(--band) - var(--fade) * 1.000), rgba(0, 0, 0, 0.028) calc(100% - var(--band) - var(--fade) * 0.833), rgba(0, 0, 0, 0.111) calc(100% - var(--band) - var(--fade) * 0.667), rgba(0, 0, 0, 0.250) calc(100% - var(--band) - var(--fade) * 0.500), rgba(0, 0, 0, 0.444) calc(100% - var(--band) - var(--fade) * 0.333), rgba(0, 0, 0, 0.694) calc(100% - var(--band) - var(--fade) * 0.167), rgba(0, 0, 0, 1.000) calc(100% - var(--band)));
 }
 .read-fade > .cover {
   position: absolute; top: 0; left: 0; box-shadow: none;
   filter: blur(var(--blur)) saturate(0.8);
-  /* A touch larger, so the blur's soft edge stays outside the cover. */
-  transform: scale(1.06); transform-origin: 50% calc(100% - var(--fade) / 2);
+  /* Larger, so the blur's soft, see-through rim stays outside the cover. The
+     scale grows from the fade's middle, so the haze above the band lines up
+     with the cover as before. */
+  transform: scale(1.06); transform-origin: 50% calc(100% - var(--band) - var(--fade) / 2);
 }
 .read-fade::after {
   content: ""; position: absolute; inset: 0;
-  background: linear-gradient(to bottom, transparent calc(100% - var(--fade)), rgba(0, 0, 0, 0.5) 100%);
+  background: linear-gradient(to bottom, transparent calc(100% - var(--band) - var(--fade)), rgba(0, 0, 0, 0.5) calc(100% - var(--band)));
 }
 .sheet-head .read-band { height: 24px; font-size: 12px; }
 /* The sheet cover is 112px wide to the card's 88, so the same look scaled up. */
-.sheet-head .read-fade { --fade: 50px; --blur: 12px; bottom: 24px; }
+.sheet-head .read-fade { --fade: 50px; --blur: 12px; --band: 24px; }
 /* When the sheet opens, the band rises from the cover's bottom edge and the
    haze above it fades in, once the sheet has nearly settled. The curve starts
    softly and lands slowly, so the band glides into place instead of snapping;
@@ -1755,9 +1760,29 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .club-hero {
   --t: 0;
   position: sticky; top: -88px; z-index: 30; height: 156px; color: #fff; margin-bottom: 22px;
-  box-shadow: 0 4px 14px rgb(40 30 20 / calc(0.16 * var(--t)));
+  /* Folded, the strip lifts off the edges and floats: 8 px from the top, 10 px
+     from the sides, rounded, with a soft layered shadow and a thin light rim. */
+  --lift-top: calc(96px * var(--t));
+  --lift-side: calc(var(--t) * max(10px, (100vw - 1180px) / 2 + 10px));
+  --lift-round: calc(18px * var(--t));
 }
-.club-banner { position: absolute; inset: 0; }
+.club-banner {
+  position: absolute; inset: 0;
+  clip-path: inset(var(--lift-top) var(--lift-side) 0 round var(--lift-round));
+}
+.club-hero::before, .club-hero::after {
+  content: ""; position: absolute; top: var(--lift-top); left: var(--lift-side); right: var(--lift-side); bottom: 0;
+  border-radius: var(--lift-round); pointer-events: none; opacity: var(--t);
+}
+.club-hero::before {
+  z-index: -1;
+  box-shadow: 0 1px 2px rgb(30 20 10 / 0.14), 0 6px 14px rgb(30 20 10 / 0.16), 0 18px 36px rgb(30 20 10 / 0.18);
+}
+.club-hero::after { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.22); }
+[data-theme="midnight"] .club-hero::before { box-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 18px rgb(0 0 0 / 0.45), 0 22px 44px rgb(0 0 0 / 0.5); }
+@media (prefers-color-scheme: dark) {
+  [data-theme="paper"] .club-hero::before { box-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 18px rgb(0 0 0 / 0.45), 0 22px 44px rgb(0 0 0 / 0.5); }
+}
 .club-hero .banner-tint { opacity: calc(0.55 + 0.19 * var(--t)); }
 .club-hero-inner { position: absolute; inset: 0; max-width: 1180px; margin: 0 auto; pointer-events: none; }
 .club-title-big {
@@ -1769,22 +1794,22 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .club-hero h1 { font-size: 30px; font-weight: 600; line-height: 1.1; color: #fff; overflow-wrap: anywhere; }
 .club-meta { margin: 3px 0 0; font-size: 14px; color: rgb(255 255 255 / 0.85); }
 .club-title-small {
-  position: absolute; left: 64px; right: 64px; bottom: 14px; height: 40px;
+  position: absolute; left: 64px; right: 64px; bottom: calc(14px - 4px * var(--t)); height: 40px;
   display: flex; align-items: center; justify-content: center; opacity: var(--t);
 }
 .club-title-small span { font-family: var(--serif); font-size: 19px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Back and ··· stay where your thumb found them, centred on the folded strip. */
 .glyph-btn {
-  position: fixed; top: 12px; z-index: 31; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
+  position: fixed; top: calc(12px + 4px * var(--t, 0)); z-index: 31; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
   display: grid; place-items: center; background: none; color: #fff; cursor: pointer;
   filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5)) drop-shadow(0 2px 8px rgb(0 0 0 / 0.4));
   transition: transform 160ms var(--ease-out);
 }
 .glyph-btn:active { transform: scale(0.92); }
 .glyph-btn:focus-visible { outline: 2px solid #fff; outline-offset: 0; }
-.club-home { left: max(1px, calc((100vw - 1180px) / 2 + 1px)); }
-.club-menu-btn { right: max(1px, calc((100vw - 1180px) / 2 + 1px)); }
+.club-home { left: calc(max(1px, (100vw - 1180px) / 2 + 1px) + 6px * var(--t, 0)); }
+.club-menu-btn { right: calc(max(1px, (100vw - 1180px) / 2 + 1px) + 6px * var(--t, 0)); }
 .club-hero[hidden] ~ .glyph-btn, .club-hero[hidden] .glyph-btn { display: none; }
 
 /* The club menu and the Create or join sheet: rows with a round icon. */
@@ -1825,3 +1850,63 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .join .member-label { font-size: 14px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--ink-2); }
 .join .swatches, .join .symbols { gap: 6px; flex-wrap: nowrap; }
 .join .swatch, .join .symbol-pick { width: 32px; height: 32px; }
+
+/* Framing a club photo (Club settings → choose a photo) */
+.member-field > .btn-sm { align-self: flex-start; }
+.crop-stage {
+  position: relative; height: 280px; margin: 2px 0 14px; border-radius: 16px; overflow: hidden;
+  background: #16120e; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none;
+  outline: none;
+}
+.crop-stage.is-moving { cursor: grabbing; }
+.crop-stage:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+.crop-img {
+  position: absolute; left: 50%; top: 50%; max-width: none; transform-origin: center;
+  pointer-events: none; -webkit-user-drag: none;
+}
+/* The frame: everything outside it is dimmed, so the cut is easy to see. */
+.crop-frame {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%; pointer-events: none;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.85), 0 0 0 999px rgb(14 10 6 / 0.62);
+  transition: box-shadow 200ms ease;
+}
+.crop-stage.is-moving .crop-frame { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.85), 0 0 0 999px rgb(14 10 6 / 0.48); }
+.crop-banner .crop-frame { width: calc(100% - 28px); aspect-ratio: 5 / 2; border-radius: 10px; }
+.crop-badge .crop-frame { height: calc(100% - 44px); aspect-ratio: 1; }
+.crop-frame.is-round { border-radius: 50%; }
+/* A rule-of-thirds grid shows only while the photo is moving. */
+.crop-grid { position: absolute; inset: 0; opacity: 0; transition: opacity 200ms ease; border-radius: inherit; overflow: hidden; }
+.crop-stage.is-moving .crop-grid { opacity: 1; }
+.crop-grid span { position: absolute; background: rgb(255 255 255 / 0.4); }
+.crop-grid span:nth-child(1) { left: 33.33%; top: 0; bottom: 0; width: 1px; }
+.crop-grid span:nth-child(2) { left: 66.67%; top: 0; bottom: 0; width: 1px; }
+.crop-grid span:nth-child(3) { top: 33.33%; left: 0; right: 0; height: 1px; }
+.crop-grid span:nth-child(4) { top: 66.67%; left: 0; right: 0; height: 1px; }
+.crop-zoom-row { display: flex; align-items: center; gap: 6px; margin: 0 -6px 18px; }
+.crop-zoom-btn {
+  flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--ink-2); cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease;
+}
+.crop-zoom-btn svg { stroke: currentColor; fill: none; }
+.crop-zoom-btn:active { transform: scale(0.94); }
+@media (hover: hover) and (pointer: fine) { .crop-zoom-btn:hover { background: var(--line); color: var(--ink); } }
+.crop-zoom { flex: 1; min-width: 0; height: 28px; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; }
+.crop-zoom::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--line); }
+.crop-zoom::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line); }
+.crop-zoom::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 22px; height: 22px; margin-top: -9px; border-radius: 50%;
+  background: #fff; border: 0; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 2px 6px rgb(0 0 0 / 0.22);
+  transition: transform 160ms var(--ease-out);
+}
+.crop-zoom::-moz-range-thumb {
+  width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 0;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 2px 6px rgb(0 0 0 / 0.22);
+}
+.crop-zoom:active::-webkit-slider-thumb { transform: scale(1.1); }
+.crop-zoom:focus { outline: none; }
+.crop-zoom:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.crop-preview { margin-bottom: 14px; }
+.club-badge canvas { width: 100%; height: 100%; display: block; }
+.banner-art canvas.banner-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.crop-foot { justify-content: space-between; }
+.crop-foot .btn-quiet { margin-left: -10px; }
