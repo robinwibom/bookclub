@@ -245,7 +245,7 @@ function renderHeader() {
     );
     acct.setAttribute("aria-label", `Signed in as ${state.member.name}`);
   }
-  $("results-btn").hidden = !state.member?.is_admin;
+  $("results-btn").hidden = !state.member;
 }
 
 // The bar at the bottom: your three slots at a glance, and the way into the ranking sheet.
@@ -2008,15 +2008,17 @@ const resultsSheet = bottomSheet(byId("results"), "results-grip", "results-close
 const ORD = ["", "1st", "2nd", "3rd"];
 
 byId("results-btn").addEventListener("click", async () => {
-  const { data, error } = await db.rpc("admin_results");
+  // Members see points only; who picked what stays with the admin account.
+  const { data, error } = await db.rpc(state.member?.is_admin ? "admin_results" : "club_results");
   if (error) { toast("Couldn't load the top candidates."); return; }
   renderLeaderboard(data || {});
   resultsSheet.show();
 });
 
-function renderLeaderboard({ books = [], people = [] }) {
+function renderLeaderboard({ books = [], people = null }) {
+  const full = Array.isArray(people);
   const top = books[0]?.points || 0;
-  const done = people.filter((p) => p.complete).length;
+  const done = full ? people.filter((p) => p.complete).length : 0;
 
   // Shared places: two books with the same points get the same number.
   const place = (b) => 1 + books.filter((x) => x.points > b.points).length;
@@ -2039,7 +2041,7 @@ function renderLeaderboard({ books = [], people = [] }) {
         b.author ? el("span", { class: "slot-author", text: b.author }) : null,
         el("div", { class: "lb-bar", "aria-hidden": "true" },
           el("span", { style: `transform: scaleX(${top ? b.points / top : 0})` })),
-        voters.length ? el("div", { class: "voters" }, ...voters)
+        !full ? null : voters.length ? el("div", { class: "voters" }, ...voters)
           : el("span", { class: "lb-none", text: "Not in anyone's top 3 yet" }),
       ),
       el("span", { class: "lb-points" },
@@ -2048,7 +2050,7 @@ function renderLeaderboard({ books = [], people = [] }) {
     );
   });
 
-  const personRows = people.map((p) => el("li", { class: "lb-person" },
+  const personRows = (people || []).map((p) => el("li", { class: "lb-person" },
     el("span", { class: "avatar", "aria-hidden": "true", text: p.name.slice(0, 1).toUpperCase() }),
     el("span", { class: "lb-main" },
       el("span", { class: "slot-title", text: p.name }),
@@ -2064,14 +2066,14 @@ function renderLeaderboard({ books = [], people = [] }) {
       })),
   ));
 
-  byId("results-body").replaceChildren(
-    el("h3", { class: "rank-pool-title", text: "Books" }),
+  byId("results-body").replaceChildren(...[
+    full ? el("h3", { class: "rank-pool-title", text: "Books" }) : null,
     books.length ? el("ol", { class: "lb-books" }, ...bookRows)
       : el("p", { class: "rank-note", text: "No suggestions yet." }),
-    el("h3", { class: "rank-pool-title", text: people.length ? `People · ${done} of ${people.length} done` : "People" }),
-    people.length ? el("ul", { class: "lb-people" }, ...personRows)
+    full ? el("h3", { class: "rank-pool-title", text: people.length ? `People · ${done} of ${people.length} done` : "People" }) : null,
+    !full ? null : people.length ? el("ul", { class: "lb-people" }, ...personRows)
       : el("p", { class: "rank-note", text: "Nobody has picked a name yet." }),
-  );
+  ].filter(Boolean));
 }
 
 /* ---------- our books in numbers ---------- */
