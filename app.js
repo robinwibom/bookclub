@@ -1823,7 +1823,7 @@ function setJoinMode(mode) {
   joinMode = mode;
   byId("join-new").setAttribute("aria-pressed", String(mode === "new"));
   byId("join-back").setAttribute("aria-pressed", String(mode === "back"));
-  byId("join-title").textContent = mode === "new" ? "Who's ranking?" : "Welcome back";
+  byId("join-title").textContent = mode === "new" ? "Welcome" : "Welcome back";
   byId("join-ok").textContent = mode === "new" ? "Continue" : "Sign in";
   joinMessage(JOIN_HINT);
 }
@@ -1854,12 +1854,19 @@ byId("join-form").addEventListener("submit", async (e) => {
   if (!/^\d{4}$/.test(pin)) { joinMessage("The PIN needs exactly 4 digits.", true); byId("join-pin").focus(); return; }
   const btn = byId("join-ok");
   btn.disabled = true;
-  const { data, error } = await db.rpc(joinMode === "new" ? "join_member" : "claim_member", { p_name: name, p_pin: pin });
+  let { data, error } = await db.rpc(joinMode === "new" ? "join_member" : "claim_member", { p_name: name, p_pin: pin });
+  // A name that's taken may be their own: if the PIN matches, sign them in
+  // instead. A wrong PIN still just says the name is taken, which is all the
+  // new-name form has ever told anyone.
+  if (!error && data && data.error === "NAME_TAKEN") {
+    const claim = await db.rpc("claim_member", { p_name: name, p_pin: pin });
+    if (!claim.error && claim.data && (claim.data.ok || claim.data.error === "LOCKED")) ({ data, error } = claim);
+  }
   btn.disabled = false;
   if (error || !data) { joinMessage("Couldn't reach the group right now. Try again.", true); return; }
   if (!data.ok) {
     const messages = {
-      NAME_TAKEN: "That name is taken. Pick another, or choose “I've been here” if it's you.",
+      NAME_TAKEN: "Unfortunately, that name is taken.",
       WRONG_NAME_OR_PIN: "That name and PIN don't match. Check both and try again.",
       LOCKED: "Too many wrong PINs. Wait 15 minutes and try again.",
       BAD_NAME: "Names can be up to 30 characters.",
