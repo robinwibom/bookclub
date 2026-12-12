@@ -1203,3 +1203,34 @@ html.theme-fade::view-transition-new(root) {
 @media (prefers-reduced-motion: reduce) {
   .welcome { transition: opacity 200ms ease; @starting-style { opacity: 0; transform: none; } }
 }
+
+/* ---------- sheet-browse: flip between suggestions in the sheet ---------- */
+/* Small and quiet, top left of the sheet, out of the way of the drag grip and the close button. */
+.sheet-grip { position: relative; }
+.browse {
+  position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+  display: flex; align-items: center; gap: 0; color: var(--ink-3);
+}
+.browse[hidden] { display: none; }
+.browse-count { min-width: 52px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink-3); user-select: none; }
+.browse-btn {
+  width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink-2);
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, opacity 150ms ease, transform 160ms var(--ease-out);
+}
+.browse-btn:active:not(:disabled) { transform: scale(0.92); }
+.browse-btn:disabled { opacity: 0.35; cursor: default; }
+.browse-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) { .browse-btn:hover:not(:disabled) { color: var(--ink); background: var(--line); } }
+.browse-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.browse-icon.back { transform: scaleX(-1); }
+/* Sideways swipes reach the script; up and down still scroll. */
+.sheet:has(.browse:not([hidden])) .sheet-body { touch-action: pan-y; }
+/* The old content, leaving on top of the new. */
+.browse-ghost { position: absolute; left: 0; overflow: hidden; pointer-events: none; margin: 0; }
+@media (min-width: 720px) {
+  .browse { left: 18px; top: 8px; transform: none; height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .browse-btn { transition: none; }
+}

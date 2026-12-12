@@ -528,6 +528,7 @@ function renderSheet() {
   if (!state.sheetId || rateDragging || finishTimer || finishDone) return;
   const book = state.books.find((b) => b.id === state.sheetId);
   if (!book) { if (sheet.open) closeSheet(); return; }
+  syncBrowse(book);
   if (book.status === "read") { renderReadSheet(book); return; }
   if (book.status === "reading") { renderReadingSheet(book); return; }
 
@@ -602,6 +603,164 @@ function aboutBook(book) {
     long ? el("button", { class: "more-toggle", type: "button", "data-key": "about-more", "aria-expanded": String(open),
       onclick: () => { aboutOpenFor = open ? null : book.id; renderSheet(); } }, open ? "Show less" : "Show more") : null,
   );
+}
+
+/* ---------- flipping between suggestions in the sheet ---------- */
+
+// Comparing two suggestions shouldn't mean closing the sheet and finding the
+// next card. Arrows, ← → and a sideways swipe step through them in the
+// board's own order; the sheet stays put and only its content moves.
+const BROWSE_EASE = "cubic-bezier(0.33, 0, 0.2, 1)";
+const browseBtn = (dir) => {
+  const icon = chevronIcon();
+  icon.setAttribute("class", "browse-icon" + (dir < 0 ? " back" : ""));
+  return el("button", {
+    class: "browse-btn", type: "button", "data-key": dir < 0 ? "browse-prev" : "browse-next",
+    "aria-label": dir < 0 ? "Previous suggestion" : "Next suggestion",
+    onclick: () => browseTo(dir),
+  }, icon);
+};
+const browsePrev = browseBtn(-1);
+const browseNext = browseBtn(1);
+const browseCount = el("span", { class: "browse-count", "aria-live": "polite" });
+const browseNav = el("div", { class: "browse", hidden: true }, browsePrev, browseCount, browseNext);
+byId("sheet-grip").prepend(browseNav);
+
+// The board's order as drawn, so the sheet follows whatever order the cards are in.
+function boardOrder() {
+  const open = new Set(suggestions().map((b) => b.id));
+  return [...$("board").children].map((n) => n.dataset.id).filter((id) => open.has(id));
+}
+
+function syncBrowse(book) {
+  const order = book.status === "suggested" ? boardOrder() : [];
+  const i = order.indexOf(book.id);
+  browseNav.hidden = i < 0 || order.length < 2;
+  if (browseNav.hidden) return;
+  browseCount.textContent = `${i + 1} of ${order.length}`;
+  browsePrev.disabled = i === 0;
+  browseNext.disabled = i === order.length - 1;
+}
+
+const canBrowse = () => sheet.open && !sheetEl.classList.contains("closing") && !browseNav.hidden;
+
+// fromX: where the content already is, when a swipe hands over mid-drag.
+function browseTo(dir, fromX = 0) {
+  if (!canBrowse()) return false;
+  const order = boardOrder();
+  const next = order[order.indexOf(state.sheetId) + dir];
+  if (!next) return false;
+  const body = byId("sheet-body");
+
+  // Stop anything still moving, so quick presses never stack.
+  sheetEl.querySelector(".browse-ghost")?.remove();
+  for (const a of [...body.getAnimations(), ...sheetEl.getAnimations()]) a.cancel();
+  const fromH = sheetEl.offsetHeight;
+
+  // The old content stays on top as a copy and leaves while the new one comes in.
+  let ghost = null;
+  if (!reduceMotion.matches) {
+    ghost = body.cloneNode(true);
+    ghost.removeAttribute("id");
+    for (const n of ghost.querySelectorAll("[id]")) n.removeAttribute("id");
+    ghost.classList.add("browse-ghost");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.inert = true;
+    Object.assign(ghost.style, { top: `${body.offsetTop}px`, width: `${body.offsetWidth}px`, height: `${body.offsetHeight}px` });
+    sheetEl.append(ghost);
+    ghost.scrollTop = body.scrollTop;
+  }
+
+  state.sheetId = next;
+  sheetArmedRemove = false;
+  readersReveal = null;
+  renderSheet();
+  body.scrollTop = 0;
+
+  if (reduceMotion.matches) {
+    body.animate({ opacity: [0, 1] }, { duration: 150, easing: "ease" });
+    return true;
+  }
+  const toH = sheetEl.offsetHeight;
+  const timing = { duration: 360, easing: BROWSE_EASE };
+  // Forward moves the content left, back moves it right, like the keys.
+  const shift = 28 * dir;
+  // The old view is mostly gone before the new one is mostly there, so two
+  // full sheets never sit on top of each other for long.
+  ghost.animate([
+    { transform: `translateX(${fromX}px)`, opacity: 1 },
+    { opacity: 0, offset: 0.7 },
+    { transform: `translateX(${fromX - shift}px)`, opacity: 0 },
+  ], { duration: 300, easing: BROWSE_EASE, fill: "forwards" }).finished.then(() => ghost.remove(), () => {});
+  body.animate([
+    { transform: `translateX(${fromX + shift}px)`, opacity: 0 },
+    { opacity: 0, offset: 0.12 },
+    { transform: "none", opacity: 1 },
+  ], { ...timing, delay: 60, fill: "backwards" });
+  if (Math.abs(toH - fromH) > 1) sheetEl.animate({ height: [`${fromH}px`, `${toH}px`] }, timing);
+  return true;
+}
+
+onKey("ArrowLeft", (e) => browseKey(e, -1));
+onKey("ArrowRight", (e) => browseKey(e, 1));
+function browseKey(e, dir) {
+  if (!canBrowse() || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  // The star slider uses the same keys.
+  if (document.activeElement?.closest?.('[role="slider"]')) return;
+  // Only when the details sheet is the dialog on top.
+  if ([...document.querySelectorAll("dialog[open]")].some((d) => d !== sheetEl && !d.classList.contains("closing"))) return;
+  e.preventDefault();
+  browseTo(dir);
+}
+
+// Phones: a sideways swipe on the sheet's content. Up and down still scroll,
+// and the grip still drags the sheet closed.
+{
+  const body = byId("sheet-body");
+  let drag = null;
+  let swallowClick = false;
+  body.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch" || browseNav.hidden || drag) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), sideways: null, dx: 0 };
+  });
+  body.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    if (drag.sideways === null) {
+      if (Math.hypot(dx, dy) < 10) return;
+      drag.sideways = Math.abs(dx) > Math.abs(dy) * 1.2;
+      if (!drag.sideways) { drag = null; return; }
+      body.setPointerCapture(e.pointerId);
+      for (const a of body.getAnimations()) a.finish();
+    }
+    // Follows the finger, but less so where there's nothing to flip to.
+    const order = boardOrder();
+    const edge = !order[order.indexOf(state.sheetId) + (dx < 0 ? 1 : -1)];
+    drag.dx = edge ? Math.sign(dx) * Math.sqrt(Math.abs(dx)) * 3 : dx * 0.6;
+    body.style.transform = `translateX(${drag.dx}px)`;
+    body.style.opacity = String(1 - Math.min(Math.abs(drag.dx) / 400, 0.35));
+  });
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const { dx, sideways, t } = drag;
+    const raw = e.clientX - drag.x;
+    drag = null;
+    if (!sideways) return;
+    swallowClick = true;
+    setTimeout(() => (swallowClick = false), 0);
+    const fast = Math.abs(raw) / Math.max(1, performance.now() - t) > 0.4;
+    const opacity = body.style.opacity || "1";
+    body.style.removeProperty("transform");
+    body.style.removeProperty("opacity");
+    if (e.type === "pointerup" && (Math.abs(raw) > 70 || (Math.abs(raw) > 24 && fast)) && browseTo(raw < 0 ? 1 : -1, dx)) return;
+    body.animate({ transform: [`translateX(${dx}px)`, "none"], opacity: [opacity, 1] },
+      { duration: 300, easing: BROWSE_EASE });
+  };
+  body.addEventListener("pointerup", end);
+  body.addEventListener("pointercancel", end);
+  // A swipe that ends on a button isn't a tap on it.
+  body.addEventListener("click", (e) => { if (swallowClick) { e.stopPropagation(); e.preventDefault(); } }, true);
 }
 
 // Finishing and editing happen about once a book, so the card carries no
