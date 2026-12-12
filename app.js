@@ -2009,7 +2009,7 @@ const ORD = ["", "1st", "2nd", "3rd"];
 
 byId("results-btn").addEventListener("click", async () => {
   const { data, error } = await db.rpc("admin_results");
-  if (error) { toast("Couldn't load the leaderboard."); return; }
+  if (error) { toast("Couldn't load our favourites."); return; }
   renderLeaderboard(data || {});
   resultsSheet.show();
 });
@@ -2034,7 +2034,7 @@ function renderLeaderboard({ books = [], people = [] }) {
       el("span", { class: "lb-place", text: String(place(b)) }),
       coverNode(b.cover_url, b.title, leads ? "cover lb-cover-lg" : "cover cover-sm"),
       el("div", { class: "lb-main" },
-        leads ? el("span", { class: "lb-tag", text: books.filter((x) => x.points === top).length > 1 ? "Tied for the lead" : "Leading" }) : null,
+        leads ? el("span", { class: "lb-tag", text: books.filter((x) => x.points === top).length > 1 ? "Tied" : "Most wanted" }) : null,
         el("span", { class: "slot-title", text: b.title }),
         b.author ? el("span", { class: "slot-author", text: b.author }) : null,
         el("div", { class: "lb-bar", "aria-hidden": "true" },
