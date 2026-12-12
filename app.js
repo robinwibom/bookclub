@@ -439,7 +439,9 @@ function coverWithReaders(book, readCount, cls, reveal = null) {
     coverNode(book.cover_url, book.title, cls),
     ...(readCount > 0
       ? [
-          el("span", { class: "read-fade" + rise, "aria-hidden": "true" }),
+          // A blurred copy of the cover, not backdrop-filter: a backdrop blur drops out
+          // while anything around it fades (flipping between books), then pops back.
+          el("span", { class: "read-fade" + rise, "aria-hidden": "true" }, coverNode(book.cover_url, book.title, cls)),
           el("span", { class: "read-band" + rise, title: readByText(readCount) }, bookIcon(12), el("span", { text: `Read by ${readCount}` })),
         ]
       : []),
