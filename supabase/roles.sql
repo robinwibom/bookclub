@@ -387,3 +387,57 @@ revoke execute on function public.member_role(), public.is_moderator(), public.l
 grant execute on function public.member_role(), public.is_moderator(), public.list_members(),
   public.set_member_role(uuid, text), public.reset_member_pin(uuid, text), public.remove_member(uuid),
   public.clear_picks() to authenticated;
+
+-- ---------- Profile: your own name and PIN ----------
+
+-- Rename yourself. Names stay unique, ignoring case and spaces at the ends.
+create or replace function public.rename_member(p_name text)
+returns json language plpgsql security definer set search_path = '' as $$
+declare
+  me uuid := public.current_member();
+  clean text := btrim(coalesce(p_name, ''));
+  was text;
+begin
+  if me is null then return json_build_object('ok', false, 'error', 'NO_MEMBER'); end if;
+  if char_length(clean) < 1 or char_length(clean) > 30 then return json_build_object('ok', false, 'error', 'BAD_NAME'); end if;
+  if exists (select 1 from public.members where lower(btrim(name)) = lower(clean) and id <> me) then
+    return json_build_object('ok', false, 'error', 'NAME_TAKEN');
+  end if;
+  select name into was from public.members where id = me;
+  if was = clean then return json_build_object('ok', true, 'member', public.whoami()); end if;
+  update public.members set name = clean where id = me;
+  perform public.log_history('renamed', null, jsonb_build_object('from', was));
+  return json_build_object('ok', true, 'member', public.whoami());
+end;
+$$;
+
+-- Change your own PIN; the current one is needed, and wrong guesses count
+-- towards the same 15-minute lock as signing in.
+create or replace function public.change_pin(p_old text, p_new text)
+returns json language plpgsql security definer set search_path = '' as $$
+declare
+  m public.members;
+begin
+  select * into m from public.members where id = public.current_member() for update;
+  if not found then return json_build_object('ok', false, 'error', 'NO_MEMBER'); end if;
+  if coalesce(p_new, '') !~ '^[0-9]{4}$' then return json_build_object('ok', false, 'error', 'BAD_PIN'); end if;
+  if m.locked_until is not null and m.locked_until > now() then
+    return json_build_object('ok', false, 'error', 'LOCKED');
+  end if;
+  if coalesce(p_old, '') !~ '^[0-9]{4}$' or extensions.crypt(p_old, m.pin_hash) <> m.pin_hash then
+    update public.members
+       set failed_attempts = case when failed_attempts + 1 >= 5 then 0 else failed_attempts + 1 end,
+           locked_until = case when failed_attempts + 1 >= 5 then now() + interval '15 minutes' else locked_until end
+     where id = m.id;
+    return json_build_object('ok', false, 'error', 'WRONG_PIN');
+  end if;
+  update public.members
+     set pin_hash = extensions.crypt(p_new, extensions.gen_salt('bf')), failed_attempts = 0, locked_until = null
+   where id = m.id;
+  perform public.log_history('pin_changed');
+  return json_build_object('ok', true);
+end;
+$$;
+
+revoke execute on function public.rename_member(text), public.change_pin(text, text) from public, anon;
+grant execute on function public.rename_member(text), public.change_pin(text, text) to authenticated;

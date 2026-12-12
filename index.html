@@ -198,35 +198,36 @@
       <button id="club-close" class="sheet-handle" type="button" aria-label="Close"><span></span></button>
     </div>
     <div class="sheet-body">
-      <h2 id="club-title" class="sr-only">Members and History</h2>
-      <div class="seg club-tabs" role="group" aria-label="Show">
-        <button id="club-members" type="button" aria-pressed="true">Members</button>
-        <button id="club-history" type="button" aria-pressed="false">History</button>
+      <div class="club-head">
+        <button id="club-back" class="club-back" type="button" aria-label="Back to profile" hidden></button>
+        <h2 id="club-title" class="rank-title">Profile</h2>
       </div>
       <div id="club-body" class="club-body"></div>
-      <div class="club-foot">
-        <button id="club-switch" class="btn btn-quiet btn-sm" type="button">Switch name</button>
-      </div>
     </div>
   </dialog>
 
   <dialog id="member" class="confirm member-dialog" aria-labelledby="member-title">
     <form id="member-form" method="dialog" novalidate>
       <h2 id="member-title"></h2>
-      <div id="member-role" class="seg seg-3" role="group" aria-label="Role">
-        <button type="button" data-role="reader" aria-pressed="false">Reader</button>
-        <button type="button" data-role="moderator" aria-pressed="false">Moderator</button>
-        <button type="button" data-role="admin" aria-pressed="false">Admin</button>
+      <div class="member-field">
+        <span class="member-label" id="member-role-label">Role</span>
+        <div id="member-role" class="seg seg-3" role="group" aria-labelledby="member-role-label">
+          <button type="button" data-role="reader" aria-pressed="false">Reader</button>
+          <button type="button" data-role="moderator" aria-pressed="false">Moderator</button>
+          <button type="button" data-role="admin" aria-pressed="false">Admin</button>
+        </div>
       </div>
-      <div class="member-pin">
-        <label>New PIN
-          <input id="member-pin" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••">
-        </label>
-        <button id="member-pin-ok" class="btn" type="button" disabled>Reset PIN</button>
+      <div class="member-field">
+        <span class="member-label">PIN</span>
+        <button id="member-pin-open" class="btn member-pin-open" type="button">Give a new PIN</button>
+        <div id="member-pin-row" class="member-pin" hidden>
+          <input id="member-pin" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="New PIN" aria-label="New PIN">
+          <button id="member-pin-ok" class="btn btn-primary" type="button" disabled>Save</button>
+        </div>
       </div>
       <p id="member-msg" class="join-msg member-msg" aria-live="polite"></p>
       <div class="confirm-actions member-actions">
-        <button id="member-remove" class="btn btn-quiet sheet-remove" type="button"><span class="stack"><span id="member-remove-text">Remove</span><span class="ghost" aria-hidden="true">Remove?</span></span></button>
+        <button id="member-remove" class="btn btn-quiet sheet-remove" type="button"><span id="member-remove-text">Remove from club</span></button>
         <button value="done" class="btn btn-primary" type="submit">Done</button>
       </div>
     </form>
