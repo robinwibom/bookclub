@@ -1036,9 +1036,10 @@ function meetDetail(d) {
     d.to ? `to ${d.unit === "chapters" ? "chapter" : "page"} ${d.to}` : null].filter(Boolean).join(" · ");
 }
 
-function quoteIcon() {
+// Opening quote marks, or closing ones (the same marks turned around).
+function quoteIcon(closing = false) {
   const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("class", "meet-icon");
+  svg.setAttribute("class", "meet-icon" + (closing ? " closing" : ""));
   svg.setAttribute("viewBox", "0 0 16 16");
   svg.setAttribute("aria-hidden", "true");
   for (const d of ["M3 9.5c0-2.5 1-4 3-5M3 9.5h3v3H3z", "M9 9.5c0-2.5 1-4 3-5M9 9.5h3v3H9z"]) {
@@ -1064,9 +1065,14 @@ function personIcon() {
 // One short line for the ask, on the card and in the sheet.
 function askLine(m, { counts = false } = {}) {
   if (m.ask === "quote") {
-    const text = m.mine ? "Your quote is in" : "Bring a quote";
+    if (m.shown) {
+      return el("p", { class: "meet-ask" }, quoteIcon(),
+        el("span", { text: m.quotes === 1 ? "1 quote" : `${m.quotes} quotes` }), quoteIcon(true));
+    }
     const of = counts && state.memberCount ? ` · ${m.quotes} of ${state.memberCount}` : "";
-    return el("p", { class: "meet-ask" }, m.mine ? checkIcon() : quoteIcon(), el("span", { text: text + of }));
+    if (m.mine) return el("p", { class: "meet-ask" }, checkIcon(), el("span", { text: "Your quote is in" + of }));
+    return el("p", { class: "meet-ask" }, quoteIcon(), el("span", { text: "Bring a quote" }), quoteIcon(true),
+      of ? el("span", { class: "meet-of", text: of.replace(" · ", "") }) : null);
   }
   if (m.ask === "task") {
     const who = askIsMine(m) ? "You" : m.ask_name;
@@ -1132,19 +1138,32 @@ function meetingsSection(book) {
     }, el("span", { class: "meet-step-bar" }))));
 
   const when = new Date(m.meets_at);
-  const tag = st(sel) === "now" ? "Next" : st(sel) === "done" ? "Done" : null;
-  let act = null;
-  if (m.ask === "quote" && state.member) {
-    act = el("button", { class: "btn " + (m.mine || st(sel) === "done" ? "" : "btn-primary") + " meet-btn", type: "button", "data-key": "meet-quote",
-      onclick: () => showMeetView({ kind: "quote", id: m.id }) }, m.mine ? "See the quotes" : "Add your quote");
+  // Quotes: add yours before the meeting; at the meeting a moderator shows
+  // everyone's; after it they stay open.
+  let act = null, reveal = null;
+  if (m.ask === "quote") {
+    const open = () => showMeetView({ kind: "quote", id: m.id });
+    if (m.shown) {
+      if (m.quotes) act = el("button", { class: "btn meet-btn", type: "button", "data-key": "meet-quote", onclick: open }, "See the quotes");
+    } else if (state.member) {
+      act = el("button", { class: "btn " + (m.mine ? "" : "btn-primary") + " meet-btn", type: "button", "data-key": "meet-quote", onclick: open },
+        m.mine ? "Your quote" : "Add your quote");
+    }
+    if (plan && !m.shown && m.quotes) {
+      reveal = el("button", { class: "btn btn-quiet meet-reveal", type: "button", "data-key": "meet-reveal",
+        onclick: () => {
+          if (state.meetRevealArmed !== m.id) { state.meetRevealArmed = m.id; renderSheet(); return; }
+          showQuotes(m);
+        } }, state.meetRevealArmed === m.id ? "Show them to everyone?" : "Show the quotes");
+    }
   }
   const detail = el("div", { class: "meet-detail" + (st(sel) === "now" ? " now" : ""), "aria-live": "polite" },
     el("p", { class: "meet-detail-day" },
-      el("span", { text: `${st(sel) === "now" ? meetDay(m.meets_at) : meetDate.format(when)} · ${meetTime.format(when)}` }),
-      tag ? el("span", { class: "meet-tag", text: tag }) : null),
+      el("span", { text: `${st(sel) === "now" ? meetDay(m.meets_at) : meetDate.format(when)} · ${meetTime.format(when)}` })),
     el("p", { class: "meet-detail-range", text: meetRange(m, sel, list) }),
     askLine(m, { counts: true }),
     act,
+    reveal,
     plan ? el("button", { class: "btn btn-quiet btn-sm meet-change", type: "button", "data-key": "meet-change",
       onclick: () => showMeetView({ kind: "plan", id: m.id }) }, "Change") : null,
   );
@@ -1157,12 +1176,22 @@ function meetingsSection(book) {
     steps, detail, add);
 }
 
+async function showQuotes(m) {
+  state.meetRevealArmed = null;
+  const { error } = await db.rpc("show_quotes", { p_session: m.id });
+  if (error) { toast("Couldn't show the quotes. Try again."); renderSheet(); return; }
+  await loadMeetings();
+  render();
+  showMeetView({ kind: "quote", id: m.id });
+}
+
 // Switching slides the details a little toward where the tapped piece sits,
 // so later meetings come from the right and earlier ones from the left.
 function pickMeeting(i) {
   const from = state.meetSel;
   if (i === from || i < 0 || i >= state.meetings.length) return;
   state.meetSel = i;
+  state.meetRevealArmed = null;
   renderSheet();
   const d = sheetEl.querySelector(".meet-detail");
   sheetEl.querySelector(`.meet-step[aria-pressed="true"]`)?.focus({ preventScroll: true });
@@ -1318,7 +1347,8 @@ async function removeMeeting(book, m, view) {
 function renderQuoteSheet(book, view) {
   const m = state.meetings.find((x) => x.id === view.id);
   if (!m || m.ask !== "quote") { backToMeetings(); return; }
-  const showList = m.mine && !view.editing;
+  // Open quotes: everyone's. Before that: yours alone, once it's in.
+  const showList = m.shown || (m.mine && !view.editing);
   if (showList) {
     view.typing = false;
     if (!view.quotes) {
@@ -1328,17 +1358,20 @@ function renderQuoteSheet(book, view) {
         renderQuoteSheet(book, view);
       });
     }
-    const waiting = Math.max(0, state.memberCount - m.quotes);
+    const others = Math.max(0, m.quotes - 1);
     byId("sheet-body").replaceChildren(
       el("div", { class: "meet-quotes" },
-        el("h2", { id: "sheet-title", text: "Quotes" }),
+        el("h2", { id: "sheet-title", text: m.shown ? "Quotes" : "Your quote" }),
         el("ol", { class: "quote-list", "aria-busy": view.quotes ? null : "true" },
           ...(view.quotes || []).map((q) => el("li", { class: "quote" + (q.mine ? " mine" : "") },
             el("blockquote", { text: q.text }),
             el("p", { class: "quote-by", text: [q.mine ? "You" : q.name, q.page ? `p. ${q.page}` : null].filter(Boolean).join(" · ") })))),
-        waiting ? el("p", { class: "quote-waiting", text: waiting === 1 ? "1 more to come" : `${waiting} more to come` }) : null,
+        !m.shown && others ? el("p", { class: "quote-waiting" },
+          el("span", { class: "quote-faces", "aria-hidden": "true" },
+            ...(m.quoted_by || []).filter((n) => n !== state.member?.name).slice(0, 4).map((n) => el("span", { text: n.slice(0, 1).toUpperCase() }))),
+          el("span", { text: others === 1 ? "1 more waiting" : `${others} more waiting` })) : null,
         el("div", { class: "form-actions meet-actions" },
-          el("button", { class: "btn btn-quiet", type: "button", onclick: () => {
+          m.shown ? null : el("button", { class: "btn btn-quiet", type: "button", onclick: () => {
             const own = (view.quotes || []).find((q) => q.mine);
             Object.assign(view, { editing: true, text: own?.text || "", page: own?.page ?? "" });
             renderQuoteSheet(book, view);

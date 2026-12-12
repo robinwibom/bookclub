@@ -1585,10 +1585,11 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .meet-detail { display: flex; flex-direction: column; gap: 10px; min-height: 200px; box-sizing: border-box; padding: 16px; border-radius: 14px; background: var(--bg); position: relative; touch-action: pan-y; }
 .meet-detail.now { background: var(--star-soft); }
 .meet-detail-day { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; color: var(--ink-2); }
-.meet-tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; color: var(--ink-2); background: var(--line); }
-.meet-detail.now .meet-tag { color: var(--ink); background: rgb(255 255 255 / 0.6); }
 .meet-detail-range { margin: 0; font-family: var(--serif); font-size: 24px; font-weight: 600; line-height: 1.15; color: var(--ink); }
 .meet-detail .meet-ask { margin: 0; font-size: 14px; color: var(--ink-2); }
 .meet-detail .meet-ask.mine { color: var(--ink); font-weight: 600; }
 .meet-change { position: absolute; top: 10px; right: 10px; }
 @media (prefers-reduced-motion: reduce) { .meet-step-bar { transition: none; } }
+.meet-icon.closing { transform: rotate(180deg); }
+.meet-of { margin-left: auto; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.meet-reveal { align-self: flex-start; margin: -4px 0 0 -8px; }
