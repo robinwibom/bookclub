@@ -274,13 +274,20 @@ textarea { resize: vertical; min-height: 76px; }
 input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0; border-color: transparent; }
 .field-error { color: #b3261e; font-size: 13px; font-weight: 500; }
 .cover-pick { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
-/* Room for the longest status (three lines), so the text changing moves nothing. */
 /* While a cover is searched for, the empty cover breathes slowly; a found one fades in once loaded. */
 .cover-pick.searching .cover-lg { animation: cover-wait 1400ms ease-in-out infinite alternate; }
 @keyframes cover-wait { to { opacity: 0.5; } }
 .cover-lg.fading img { opacity: 0; transition: opacity 420ms cubic-bezier(0.33, 0, 0.2, 1); }
 .cover-lg.fading.loaded img { opacity: 1; }
+.cover-side { width: 100%; }
+/* Room for the longest status (three lines), so the text changing moves nothing. */
 .cover-status { margin: 0; width: 100%; font-size: 12px; line-height: 16px; min-height: 48px; color: var(--ink-3); }
+/* A typed-in book's match waits for a yes before it fills anything in. */
+.cover-side.matched .cover-status { display: none; }
+.cover-match { display: flex; flex-direction: column; align-items: center; gap: 2px; animation: haze-in 380ms ease both; }
+.cover-match[hidden] { display: none; }
+.cover-match-q { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.cover-match-info { margin: 0 0 4px; font-size: 12px; line-height: 16px; color: var(--ink-3); }
 /* Two fields share a row, and stack on narrow screens. */
 .field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
 @media (max-width: 560px) { .field-pair { grid-template-columns: minmax(0, 1fr); } }
@@ -970,7 +977,9 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
   .top { padding-top: 28px; }
   .top h1 { font-size: 30px; }
   .form-grid { grid-template-columns: 1fr; }
-  .cover-pick { flex-direction: row; text-align: left; }
+  .cover-pick { flex-direction: row; text-align: left; align-items: center; gap: 16px; }
+  .cover-match { align-items: flex-start; }
+  .cover-match .btn { margin-left: -10px; }
   .cover-lg { width: 80px; height: 120px; }
   .add-card { min-height: 96px; }
 }

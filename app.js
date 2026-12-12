@@ -3930,6 +3930,8 @@ const form = {
   linkLen: 0,
   // The title and author the last cover search used.
   coverKey: null,
+  // The Open Library book a typed-in title matched, until it's used or replaced.
+  match: null,
 };
 
 /* Once a pasted link has found the book, the link has done its job: the
@@ -3972,6 +3974,7 @@ function openForm(book = null) {
   form.link.value = book?.link || "";
   form.cover = book?.cover_url || null;
   form.coverKey = null;
+  form.match = null;
   form.filled = { title: null, author: null, description: null };
   form.coverFromLink = !!form.cover?.startsWith("https://assets.hardcover.app/");
   form.hcUrl = null;
@@ -4033,6 +4036,55 @@ function showCover(status, searching = false) {
   }
   $("cover-pick").classList.toggle("searching", searching);
   $("cover-status").textContent = status;
+  showMatch();
+}
+
+// Offer the match's details only when there's something left to fill in.
+function showMatch() {
+  const m = form.match;
+  const useful = m && !form.coverFromLink && ((m.author && !form.author.value.trim())
+    || (m.pages && !form.pages.value.trim()) || (m.key && !form.description.value.trim()));
+  $("cover-match").hidden = !useful;
+  $("cover-side").classList.toggle("matched", !!useful);
+  if (!useful) return;
+  $("cover-match-info").textContent = [m.title, m.author, m.pages ? pagesText(m.pages) : null].filter(Boolean).join(" · ");
+  const yes = $("cover-match-yes");
+  yes.disabled = false;
+  yes.textContent = "Yes, use it";
+}
+
+const plainTitle = (t) => (t || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").trim();
+
+// Open Library's blurb, without the source notes some of them end with.
+async function workDescription(key) {
+  try {
+    const res = await fetch(`https://openlibrary.org${key}.json`);
+    if (!res.ok) return null;
+    const work = await res.json();
+    const text = typeof work.description === "string" ? work.description : work.description?.value;
+    return text ? text.split(/\n\s*-{3,}|\n\s*\(\[source\]/)[0].trim().slice(0, 5000) || null : null;
+  } catch {
+    return null;
+  }
+}
+
+async function useMatch() {
+  const m = form.match;
+  if (!m) return;
+  const yes = $("cover-match-yes");
+  yes.disabled = true;
+  yes.textContent = "Filling in…";
+  if (m.author && !form.author.value.trim()) form.author.value = m.author;
+  if (m.pages && !form.pages.value.trim()) form.pages.value = String(m.pages);
+  if (m.key && !form.description.value.trim()) {
+    const text = await workDescription(m.key);
+    if (form.match !== m) return;
+    if (text && !form.description.value.trim()) form.description.value = text;
+  }
+  // The author is in now, but the cover already came from this same book.
+  form.coverKey = `${form.title.value.trim()}\n${form.author.value.trim()}`;
+  form.match = null;
+  showMatch();
 }
 
 // Search once the typing has settled: a pause, or leaving the field.
@@ -4050,16 +4102,22 @@ function queueCoverLookup(now = false) {
 
 async function lookupCover(title, author) {
   const seq = ++form.lookupSeq;
+  form.match = null;
   showCover("Finding a cover…", true);
   try {
-    const params = new URLSearchParams({ title, limit: "5", fields: "cover_i" });
+    const params = new URLSearchParams({ title, limit: "5", fields: "cover_i,title,author_name,number_of_pages_median,key" });
     if (author) params.set("author", author);
     const res = await fetch(`https://openlibrary.org/search.json?${params}`);
     if (!res.ok) throw new Error(String(res.status));
     const data = await res.json();
     if (seq !== form.lookupSeq) return;
-    const hit = (data.docs || []).find((d) => Number.isInteger(d.cover_i));
+    // A book with the very title typed beats a looser hit.
+    const docs = (data.docs || []).filter((d) => Number.isInteger(d.cover_i));
+    const hit = docs.find((d) => plainTitle(d.title) === plainTitle(title)) || docs[0];
     form.cover = hit ? `https://covers.openlibrary.org/b/id/${hit.cover_i}-M.jpg` : null;
+    form.match = hit ? { title: hit.title, author: hit.author_name?.[0] || null,
+      pages: Number.isInteger(hit.number_of_pages_median) && hit.number_of_pages_median > 0 ? hit.number_of_pages_median : null,
+      key: /^\/works\/OL\d+W$/.test(hit.key || "") ? hit.key : null } : null;
     showCover(hit ? "" : "No cover found. You can save without one.");
   } catch {
     if (seq !== form.lookupSeq) return;
@@ -4251,6 +4309,7 @@ $("hc-lookup").addEventListener("click", async () => {
   toast(message);
 });
 $("book-form").addEventListener("submit", saveForm);
+$("cover-match-yes").addEventListener("click", useMatch);
 $("manual-entry").addEventListener("click", () => {
   setStarting(false);
   form.title.focus({ preventScroll: true });
