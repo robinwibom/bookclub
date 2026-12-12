@@ -1129,3 +1129,52 @@ html.theme-fade::view-transition-new(root) {
   .read-tile .cover-shelf { transition: box-shadow 200ms ease; }
   .read-tile:has(.card-open:hover) .cover-shelf, .read-tile:has(.card-open:active) .cover-shelf { transform: none; }
 }
+
+/* ---------- club-stats: our books in numbers ---------- */
+
+/* Three totals, laid out like the rating trio. */
+.stats-trio { margin-top: 16px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); text-align: center; padding: 16px 6px; border-radius: 16px; background: var(--bg); }
+.stats-cell { padding: 0 6px; min-width: 0; }
+.stats-cell + .stats-cell { border-left: 1px solid var(--line); }
+.stats-value { margin: 0; font-family: var(--sans); font-size: 28px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; font-variant-numeric: lining-nums tabular-nums; color: var(--ink); }
+.stats-label { margin: 2px 0 0; font-size: 12px; color: var(--ink-3); }
+
+.stats-picks { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; }
+.stats-pick { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.stats-pick:last-child { border-bottom: 0; }
+.stats-pick .cover { flex: none; }
+.stats-pick-label { font-size: 12px; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; }
+.stats-pick:first-child .stats-pick-label { color: var(--star); }
+.stats-pick-score { flex: none; font-family: var(--sans); font-size: 20px; font-weight: 600; font-variant-numeric: lining-nums tabular-nums; color: var(--ink); }
+
+.stats-compare-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 24px 0 8px; }
+.stats-compare-head .rank-pool-title { margin: 0; }
+.stats-key { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); }
+.stats-swatch { width: 10px; height: 4px; border-radius: 2px; }
+.stats-key .stats-swatch.other { margin-left: 8px; }
+.stats-swatch.group, .stats-bar.group span { background: var(--star); }
+.stats-swatch.other, .stats-bar.other span { background: var(--ink-3); }
+
+.stats-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.stats-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.stats-row:last-child { border-bottom: 0; }
+.stats-row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.stats-row-head .slot-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stats-hidden { flex: none; font-size: 13px; color: var(--ink-3); }
+/* Group above Other on one 0–5 scale, the number at the end of each. */
+.stats-pair { margin-top: 6px; display: grid; grid-template-columns: 1fr 30px; align-items: center; column-gap: 10px; row-gap: 5px; }
+.stats-bar { display: block; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.stats-bar span { display: block; height: 100%; border-radius: 3px; transform-origin: left; }
+.stats-num { font-family: var(--sans); font-size: 13px; font-weight: 500; text-align: right; font-variant-numeric: lining-nums tabular-nums; color: var(--ink-3); }
+.stats-num.group { color: var(--ink); font-weight: 600; }
+
+/* On open the bars grow in as a second beat, once the sheet has nearly
+   settled, one after another down the list. Calm, not snappy. */
+.stats-rows.grow .stats-bar span {
+  animation: stats-grow 380ms cubic-bezier(0.33, 0, 0.2, 1) both;
+  animation-delay: calc(180ms + var(--i, 0) * 45ms);
+}
+@keyframes stats-grow { from { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .stats-rows.grow .stats-bar span { animation: reveal-fade 200ms ease both; animation-delay: 0ms; }
+}

@@ -1681,6 +1681,83 @@ function renderLeaderboard({ books = [], people = [] }) {
   );
 }
 
+/* ---------- our books in numbers ---------- */
+
+// What the club has read together, and how its taste compares with
+// Hardcover's readers. Scores only count for books this member has rated,
+// the same rule as everywhere else, so the sheet never gives one away.
+const statsSheet = bottomSheet(byId("stats"), "stats-grip", "stats-close", () => byId("stats-btn").focus({ preventScroll: true }));
+
+byId("stats-btn").addEventListener("click", () => {
+  renderStats({ grow: true });
+  statsSheet.show();
+});
+// A live update redraws it settled, without growing the bars again.
+afterRender.push(() => { if (statsSheet.open) renderStats(); });
+
+function statCell(value, label) {
+  return el("div", { class: "stats-cell" },
+    el("p", { class: "stats-value", text: value }),
+    el("p", { class: "stats-label", text: label }));
+}
+
+// One bar on the 0–5 scale. Drawn with scaleX, so it never changes layout.
+function statsBar(value, cls, index) {
+  return el("span", { class: "stats-bar " + cls },
+    el("span", { style: `transform: scaleX(${value == null ? 0 : value / 5}); --i: ${index}` }));
+}
+
+function renderStats({ grow = false } = {}) {
+  const books = finished();
+  const pages = books.reduce((sum, b) => sum + (b.pages || 0), 0);
+  const scored = books
+    .filter((b) => scoresVisible(b.id) && state.scores.has(b.id))
+    .map((b) => ({ book: b, score: state.scores.get(b.id).average }));
+  const average = scored.length ? scored.reduce((sum, s) => sum + s.score, 0) / scored.length : null;
+  // Highest first; a tie keeps the newer book first, as the list is newest first.
+  const ranked = [...scored].sort((a, b) => b.score - a.score);
+  const best = ranked[0];
+  const worst = ranked.length > 1 ? ranked[ranked.length - 1] : null;
+
+  const pick = (label, s) => el("li", { class: "stats-pick" },
+    coverNode(s.book.cover_url, s.book.title, "cover cover-sm"),
+    el("span", { class: "lb-main" },
+      el("span", { class: "stats-pick-label", text: label }),
+      el("span", { class: "slot-title", text: s.book.title })),
+    el("span", { class: "stats-pick-score", text: oneDecimal(s.score) }));
+
+  const rows = books.map((b, i) => {
+    const club = scoresVisible(b.id) ? state.scores.get(b.id)?.average ?? null : null;
+    const other = b.hc_rating ?? null;
+    const head = el("div", { class: "stats-row-head" }, el("span", { class: "slot-title", text: b.title }));
+    if (!scoresVisible(b.id)) {
+      head.append(el("span", { class: "stats-hidden", text: "Rate it to see" }));
+      return el("li", { class: "stats-row" }, head);
+    }
+    return el("li", { class: "stats-row", "aria-label": `${b.title}: group ${club == null ? "no score" : oneDecimal(club)}, other ${other == null ? "no score" : oneDecimal(other)}` },
+      head,
+      el("div", { class: "stats-pair", "aria-hidden": "true" },
+        statsBar(club, "group", i * 2), el("span", { class: "stats-num group", text: club == null ? "–" : oneDecimal(club) }),
+        statsBar(other, "other", i * 2 + 1), el("span", { class: "stats-num", text: other == null ? "–" : oneDecimal(other) })));
+  });
+
+  byId("stats-body").replaceChildren(
+    el("div", { class: "stats-trio" },
+      statCell(String(books.length), books.length === 1 ? "book read" : "books read"),
+      statCell(pages.toLocaleString("en-US"), "pages"),
+      statCell(average == null ? "–" : oneDecimal(average), "group average")),
+    best ? el("ul", { class: "stats-picks" },
+      pick("Favourite", best),
+      worst ? pick("Least favourite", worst) : null) : null,
+    el("div", { class: "stats-compare-head" },
+      el("h3", { class: "rank-pool-title", text: "Group and Other" }),
+      el("span", { class: "stats-key", "aria-hidden": "true" },
+        el("span", { class: "stats-swatch group" }), "Group",
+        el("span", { class: "stats-swatch other" }), "Other")),
+    el("ol", { class: "stats-rows" + (grow ? " grow" : "") }, ...rows),
+  );
+}
+
 /* ---------- remove / undo ---------- */
 
 let armTimer;
