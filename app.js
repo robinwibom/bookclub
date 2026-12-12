@@ -1889,9 +1889,15 @@ async function lookupHardcover(book) {
 
 // A modal that spells out what a move does. Cancel has focus, so a stray
 // Enter or tap never moves a book.
-function confirmMove({ title, points, ok }) {
+function confirmMove({ title, points, ok, swap }) {
   const dialog = $("confirm");
   $("confirm-title").textContent = title;
+  // A swap shows both covers, the book going out and the book coming in.
+  $("confirm-swap").replaceChildren(...(swap ? [
+    swapCover(swap.out, "Goes back"), el("span", { class: "swap-arrow", "aria-hidden": "true" }, "→"),
+    swapCover(swap.in, `Number ${swap.number}`),
+  ] : []));
+  $("confirm-swap").hidden = !swap;
   $("confirm-list").replaceChildren(...points.map((p) => el("li", { text: p })));
   $("confirm-ok").textContent = ok;
   dialog.returnValue = "";
@@ -1900,6 +1906,11 @@ function confirmMove({ title, points, ok }) {
   return new Promise((resolve) => {
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true });
   });
+}
+function swapCover(book, label) {
+  return el("figure", { class: "swap-book" },
+    coverNode(book.cover_url, book.title, "cover cover-md"),
+    el("figcaption", { text: label }));
 }
 $("confirm").addEventListener("click", (e) => {
   // Clicking the backdrop cancels.
@@ -2129,6 +2140,7 @@ async function offerReplace(list, book) {
     title: `Replace ${third.title}?`,
     points: [`${book.title} becomes your number ${TOP}.`, `${third.title} goes back to the suggestions.`],
     ok: "Replace",
+    swap: { out: third, in: book, number: TOP },
   });
   if (!ok || myRanking()[TOP - 1] !== third.id) return;
   if (rankSheet.open) {
