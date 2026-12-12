@@ -241,6 +241,11 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; letter-spacing: -0.01em; }
 @media (hover: hover) and (pointer: fine) {
   .btn-quiet:hover { color: var(--ink); background: var(--line); }
   .btn-primary:hover { opacity: 0.88; }
+  /* Plain buttons warm up under the pointer: a tint of ink on the surface, and a firmer edge. */
+  .btn:not(.btn-primary):not(.btn-quiet):hover:not(:disabled) {
+    background: color-mix(in srgb, var(--ink) 7%, var(--surface));
+    border-color: color-mix(in srgb, var(--ink) 22%, var(--line));
+  }
 }
 
 /* ---------- notice ---------- */
@@ -717,6 +722,8 @@ body.has-topbar { padding-bottom: 96px; }
 .pool-row, .result-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .pool-row:last-child, .result-row:last-child { border-bottom: 0; }
 .pool-add { min-width: 64px; }
+/* Pressed, Add sinks a little further than other buttons and darkens, so the tap reads before the row moves. */
+.pool-add:active { transform: scale(0.94); background: color-mix(in srgb, var(--ink) 12%, var(--surface)); }
 .pool-empty { font-size: 14px; color: var(--ink-3); padding: 8px 0; }
 
 /* ---------- leaderboard (admin) ---------- */
