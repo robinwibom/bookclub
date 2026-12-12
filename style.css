@@ -789,19 +789,25 @@ body.has-topbar { padding-bottom: 96px; }
   @starting-style { opacity: 0; }
 }
 .confirm h2 { font-size: 21px; font-weight: var(--title-weight); line-height: 1.25; overflow-wrap: anywhere; }
-.confirm-swap { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 18px 0 20px; }
+.confirm-swap { display: flex; justify-content: center; margin: 14px 0 22px; }
 .confirm-swap[hidden] { display: none; }
-.swap-slot { position: relative; width: 80px; height: 120px; flex: none; }
+.swap-stack { position: relative; width: 170px; height: 150px; }
+.swap-slot { position: absolute; width: 80px; height: 120px; }
 .swap-slot .cover { width: 80px; height: 120px; font-size: 12px; }
-/* The book on its way out sits back; the one coming in is ringed in the badge colour. */
+.swap-slot.out { left: 0; top: 18px; transform: rotate(-7deg); }
 .swap-slot.out .cover { opacity: 0.5; filter: saturate(0.5); }
+.swap-slot.new { left: 62px; top: 0; transform: rotate(4deg); }
 .swap-slot.new .cover { outline: 2px solid var(--star); outline-offset: 3px; }
 .swap-num {
   position: absolute; left: -8px; bottom: -8px; width: 26px; height: 26px; border-radius: 50%;
   display: grid; place-items: center; font-size: 14px; font-weight: 700;
   background: var(--star); color: var(--on-star); box-shadow: 0 0 0 2px var(--surface);
 }
-.swap-arrows { display: flex; flex-direction: column; gap: 4px; color: var(--star); }
+.swap-badge {
+  position: absolute; left: 112px; top: 92px; width: 44px; height: 44px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--star); color: var(--on-star);
+  box-shadow: 0 0 0 3px var(--surface);
+}
 .confirm-list { margin: 12px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 15px; }
 .confirm-list li + li { margin-top: 4px; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }

@@ -1904,25 +1904,23 @@ function confirmMove({ title, points, ok, swap }) {
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true });
   });
 }
-function swapArrow(back) {
+const SWAP_ICON = "M4 11a8 8 0 0 1 14-4.5M19 3v4h-4M20 13a8 8 0 0 1-14 4.5M5 21v-4h4";
+function swapIcon() {
   const svg = document.createElementNS(SVG_NS, "svg");
-  for (const [k, v] of Object.entries({ width: 44, height: 20, viewBox: "0 0 44 20", fill: "none", stroke: "currentColor",
-    "stroke-width": "4.5", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  for (const [k, v] of Object.entries({ width: 26, height: 26, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": "2.6", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
   const p = document.createElementNS(SVG_NS, "path");
-  p.setAttribute("d", "M4 10h35M30 3l9 7-9 7");
+  p.setAttribute("d", SWAP_ICON);
   svg.append(p);
-  if (back) svg.style.transform = "scaleX(-1)";
   return svg;
 }
-// The new book on the left (from the suggestions), the current number 3 on the right.
-// The arrows cross over: the new book goes right into the top 3, the old one comes back left.
+// The new book lands on top of the one it replaces, which sits back behind it, with a swap badge at the corner.
 function swapPicture({ out, in: book, number }) {
-  return [
-    el("div", { class: "swap-slot new" }, coverNode(book.cover_url, book.title, "cover cover-md")),
-    el("span", { class: "swap-arrows", "aria-hidden": "true" }, swapArrow(), swapArrow(true)),
-    el("div", { class: "swap-slot out" }, coverNode(out.cover_url, out.title, "cover cover-md"),
+  return [el("div", { class: "swap-stack" },
+    el("div", { class: "swap-slot out" }, coverNode(out.cover_url, out.title, "cover cover-md")),
+    el("div", { class: "swap-slot new" }, coverNode(book.cover_url, book.title, "cover cover-md"),
       el("span", { class: "swap-num", text: String(number) })),
-  ];
+    el("span", { class: "swap-badge", "aria-hidden": "true" }, swapIcon()))];
 }
 $("confirm").addEventListener("click", (e) => {
   // Clicking the backdrop cancels.
