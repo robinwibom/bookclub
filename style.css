@@ -816,14 +816,16 @@ body.has-topbar { padding-bottom: 96px; }
 .choose-card { min-height: 120px; width: 100%; }
 .choose-card[aria-disabled="true"] { cursor: default; color: var(--ink-3); }
 .picker { width: min(520px, calc(100vw - 32px)); }
-.picker-note { margin: 6px 0 14px; color: var(--ink-2); font-size: 14px; }
+.picker h2 { margin-bottom: 14px; }
 .picker-list { display: flex; flex-direction: column; gap: 6px; max-height: min(52vh, 440px); overflow-y: auto; margin: 0 -6px; padding: 2px 6px; }
 .pick {
   display: flex; flex-direction: row; align-items: center; gap: 12px; padding: 8px 10px;
   border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
-  font-weight: 400; color: var(--ink);
+  font-weight: 400; color: var(--ink); position: relative;
   transition: border-color 150ms ease, background-color 150ms ease;
 }
+/* The radio is hidden inside its row. Positioned against the dialog instead, the
+   off-screen ones stretched the dialog's own scroll area and it scrolled away. */
 .pick input { position: absolute; opacity: 0; pointer-events: none; }
 .pick:has(input:checked) { border-color: var(--star); background: var(--star-soft); }
 .pick:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
