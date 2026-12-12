@@ -101,7 +101,7 @@ const afterRender = [];
 async function load() {
   const [booksRes, marksRes, whoRes, ranksRes, scoresRes, ratingsRes] = await Promise.all([
     db.from("books")
-      .select("id,title,author,pages,description,link,cover_url,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url")
+      .select("id,title,author,pages,description,link,cover_url,cover_color,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url")
       .is("deleted_at", null)
       .order("created_at", { ascending: true }),
     db.from("read_marks").select("device_id,book_id"),
@@ -614,8 +614,12 @@ function readingCard(book) {
         onclick: () => openSheet(book.id),
       })
     : null;
-  return el("article", { class: "book book-reading" + (openBtn ? " can-open" : ""), "data-id": book.id },
-    readingGlow(book),
+  const colour = /^#[0-9a-f]{6}$/.test(book.cover_color ?? "") ? book.cover_color : null;
+  if (book.cover_color == null) pickCoverColour(book);
+  return el("article", {
+      class: "book book-reading tinted" + (openBtn ? " can-open" : ""), "data-id": book.id,
+      style: colour ? `--cover: ${colour}` : null,
+    },
     openBtn,
     coverNode(book.cover_url, book.title, "cover cover-lg"),
     el("div", { class: "book-body" },
@@ -636,18 +640,20 @@ function readingWeek(startedAt) {
   return `Week ${Math.floor(days / 7) + 1}`;
 }
 
-// A heavily blurred copy of the cover behind the card, so the card takes on
-// the book's own colours. It fades in once the image is there, never pops.
-function readingGlow(book) {
-  if (!isCoverUrl(book.cover_url)) return null;
-  const img = el("img", { src: book.cover_url, alt: "" });
-  const glow = el("div", { class: "reading-glow", "aria-hidden": "true" }, img);
-  if (!img.complete) {
-    glow.classList.add("waiting");
-    img.addEventListener("load", () => glow.classList.remove("waiting"), { once: true });
-    img.addEventListener("error", () => glow.remove(), { once: true });
-  }
-  return glow;
+// The card takes its colour from the cover. The colour is picked once on the
+// server and stored on the book; until then the card shows its plain dark colour
+// and eases into the cover's when it arrives. Asked at most once per visit.
+const colourAsked = new Set();
+async function pickCoverColour(book) {
+  if (!isCoverUrl(book.cover_url) || colourAsked.has(book.id)) return;
+  colourAsked.add(book.id);
+  const { data, error } = await db.functions.invoke("cover-color", { body: { book_id: book.id } });
+  if (error || !data?.ok) return;
+  const b = state.books.find((x) => x.id === book.id);
+  if (!b || b.cover_url !== book.cover_url) return;
+  b.cover_color = data.cover_color;
+  const card = document.querySelector(`.book-reading[data-id="${book.id}"]`);
+  if (card && /^#[0-9a-f]{6}$/.test(data.cover_color)) card.style.setProperty("--cover", data.cover_color);
 }
 
 function chevronIcon() {
