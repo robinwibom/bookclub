@@ -600,6 +600,13 @@ function renderSheet() {
 // The description, from Hardcover or typed in. A long one opens
 // with "Show more"; the choice holds while the sheet re-renders.
 let aboutOpenFor = null;
+// On a phone the read sheet is about rating, so its About the book is left out.
+function readAbout(book) {
+  const about = aboutBook(book);
+  about?.classList.add("read-about");
+  return about;
+}
+
 function aboutBook(book) {
   if (!book.description) return null;
   const long = book.description.length > 420;
@@ -1280,11 +1287,8 @@ function renderReadSheet(book) {
     ? el("p", { class: "finished" }, finishedText, finishedText && skip ? el("span", { "aria-hidden": "true", text: " · " }) : null, skip)
     : null;
 
-  const actions = step === "pick" && prompt
-    ? el("div", { class: "rate-actions" },
-        el("button", { class: "btn btn-quiet", type: "button", "data-key": "rate-later",
-          onclick: () => { rememberLater(book.id); closeSheet(); } }, "Later"))
-    : step === "result" && prompt
+  // No Later button: closing the prompt (a tap outside, a swipe, Escape) counts as later.
+  const actions = step === "result" && prompt
       ? el("div", { class: "rate-actions" },
           el("button", { class: "btn btn-primary", type: "button", "data-key": "rate-done", onclick: closeSheet }, "Done"))
       : null;
@@ -1306,7 +1310,7 @@ function renderReadSheet(book) {
     ),
     rate,
     actions,
-    prompt ? null : aboutBook(book),
+    prompt ? null : readAbout(book),
   ].filter(Boolean));
   if (focusKey) sheetEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
 }

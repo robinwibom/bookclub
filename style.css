@@ -929,6 +929,7 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
 /* ---------- ratings ---------- */
 
 .sheet-meta .finished { margin: 6px 0 0; font-size: 13px; color: var(--ink-3); }
+@media (max-width: 719px) { .read-about { display: none; } }
 .meta-skip {
   font: inherit; color: var(--ink-2); background: none; border: 0; cursor: pointer;
   padding: 12px 6px; margin: -12px -6px; border-radius: 6px;
