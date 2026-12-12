@@ -1933,9 +1933,12 @@ async function lookupHardcover(book) {
 
 // A modal that spells out what a move does. Cancel has focus, so a stray
 // Enter or tap never moves a book.
-function confirmMove({ title, points, ok }) {
+function confirmMove({ title, points, ok, swap }) {
   const dialog = $("confirm");
   $("confirm-title").textContent = title;
+  // A swap draws the result: the new book in slot 3, the old one back among the suggestions.
+  $("confirm-swap").replaceChildren(...(swap ? swapPicture(swap) : []));
+  $("confirm-swap").hidden = !swap;
   $("confirm-list").replaceChildren(...points.map((p) => el("li", { text: p })));
   $("confirm-ok").textContent = ok;
   dialog.returnValue = "";
@@ -1944,6 +1947,24 @@ function confirmMove({ title, points, ok }) {
   return new Promise((resolve) => {
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true });
   });
+}
+const SWAP_ICON = "M4 11a8 8 0 0 1 14-4.5M19 3v4h-4M20 13a8 8 0 0 1-14 4.5M5 21v-4h4";
+function swapIcon() {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  for (const [k, v] of Object.entries({ width: 26, height: 26, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": "2.6", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  const p = document.createElementNS(SVG_NS, "path");
+  p.setAttribute("d", SWAP_ICON);
+  svg.append(p);
+  return svg;
+}
+// The new book lands on top of the one it replaces, which sits back behind it, with a swap badge at the corner.
+function swapPicture({ out, in: book, number }) {
+  return [el("div", { class: "swap-stack" },
+    el("div", { class: "swap-slot out" }, coverNode(out.cover_url, out.title, "cover cover-md")),
+    el("div", { class: "swap-slot new" }, coverNode(book.cover_url, book.title, "cover cover-md"),
+      el("span", { class: "swap-num", text: String(number) })),
+    el("span", { class: "swap-badge", "aria-hidden": "true" }, swapIcon()))];
 }
 $("confirm").addEventListener("click", (e) => {
   // Clicking the backdrop cancels.
@@ -2173,6 +2194,7 @@ async function offerReplace(list, book) {
     title: `Replace ${third.title}?`,
     points: [`${book.title} becomes your number ${TOP}.`, `${third.title} goes back to the suggestions.`],
     ok: "Replace",
+    swap: { keep: list.slice(0, TOP - 1).map((id) => state.books.find((b) => b.id === id)).filter(Boolean), out: third, in: book, number: TOP },
   });
   if (!ok || myRanking()[TOP - 1] !== third.id) return;
   if (rankSheet.open) {

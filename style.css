@@ -610,6 +610,8 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .read-tile .since { margin: 2px 0 0; color: var(--ink-3); font-weight: 400; font-size: 12px; }
 .cover-sm { width: 40px; height: 60px; font-size: 9px; padding: 3px; }
 .cover-sm > span { -webkit-line-clamp: 4; }
+.cover-md { width: 64px; height: 96px; font-size: 11px; padding: 4px; }
+.cover-md > span { -webkit-line-clamp: 5; }
 
 /* ---------- rank badge on a card ---------- */
 
@@ -832,6 +834,25 @@ body.has-topbar { padding-bottom: 96px; }
   @starting-style { opacity: 0; }
 }
 .confirm h2 { font-size: 21px; font-weight: var(--title-weight); line-height: 1.25; overflow-wrap: anywhere; }
+.confirm-swap { display: flex; justify-content: center; margin: 14px 0 22px; }
+.confirm-swap[hidden] { display: none; }
+.swap-stack { position: relative; width: 170px; height: 150px; }
+.swap-slot { position: absolute; width: 80px; height: 120px; }
+.swap-slot .cover { width: 80px; height: 120px; font-size: 12px; }
+.swap-slot.out { left: 0; top: 18px; transform: rotate(-7deg); }
+.swap-slot.out .cover { opacity: 0.5; filter: saturate(0.5); }
+.swap-slot.new { left: 62px; top: 0; transform: rotate(4deg); }
+.swap-slot.new .cover { outline: 2px solid var(--star); outline-offset: 3px; }
+.swap-num {
+  position: absolute; left: -8px; bottom: -8px; width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 14px; font-weight: 700;
+  background: var(--star); color: var(--on-star); box-shadow: 0 0 0 2px var(--surface);
+}
+.swap-badge {
+  position: absolute; left: 112px; top: 92px; width: 44px; height: 44px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--star); color: var(--on-star);
+  box-shadow: 0 0 0 3px var(--surface);
+}
 .confirm-list { margin: 12px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 15px; }
 .confirm-list li + li { margin-top: 4px; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
