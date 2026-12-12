@@ -388,6 +388,8 @@ declare
   any_name boolean := false;
 begin
   if auth.uid() is null then return json_build_object('ok', false, 'error', 'NOT_SIGNED_IN'); end if;
+  -- Find the account first, so a wrong guess never counts against someone
+  -- else who shares the name.
   for acc in
     select m.* from public.members m
     where exists (select 1 from public.club_members cm where cm.member_id = m.id and lower(btrim(cm.display_name)) = clean)
@@ -399,12 +401,13 @@ begin
       found_one := acc.id;
       exit;
     end if;
-    update public.members
-       set failed_attempts = case when failed_attempts + 1 >= 5 then 0 else failed_attempts + 1 end,
-           locked_until = case when failed_attempts + 1 >= 5 then now() + interval '15 minutes' else locked_until end
-     where id = acc.id;
   end loop;
   if found_one is null then
+    update public.members m
+       set failed_attempts = case when failed_attempts + 1 >= 5 then 0 else failed_attempts + 1 end,
+           locked_until = case when failed_attempts + 1 >= 5 then now() + interval '15 minutes' else locked_until end
+     where (m.locked_until is null or m.locked_until <= now())
+       and exists (select 1 from public.club_members cm where cm.member_id = m.id and lower(btrim(cm.display_name)) = clean);
     return json_build_object('ok', false, 'error', case when any_locked then 'LOCKED' else 'WRONG_NAME_OR_PIN' end);
   end if;
   update public.members set failed_attempts = 0, locked_until = null where id = found_one;
@@ -417,7 +420,8 @@ $$;
 drop function public.join_member(text, text);
 
 -- Start a club. You manage it. Its address comes from the name.
-create or replace function public.create_club(p_name text, p_colour text, p_symbol text, p_display_name text default null)
+create or replace function public.create_club(p_name text, p_colour text, p_symbol text, p_display_name text default null,
+  p_pin text default null)
 returns json language plpgsql security definer set search_path = '' as $$
 declare
   me uuid := public.current_member();
@@ -428,8 +432,16 @@ declare
   you text := btrim(coalesce(p_display_name, ''));
   cid uuid;
 begin
-  if me is null then return json_build_object('ok', false, 'error', 'NO_MEMBER'); end if;
+  if auth.uid() is null then return json_build_object('ok', false, 'error', 'NOT_SIGNED_IN'); end if;
   if char_length(clean) < 1 or char_length(clean) > 40 then return json_build_object('ok', false, 'error', 'BAD_NAME'); end if;
+  -- New here: your name and a PIN make your account, as when joining.
+  if me is null then
+    if char_length(you) < 1 or char_length(you) > 30 then return json_build_object('ok', false, 'error', 'BAD_YOUR_NAME'); end if;
+    if coalesce(p_pin, '') !~ '^[0-9]{4}$' then return json_build_object('ok', false, 'error', 'BAD_PIN'); end if;
+    insert into public.members (name, pin_hash) values (you, extensions.crypt(p_pin, extensions.gen_salt('bf')))
+    returning id into me;
+    perform public.link_device(me);
+  end if;
   if you = '' then
     select display_name into you from public.club_members where member_id = me order by joined_at desc limit 1;
     you := coalesce(you, (select name from public.members where id = me));
@@ -474,11 +486,11 @@ $$;
 
 revoke execute on function public.my_clubs(), public.whoami(uuid), public.club_preview(text), public.club_invite(uuid),
   public.renew_invite(uuid), public.join_club(text, text, text), public.claim_member(text, text),
-  public.create_club(text, text, text, text),
+  public.create_club(text, text, text, text, text),
   public.update_club(uuid, text, text, text, text, text, text, text) from public, anon;
 grant execute on function public.my_clubs(), public.whoami(uuid), public.club_preview(text), public.club_invite(uuid),
   public.renew_invite(uuid), public.join_club(text, text, text), public.claim_member(text, text),
-  public.create_club(text, text, text, text),
+  public.create_club(text, text, text, text, text),
   public.update_club(uuid, text, text, text, text, text, text, text) to authenticated;
 
 -- ---------- the current book: moderators of its club ----------

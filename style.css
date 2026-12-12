@@ -1637,3 +1637,152 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .meet-icon.closing { transform: rotate(180deg); }
 .meet-of { margin-left: auto; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .meet-reveal { align-self: flex-start; margin: -4px 0 0 -8px; }
+
+/* ---------- clubs: Your clubs, the club banner, create and join ---------- */
+
+/* A club's own colour, set per club. Text on it is always white or cream. */
+.club-hero, .club-tile, .invite-tile, .club-badge, .swatch, .symbol-pick { --club: #7a3e22; }
+
+/* The banner: two tilted rows of covers, tinted with the club colour, with a
+   darker foot so the name reads on any cover. */
+.banner-art { position: absolute; inset: 0; overflow: hidden; background: var(--club); }
+.banner-rows {
+  position: absolute; left: 0; top: -30px; display: flex; flex-direction: column; gap: 10px;
+  transform: rotate(-6deg); transform-origin: 0 0;
+}
+.banner-row { display: flex; gap: 10px; }
+.banner-row:nth-child(1) { margin-left: -30px; }
+.banner-row:nth-child(2) { margin-left: -80px; }
+.banner-row img { flex: none; object-fit: cover; border-radius: 4px; box-shadow: 0 6px 16px rgb(0 0 0 / 0.35); background: rgb(255 255 255 / 0.08); }
+.banner-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.banner-tint { position: absolute; inset: 0; background: var(--club); opacity: 0.55; }
+.banner-art.is-photo .banner-tint { opacity: 0.18; }
+.banner-scrim { position: absolute; inset: 0; background: linear-gradient(rgb(0 0 0 / 0.22), rgb(0 0 0 / 0) 28%, rgb(0 0 0 / 0) 45%, rgb(0 0 0 / 0.5)); }
+
+/* The badge: a symbol on the club colour, or a photo, in a circle. */
+.club-badge {
+  flex: none; width: var(--size, 44px); height: var(--size, 44px); border-radius: 50%; overflow: hidden;
+  display: grid; place-items: center; background: var(--club); color: #f3ead6;
+}
+.club-badge img { width: 100%; height: 100%; object-fit: cover; }
+.club-badge.ringed { box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.8); }
+
+/* White text and glyphs over covers carry a soft shadow so they stand out. */
+.club-hero h1, .club-title-small span, .club-tile-name { text-shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 2px 10px rgb(0 0 0 / 0.45); }
+
+/* Your clubs */
+.home { max-width: 1180px; margin: 0 auto; padding: 0 0 96px; }
+.home-top { padding-left: 20px; padding-right: 20px; }
+.club-list-home {
+  display: grid; gap: 14px; padding: 0 20px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+}
+.club-tile, .invite-tile {
+  position: relative; display: block; width: 100%; height: 128px; padding: 0; border: 0;
+  border-radius: 16px; overflow: hidden; text-align: left; color: #fff; font: inherit; cursor: pointer;
+  background: var(--club); box-shadow: 0 1px 2px rgb(40 30 20 / 0.08), 0 6px 18px rgb(40 30 20 / 0.12);
+  transition: transform 160ms var(--ease-out), box-shadow 200ms ease;
+}
+.club-tile:active { transform: scale(0.985); }
+@media (hover: hover) and (pointer: fine) { .club-tile:hover { box-shadow: var(--shadow-md); } }
+.club-tile .banner-tint, .invite-tile .banner-tint { opacity: 0.72; }
+.club-tile .banner-scrim, .invite-tile .banner-scrim { background: linear-gradient(rgb(0 0 0 / 0) 45%, rgb(0 0 0 / 0.55)); }
+.club-tile-text { position: absolute; left: 16px; right: 16px; bottom: 14px; display: flex; align-items: center; gap: 12px; }
+.club-tile-words { flex: 1; min-width: 0; }
+.club-tile-name { display: block; font-family: var(--serif); font-size: 21px; font-weight: 600; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.club-tile-sub { display: block; font-size: 14px; color: rgb(255 255 255 / 0.85); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.club-tile .card-chev { position: static; translate: none; flex: none; width: 16px; height: 16px; stroke: rgb(255 255 255 / 0.85); transition: translate 160ms var(--ease-out); }
+@media (hover: hover) and (pointer: fine) { .club-tile:hover .card-chev { translate: 3px 0; } }
+.club-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.club-cta {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 56px;
+  border: 1.5px dashed var(--line); border-radius: 16px; background: transparent; color: var(--ink);
+  font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+  transition: transform 160ms var(--ease-out), border-color 150ms ease, background-color 150ms ease;
+}
+.club-cta:active { transform: scale(0.985); }
+@media (hover: hover) and (pointer: fine) { .club-cta:hover { border-color: var(--ink-3); } }
+.welcome-actions { display: flex; flex-direction: column; gap: 10px; max-width: 340px; }
+.welcome-actions .btn { min-height: 48px; font-size: 16px; }
+
+/* Your profile: a cream circle with your initial. */
+.you-btn {
+  width: 44px; height: 44px; margin-right: -6px; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; background: none; cursor: pointer;
+  transition: transform 160ms var(--ease-out);
+}
+.you-btn:active { transform: scale(0.95); }
+.you-avatar { width: 32px; height: 32px; font-size: 14px; background: #f3ead6; color: #2a211b; box-shadow: 0 0 0 1px var(--line), var(--shadow-xs); }
+
+/* Inside a club: the banner is 156 px open and folds to a 68 px strip as you
+   scroll. It sticks 88 px up, so only its foot stays; --t (0 to 1, set from the
+   scroll) swaps the big name for a small centred one. */
+.club-hero {
+  --t: 0;
+  position: sticky; top: -88px; z-index: 30; height: 156px; color: #fff; margin-bottom: 22px;
+  box-shadow: 0 4px 14px rgb(40 30 20 / calc(0.16 * var(--t)));
+}
+.club-banner { position: absolute; inset: 0; }
+.club-hero .banner-tint { opacity: calc(0.55 + 0.19 * var(--t)); }
+.club-hero-inner { position: absolute; inset: 0; max-width: 1180px; margin: 0 auto; pointer-events: none; }
+.club-title-big {
+  position: absolute; left: 20px; right: 20px; bottom: 18px; display: flex; align-items: center; gap: 12px;
+  opacity: calc(1 - var(--t));
+}
+.club-title-big .club-badge { --size: 48px; box-shadow: 0 0 0 2px rgb(255 255 255 / 0.85); }
+.club-title-text { min-width: 0; }
+.club-hero h1 { font-size: 30px; font-weight: 600; line-height: 1.1; color: #fff; overflow-wrap: anywhere; }
+.club-meta { margin: 3px 0 0; font-size: 14px; color: rgb(255 255 255 / 0.85); }
+.club-title-small {
+  position: absolute; left: 64px; right: 64px; bottom: 14px; height: 40px;
+  display: flex; align-items: center; justify-content: center; opacity: var(--t);
+}
+.club-title-small span { font-family: var(--serif); font-size: 19px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Back and ··· stay where your thumb found them, centred on the folded strip. */
+.glyph-btn {
+  position: fixed; top: 12px; z-index: 31; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; background: none; color: #fff; cursor: pointer;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5)) drop-shadow(0 2px 8px rgb(0 0 0 / 0.4));
+  transition: transform 160ms var(--ease-out);
+}
+.glyph-btn:active { transform: scale(0.92); }
+.glyph-btn:focus-visible { outline: 2px solid #fff; outline-offset: 0; }
+.club-home { left: max(1px, calc((100vw - 1180px) / 2 + 1px)); }
+.club-menu-btn { right: max(1px, calc((100vw - 1180px) / 2 + 1px)); }
+.club-hero[hidden] ~ .glyph-btn, .club-hero[hidden] .glyph-btn { display: none; }
+
+/* The club menu and the Create or join sheet: rows with a round icon. */
+.club-nav-icon {
+  flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-right: 14px;
+  border-radius: 50%; background: var(--line); color: var(--ink);
+}
+.club-nav-text { flex: 1; }
+.club-name-field { margin-top: 22px; }
+
+/* Create, join, invite */
+.join-body { display: flex; flex-direction: column; gap: 14px; }
+.invite-tile { cursor: default; height: 112px; }
+.create-name { display: flex; align-items: flex-end; gap: 12px; }
+.create-name label { flex: 1; }
+.create-badge { flex: none; padding-bottom: 1px; }
+.swatches, .symbols { display: flex; flex-wrap: wrap; gap: 8px; }
+.swatch, .symbol-pick {
+  width: 36px; height: 36px; padding: 0; border-radius: 50%; cursor: pointer;
+  display: grid; place-items: center; transition: transform 160ms var(--ease-out), box-shadow 150ms ease;
+}
+.swatch { border: 0; background: var(--club); }
+.swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--club); }
+.symbol-pick { border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); }
+.symbol-pick[aria-checked="true"] { border-color: var(--club); background: var(--club); color: #f3ead6; }
+.swatch:active, .symbol-pick:active { transform: scale(0.92); }
+.invite-link { width: 100%; font-size: 14px; color: var(--ink-2); }
+.invite-actions { display: flex; gap: 8px; }
+.invite-code { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: 0.12em; font-variant-numeric: tabular-nums; }
+.sheet-remove.armed { color: #b3261e; }
+
+/* Club settings */
+.settings-preview { margin-bottom: 20px; pointer-events: none; }
+.settings-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 6px; }
+.settings-foot .profile-msg { flex: 1; margin: 0; }
+.settings-foot .btn:disabled { opacity: 0.4; cursor: default; }
