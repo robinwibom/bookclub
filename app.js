@@ -1015,7 +1015,6 @@ function meetDay(iso) {
   return meetDate.format(new Date(iso));
 }
 
-const unitWord = (m) => (m.unit === "chapters" ? "chapter" : "page");
 // Where a meeting starts: its own from, or just after the one before.
 function meetFrom(m, i, list) {
   if (m.from_n != null) return m.from_n;
@@ -1027,7 +1026,6 @@ function meetRange(m, i, list) {
   const word = m.unit === "chapters" ? "Chapters" : "Pages";
   return from >= m.to_n ? `${word.slice(0, -1)} ${m.to_n}` : `${word} ${from}–${m.to_n}`;
 }
-const meetTo = (m) => `To ${unitWord(m)} ${m.to_n}`;
 // The meeting to read for: the first one that isn't over (today still counts).
 const nextMeetingIndex = () => state.meetings.findIndex((m) => daysUntil(m.meets_at) >= 0);
 const askIsMine = (m) => m.ask === "task" && state.member && m.ask_member === state.member.id;
@@ -1092,7 +1090,7 @@ function meetTrack(book) {
   if (last.unit === "pages" && book.pages > last.to_n) pieces.push({ size: book.pages - last.to_n, cls: "rest" });
   return el("div", { class: "meet" },
     el("p", { class: "meet-head" },
-      el("span", { class: "meet-to", text: meetTo(m) }),
+      el("span", { class: "meet-to", text: meetRange(m, at, list) }),
       el("span", { class: "meet-day", text: meetDay(m.meets_at) })),
     el("div", { class: "meet-track", "aria-hidden": "true" },
       ...pieces.map((p) => el("span", { class: p.cls || null, style: `flex-grow: ${p.size}` }))),
