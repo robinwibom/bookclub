@@ -1904,12 +1904,22 @@ function confirmMove({ title, points, ok, swap }) {
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true });
   });
 }
+function swapArrow(back) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  for (const [k, v] of Object.entries({ width: 44, height: 20, viewBox: "0 0 44 20", fill: "none", stroke: "currentColor",
+    "stroke-width": "4.5", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  const p = document.createElementNS(SVG_NS, "path");
+  p.setAttribute("d", "M4 10h35M30 3l9 7-9 7");
+  svg.append(p);
+  if (back) svg.style.transform = "scaleX(-1)";
+  return svg;
+}
 // The new book on the left (from the suggestions), the current number 3 on the right.
 // The arrows cross over: the new book goes right into the top 3, the old one comes back left.
 function swapPicture({ out, in: book, number }) {
   return [
     el("div", { class: "swap-slot new" }, coverNode(book.cover_url, book.title, "cover cover-md")),
-    el("span", { class: "swap-arrows", "aria-hidden": "true" }, el("span", { text: "→" }), el("span", { text: "←" })),
+    el("span", { class: "swap-arrows", "aria-hidden": "true" }, swapArrow(), swapArrow(true)),
     el("div", { class: "swap-slot out" }, coverNode(out.cover_url, out.title, "cover cover-md"),
       el("span", { class: "swap-num", text: String(number) })),
   ];
