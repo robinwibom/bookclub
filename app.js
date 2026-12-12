@@ -1137,7 +1137,7 @@ async function skipRating(book, { close = true } = {}) {
 // `caption` replaces its text while nothing is picked, and `trailing` (the
 // Update button) sits at the end of that line.
 const RATE_WORDS = ["Didn't like it", "Didn't like it", "It was OK", "Liked it", "Really liked it", "Loved it"];
-function starControl(book, value, onPick, { caption = "Tap or drag the stars", trailing = null } = {}) {
+function starControl(book, value, onPick, { caption = "", trailing = null } = {}) {
   const stars = (cls) => el("span", { class: cls }, ...Array.from({ length: 5 }, () => starSvg(40)));
   const fill = stars("stars-fill");
   const num = el("span", { "aria-hidden": "true" });
@@ -1299,7 +1299,7 @@ function renderReadSheet(book) {
 
   byId("sheet-body").replaceChildren(...[
     more,
-    el("div", { class: "sheet-head" },
+    el("div", { class: "sheet-head read-head" },
       coverWithReaders(book, readers.get(book.id) || 0, "cover cover-lg sheet-cover", takeReadersReveal()),
       el("div", { class: "sheet-meta" },
         prompt ? el("p", { class: "since", text: "Just finished" }) : null,

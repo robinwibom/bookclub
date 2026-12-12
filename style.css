@@ -789,6 +789,10 @@ body.has-topbar { padding-bottom: 96px; }
 .sheet-head { display: flex; gap: 18px; align-items: flex-start; }
 /* Beats the small-screen .cover-lg size, so the glass label always fits. */
 .sheet-head .cover.sheet-cover { width: 112px; height: 168px; }
+/* A read book's cover only needs to be as tall as the lines beside it. */
+.read-head { align-items: center; }
+.read-head .cover.sheet-cover { width: 80px; height: 120px; }
+.read-head .sheet-meta { padding-top: 0; }
 .sheet-meta { flex: 1; min-width: 0; padding-top: 4px; display: flex; flex-direction: column; }
 .sheet-meta h2 { font-size: 24px; font-weight: var(--title-weight); line-height: 1.15; overflow-wrap: anywhere; }
 .sheet-meta .author { font-size: 15px; margin-top: 4px; }
