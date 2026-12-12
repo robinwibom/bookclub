@@ -282,7 +282,15 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 /* Title gets its own row. Pages is a short number, so it sits beside the
    author in a narrow column, on phones too. */
 .field-pair.author-pages { grid-template-columns: minmax(0, 1fr) 120px; }
-.link-field { display: flex; flex-direction: column; gap: 4px; }
+/* Folds away once a pasted link has found the book: height, the gap below
+   it and opacity ease out together, at the app's calm pace. */
+.link-field {
+  display: grid; grid-template-rows: 1fr; margin-bottom: 0;
+  transition: grid-template-rows 380ms cubic-bezier(0.33, 0, 0.2, 1), margin-bottom 380ms cubic-bezier(0.33, 0, 0.2, 1), opacity 240ms ease;
+}
+.link-inner { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+.link-field.folded { grid-template-rows: 0fr; margin-bottom: -12px; opacity: 0; }
+.link-field.folded > .link-inner { overflow: hidden; }
 /* Only shows while a pasted link is looked up, or when it can't be. */
 .link-status { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-3); }
 .link-status:empty { display: none; }
@@ -941,6 +949,7 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
   .btn, .rank-btn, .add-card, .form-card, .toast, .confirm, .topbar-btn, .account-btn { transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease; }
   .btn:active, .rank-btn:active, .add-card:active, .topbar-btn:active, .account-btn:active { transform: none; }
   .slot { transition: none; }
+  .link-field { transition: opacity 150ms ease; }
   .read-band.rise, .read-fade.rise { animation: reveal-fade 150ms ease both; }
 }
 
