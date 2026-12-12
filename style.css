@@ -1511,3 +1511,129 @@ html.theme-fade::view-transition-new(root) {
 .field-inline .btn.is-idle { opacity: 0; pointer-events: none; }
 .field-inline .btn.is-done { display: inline-flex; align-items: center; gap: 5px; background: transparent; border-color: transparent; color: var(--ink-2); box-shadow: none; }
 .field-inline .btn .check-icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* ---------- next meeting ---------- */
+
+/* On the Reading now card: the path through the book under the book itself,
+   one piece per meeting. Read pieces are soft gold, the stretch to read now
+   is gold, what's still to come is faint. */
+.book-reading.has-meet { flex-wrap: wrap; }
+.book-reading .meet { flex: 1 0 100%; min-width: 0; }
+.meet-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0 0 8px; font-size: 13px; }
+.meet-to { font-weight: 600; color: var(--cover-accent, var(--star)); }
+.meet-day { color: var(--cover-ink-2, var(--ink-2)); }
+.meet-track { display: flex; gap: 4px; }
+.meet-track > span { flex: 1 1 0; min-width: 6px; height: 6px; border-radius: 3px; background: rgb(255 255 255 / 0.14); }
+.meet-track > .done { background: rgb(226 200 143 / 0.5); }
+.meet-track > .now { background: var(--cover-accent, var(--star)); }
+.meet-track > .rest { background: rgb(255 255 255 / 0.07); }
+.meet-ask { display: flex; align-items: center; gap: 7px; margin: 10px 0 0; font-size: 13px; color: var(--cover-text, var(--ink-2)); }
+.meet-ask .meet-icon, .meet-ask .check-icon { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.meet-ask .check-icon { stroke-width: 1.8; }
+.book-reading .meet-ask.mine { color: var(--cover-accent); font-weight: 600; }
+/* The chevron stays beside the book, not halfway down the path. */
+.book-reading.has-meet .card-chev { top: calc(16px + 48px); }
+@media (min-width: 720px) {
+  .book-reading.has-meet .card-chev { top: calc(28px + 112px); }
+  .book-reading .meet { padding-top: 4px; }
+  .meet-head, .meet-ask { font-size: 14px; }
+}
+@media (min-width: 1080px) { .book-reading.has-meet .card-chev { top: calc(28px + 127px); } }
+
+/* In the sheet: every meeting of the book, the next one open. */
+.meet-list { margin-top: 22px; }
+.meet-label { margin: 0 0 8px; font-family: var(--sans); font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.meet-rows { list-style: none; margin: 0 -12px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.meet-row { border-radius: 12px; }
+.meet-row.now { background: var(--star-soft); }
+.meet-row-head {
+  display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 12px;
+  width: 100%; min-height: 48px; padding: 8px 12px; box-sizing: border-box;
+  font: inherit; font-size: 15px; text-align: left; color: var(--ink-2); background: transparent; border: 0; border-radius: 12px;
+}
+button.meet-row-head { cursor: pointer; transition: background-color 150ms ease; }
+@media (hover: hover) and (pointer: fine) { button.meet-row-head:hover { background: rgb(var(--shadow-rgb) / 0.05); } }
+button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.meet-row.now .meet-row-head { color: var(--ink); font-weight: 600; }
+.meet-row.done .meet-row-head { color: var(--ink-3); }
+.meet-range { font-size: 14px; font-weight: 400; }
+.meet-mark { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line); }
+.meet-mark .check-icon { width: 13px; height: 13px; fill: none; stroke: var(--ink-2); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.meet-row.done .meet-mark { background: var(--line); box-shadow: none; }
+.meet-row.now .meet-mark { background: var(--ink); box-shadow: inset 0 0 0 8px var(--star-soft); }
+.meet-row-body { display: flex; flex-direction: column; gap: 12px; padding: 0 12px 14px 50px; }
+.meet-row-body .meet-ask { margin: 0; font-size: 14px; color: var(--ink-2); }
+.meet-row-body .meet-ask.mine { color: var(--ink); font-weight: 600; }
+.meet-btn { min-height: 44px; }
+.meet-add { margin: 6px 0 0 -8px; }
+.meet-plan {
+  display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px;
+  font: inherit; font-size: 15px; font-weight: 500; color: var(--ink-2); cursor: pointer;
+  background: transparent; border: 1.5px dashed var(--line); border-radius: 14px;
+  transition: color 150ms ease, border-color 150ms ease;
+}
+@media (hover: hover) and (pointer: fine) { .meet-plan:hover { color: var(--ink); border-color: var(--ink-3); } }
+.meet-plan:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.finish-act.after-meet { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+
+/* Planning a meeting, and writing a quote: the sheet's body turns into a form. */
+.meet-form, .meet-quotes { display: flex; flex-direction: column; gap: 16px; padding-top: 12px; }
+.meet-form h2, .meet-quotes h2 { font-size: 22px; font-weight: var(--title-weight); }
+.meet-field { display: flex; flex-direction: column; gap: 8px; }
+.meet-field-label { font-size: 14px; font-weight: 500; color: var(--ink-2); }
+.meet-nums { display: flex; gap: 12px; }
+.meet-num { flex: 0 0 120px; }
+.meet-someone { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+.meet-people { display: flex; flex-wrap: wrap; gap: 8px; min-height: 40px; }
+.meet-person {
+  min-height: 40px; padding: 0 14px; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer;
+  color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 999px;
+  transition: background-color 150ms ease, color 150ms ease, transform 160ms var(--ease-out);
+}
+.meet-person:active { transform: scale(0.97); }
+.meet-person[aria-pressed="true"] { color: var(--bg); background: var(--ink); border-color: var(--ink); }
+.meet-person:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.meet-msg { margin: 0; min-height: 18px; }
+.meet-actions { margin-top: 0; }
+.meet-remove { margin-right: auto; }
+.quote-field textarea { font-family: var(--serif); font-size: 17px; line-height: 1.45; min-height: 128px; }
+.quote-page { flex: none; width: 120px; }
+.quote-waiting { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 14px; color: var(--ink-2); }
+.quote-faces { display: flex; }
+.quote-faces > span {
+  display: grid; place-items: center; width: 24px; height: 24px; margin-left: -6px; border-radius: 50%;
+  font-size: 11px; font-weight: 600; color: var(--ink-2); background: var(--star-soft); box-shadow: 0 0 0 2px var(--surface);
+}
+.quote-faces > span:first-child { margin-left: 0; }
+.quote-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; min-height: 60px; }
+.quote { padding: 14px 16px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line); }
+.quote.mine { background: var(--star-soft); border-color: transparent; }
+.quote blockquote { margin: 0 0 8px; font-family: var(--serif); font-size: 16px; line-height: 1.45; color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
+.quote-by { margin: 0; font-size: 13px; color: var(--ink-2); }
+@media (prefers-reduced-motion: reduce) { .meet-person, button.meet-row-head, .meet-plan { transition: none; } }
+
+/* The sheet's path: each piece a button, tall enough to tap. */
+.meet-label-row { display: flex; justify-content: space-between; align-items: baseline; }
+.meet-count { font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.meet-steps { display: flex; gap: 4px; margin: 0 0 10px; }
+.meet-step {
+  flex: 1 1 0; min-width: 18px; height: 40px; padding: 0; display: flex; align-items: center;
+  background: transparent; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.meet-step-bar { width: 100%; height: 8px; border-radius: 4px; background: var(--line); transition: height 200ms var(--ease-out), background-color 200ms ease; }
+.meet-step.done .meet-step-bar { background: color-mix(in srgb, var(--star) 35%, var(--line)); }
+.meet-step.now .meet-step-bar { background: var(--star); }
+.meet-step[aria-pressed="true"] .meet-step-bar { height: 14px; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--ink); }
+.meet-step:focus-visible { outline: none; }
+.meet-step:focus-visible .meet-step-bar { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus); }
+@media (hover: hover) and (pointer: fine) { .meet-step:hover .meet-step-bar { height: 12px; } }
+.meet-detail { display: flex; flex-direction: column; gap: 10px; min-height: 200px; box-sizing: border-box; padding: 16px; border-radius: 14px; background: var(--bg); position: relative; touch-action: pan-y; }
+.meet-detail.now { background: var(--star-soft); }
+.meet-detail-day { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; color: var(--ink-2); }
+.meet-detail-range { margin: 0; font-family: var(--serif); font-size: 24px; font-weight: 600; line-height: 1.15; color: var(--ink); }
+.meet-detail .meet-ask { margin: 0; font-size: 14px; color: var(--ink-2); }
+.meet-detail .meet-ask.mine { color: var(--ink); font-weight: 600; }
+.meet-change { position: absolute; top: 10px; right: 10px; }
+@media (prefers-reduced-motion: reduce) { .meet-step-bar { transition: none; } }
+.meet-icon.closing { transform: rotate(180deg); }
+.meet-of { margin-left: auto; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.meet-reveal { align-self: flex-start; margin: -4px 0 0 -8px; }

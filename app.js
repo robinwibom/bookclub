@@ -25,6 +25,9 @@ const state = {
   pending: new Set(),
   scores: new Map(),    // book id -> { average, ratings }, the club's score
   myRatings: new Map(), // book id -> { score, skipped }, this member's own
+  meetings: [],         // the current book's meetings, oldest first (book_sessions)
+  memberCount: 0,       // everyone with a name, for "3 of 6" quotes
+  meetView: null,       // inside the reading sheet: { kind: "plan" | "quote", id }
 };
 
 /* ---------- small helpers ---------- */
@@ -128,8 +131,20 @@ async function load() {
       .filter((r) => r.member_id === state.member.id)
       .map((r) => [r.book_id, { score: r.score == null ? null : Number(r.score), skipped: r.skipped }]));
   }
+  await loadMeetings();
   render();
   maybePromptRating();
+}
+
+// The meetings of the book being read. Extra, like scores: the board still
+// shows if they fail to load.
+async function loadMeetings() {
+  const now = current();
+  if (!now) { state.meetings = []; return; }
+  const { data, error } = await db.rpc("book_sessions", { p_book: now.id });
+  if (error || !data) return;
+  state.meetings = data.sessions || [];
+  state.memberCount = data.members || 0;
 }
 
 let reloadTimer;
@@ -146,6 +161,7 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "ranks" }, scheduleReload)
     .on("postgres_changes", { event: "*", schema: "public", table: "read_marks" }, scheduleReload)
     .on("postgres_changes", { event: "*", schema: "public", table: "ratings" }, scheduleReload)
+    .on("postgres_changes", { event: "*", schema: "public", table: "sessions" }, scheduleReload)
     .subscribe();
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") scheduleReload();
@@ -517,6 +533,8 @@ const sheet = bottomSheet(byId("sheet"), "sheet-grip", "sheet-close", () => {
   stopFinishHold();
   readMenuOpen = false;
   finishDone = false;
+  state.meetView = null;
+  state.meetSel = null;
   document.querySelector(`[data-key="open-${CSS.escape(id || "")}"]`)?.focus({ preventScroll: true });
 });
 const sheetEl = byId("sheet");
@@ -524,6 +542,7 @@ let sheetArmedRemove = false;
 
 function openSheet(id, { prompt = false } = {}) {
   state.sheetId = id;
+  state.meetView = null;
   state.sheetPrompt = prompt;
   sheetArmedRemove = false;
   readMenuOpen = false;
@@ -549,6 +568,8 @@ function takeReadersReveal() {
 function renderSheet() {
   // A live update mid-hold would redraw the Finished it button and drop the hold.
   if (!state.sheetId || rateDragging || finishTimer || finishDone) return;
+  // A live update mustn't wipe what someone is typing into a meeting or quote.
+  if (state.meetView?.typing) return;
   const book = state.books.find((b) => b.id === state.sheetId);
   if (!book) { if (sheet.open) closeSheet(); return; }
   syncBrowse(book);
@@ -808,8 +829,9 @@ function readingCard(book) {
     : null;
   const colour = /^#[0-9a-f]{6}$/.test(book.cover_color ?? "") ? book.cover_color : null;
   if (book.cover_color == null) pickCoverColour(book);
+  const meet = meetTrack(book);
   return el("article", {
-      class: "book book-reading tinted" + (openBtn ? " can-open" : ""), "data-id": book.id,
+      class: "book book-reading tinted" + (openBtn ? " can-open" : "") + (meet ? " has-meet" : ""), "data-id": book.id,
       style: colour ? `--cover: ${colour}` : null,
     },
     openBtn,
@@ -823,6 +845,7 @@ function readingCard(book) {
       ...bookText(book),
     ),
     openBtn ? chevronIcon() : null,
+    meet,
   );
 }
 
@@ -890,6 +913,8 @@ function stopFinishHold() {
 }
 
 function renderReadingSheet(book) {
+  if (state.meetView?.kind === "plan") { renderPlanSheet(book, state.meetView); return; }
+  if (state.meetView?.kind === "quote") { renderQuoteSheet(book, state.meetView); return; }
   const admin = isModerator();
   const since = book.started_at ? readingFor(book.started_at) : null;
   const hint = el("p", { class: "hold-hint", id: "finish-hint", "aria-live": "polite", text: "Hold to move it to Read" });
@@ -951,19 +976,442 @@ function renderReadingSheet(book) {
         pencilIcon(), el("span", { text: "Edit" }))
     : null;
 
+  // With meetings to show, the sheet is about the book, so the title leads and
+  // Finished it waits at the bottom. Without, it asks the one question.
+  const meetings = meetingsSection(book);
+  const ask = hold && !meetings;
   byId("sheet-body").replaceChildren(...[
     edit,
     el("div", { class: "finish-head" },
       coverNode(book.cover_url, book.title, "cover finish-cover"),
       el("div", { class: "finish-meta" },
-        el("h2", { id: "sheet-title", text: hold ? "Done with it?" : book.title }),
-        el("p", { class: "finish-sub", text: hold
+        el("h2", { id: "sheet-title", text: ask ? "Done with it?" : book.title }),
+        el("p", { class: "finish-sub", text: ask
           ? [book.title, since].filter(Boolean).join(" · ")
           : (book.started_at ? `Reading since ${fmt(dayMonth, book.started_at)}` : "Reading now") }),
       ),
     ),
-    hold ? el("div", { class: "finish-act" }, hold, hint) : null,
+    meetings,
+    hold ? el("div", { class: "finish-act" + (meetings ? " after-meet" : "") }, hold, hint) : null,
   ].filter(Boolean));
+}
+
+/* ---------- next meeting ---------- */
+
+// The book being read is split into meetings: when, how far to read, and an
+// optional ask (everyone brings a quote, or one person has a task). Anyone sees
+// them; moderators plan them. The card shows the path through the book with
+// the stretch to read now in gold; the sheet lists every meeting.
+
+const meetDate = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
+const meetTime = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+const daysUntil = (iso) => Math.round((dayStart(new Date(iso)) - dayStart(new Date())) / 86400000);
+
+// "Tonight", "Tomorrow" or "Fri 18 Dec". Near the day, the date turns into words.
+function meetDay(iso) {
+  const days = daysUntil(iso);
+  if (days === 0) return new Date(iso).getHours() >= 17 ? "Tonight" : "Today";
+  if (days === 1) return "Tomorrow";
+  return meetDate.format(new Date(iso));
+}
+
+// Where a meeting starts: its own from, or just after the one before.
+function meetFrom(m, i, list) {
+  if (m.from_n != null) return m.from_n;
+  const prev = list[i - 1];
+  return prev && prev.unit === m.unit ? prev.to_n + 1 : 1;
+}
+function meetRange(m, i, list) {
+  const from = meetFrom(m, i, list);
+  const word = m.unit === "chapters" ? "Chapters" : "Pages";
+  return from >= m.to_n ? `${word.slice(0, -1)} ${m.to_n}` : `${word} ${from}–${m.to_n}`;
+}
+// The meeting to read for: the first one that isn't over (today still counts).
+const nextMeetingIndex = () => state.meetings.findIndex((m) => daysUntil(m.meets_at) >= 0);
+const askIsMine = (m) => m.ask === "task" && state.member && m.ask_member === state.member.id;
+
+function meetDetail(d) {
+  return [d.meets_at ? meetDate.format(new Date(d.meets_at)) : null,
+    d.to ? `to ${d.unit === "chapters" ? "chapter" : "page"} ${d.to}` : null].filter(Boolean).join(" · ");
+}
+
+// Opening quote marks, or closing ones (the same marks turned around).
+function quoteIcon(closing = false) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "meet-icon" + (closing ? " closing" : ""));
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of ["M3 9.5c0-2.5 1-4 3-5M3 9.5h3v3H3z", "M9 9.5c0-2.5 1-4 3-5M9 9.5h3v3H9z"]) {
+    const p = document.createElementNS(SVG_NS, "path");
+    p.setAttribute("d", d);
+    svg.append(p);
+  }
+  return svg;
+}
+function personIcon() {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "meet-icon");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of ["M8 7.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z", "M3 13.5c.6-2.4 2.6-4 5-4s4.4 1.6 5 4"]) {
+    const p = document.createElementNS(SVG_NS, "path");
+    p.setAttribute("d", d);
+    svg.append(p);
+  }
+  return svg;
+}
+
+// One short line for the ask, on the card and in the sheet.
+function askLine(m, { counts = false } = {}) {
+  if (m.ask === "quote") {
+    if (m.shown) {
+      return el("p", { class: "meet-ask" }, quoteIcon(),
+        el("span", { text: m.quotes === 1 ? "1 quote" : `${m.quotes} quotes` }), quoteIcon(true));
+    }
+    const of = counts && state.memberCount ? ` · ${m.quotes} of ${state.memberCount}` : "";
+    if (m.mine) return el("p", { class: "meet-ask" }, checkIcon(), el("span", { text: "Your quote is in" + of }));
+    return el("p", { class: "meet-ask" }, quoteIcon(), el("span", { text: "Bring a quote" }), quoteIcon(true),
+      of ? el("span", { class: "meet-of", text: of.replace(" · ", "") }) : null);
+  }
+  if (m.ask === "task") {
+    const who = askIsMine(m) ? "You" : m.ask_name;
+    return el("p", { class: "meet-ask" + (askIsMine(m) ? " mine" : "") }, personIcon(),
+      el("span", { text: [who, m.ask_text].filter(Boolean).join(": ") }));
+  }
+  return null;
+}
+
+// The path through the book on the Reading now card: one piece per meeting,
+// what's been read soft, what to read now in gold, the rest faint.
+function meetTrack(book) {
+  const list = state.meetings;
+  const at = nextMeetingIndex();
+  if (!list.length || at < 0) return null;
+  const m = list[at];
+  const pieces = list.map((x, i) => ({
+    size: Math.max(1, x.to_n - meetFrom(x, i, list) + 1),
+    cls: i < at ? "done" : i === at ? "now" : "",
+  }));
+  const last = list[list.length - 1];
+  if (last.unit === "pages" && book.pages > last.to_n) pieces.push({ size: book.pages - last.to_n, cls: "rest" });
+  return el("div", { class: "meet" },
+    el("p", { class: "meet-head" },
+      el("span", { class: "meet-to", text: meetRange(m, at, list) }),
+      el("span", { class: "meet-day", text: meetDay(m.meets_at) })),
+    el("div", { class: "meet-track", "aria-hidden": "true" },
+      ...pieces.map((p) => el("span", { class: p.cls || null, style: `flex-grow: ${p.size}` }))),
+    askLine(m),
+  );
+}
+
+// The sheet's meetings: the same path as on the card, but each piece is a
+// button. Tap one (or swipe the details) to see that meeting: its date, its
+// pages and its ask. It opens on the meeting coming up. Looking back is rare,
+// so the card itself stays still and carries no controls.
+const MEET_EASE = "cubic-bezier(0.33, 0, 0.2, 1)";
+function meetingsSection(book) {
+  const list = state.meetings;
+  const plan = isModerator() && state.canWrite;
+  if (!list.length && !plan) return null;
+  const add = plan
+    ? el("button", { class: list.length ? "btn btn-quiet meet-add" : "meet-plan", type: "button", "data-key": "meet-add",
+        onclick: () => showMeetView({ kind: "plan", id: null }) },
+        list.length ? "+ Plan a meeting" : "Plan the next meeting")
+    : null;
+  if (!list.length) {
+    return el("section", { class: "meet-list", "aria-labelledby": "meet-label" },
+      el("h3", { class: "meet-label", id: "meet-label", text: "Next meeting" }), add);
+  }
+  const at = nextMeetingIndex();
+  if (state.meetSel == null || state.meetSel >= list.length) state.meetSel = at < 0 ? list.length - 1 : at;
+  const sel = state.meetSel;
+  const m = list[sel];
+  const st = (i) => (at < 0 || i < at ? "done" : i === at ? "now" : "next");
+
+  const steps = el("div", { class: "meet-steps", role: "group", "aria-label": "Meetings" },
+    ...list.map((x, i) => el("button", {
+      type: "button", class: `meet-step ${st(i)}`, "aria-pressed": String(i === sel), "data-key": `meet-step-${x.id}`,
+      "aria-label": `${meetDate.format(new Date(x.meets_at))}, ${meetRange(x, i, list)}`,
+      style: `flex-grow: ${Math.max(1, x.to_n - meetFrom(x, i, list) + 1)}`,
+      onclick: () => pickMeeting(i),
+    }, el("span", { class: "meet-step-bar" }))));
+
+  const when = new Date(m.meets_at);
+  // Quotes: add yours before the meeting; at the meeting a moderator shows
+  // everyone's; after it they stay open.
+  let act = null, reveal = null;
+  if (m.ask === "quote") {
+    const open = () => showMeetView({ kind: "quote", id: m.id });
+    if (m.shown) {
+      if (m.quotes) act = el("button", { class: "btn meet-btn", type: "button", "data-key": "meet-quote", onclick: open }, "See the quotes");
+    } else if (state.member) {
+      act = el("button", { class: "btn " + (m.mine ? "" : "btn-primary") + " meet-btn", type: "button", "data-key": "meet-quote", onclick: open },
+        m.mine ? "Your quote" : "Add your quote");
+    }
+    if (plan && !m.shown && m.quotes) {
+      reveal = el("button", { class: "btn btn-quiet meet-reveal", type: "button", "data-key": "meet-reveal",
+        onclick: () => {
+          if (state.meetRevealArmed !== m.id) { state.meetRevealArmed = m.id; renderSheet(); return; }
+          showQuotes(m);
+        } }, state.meetRevealArmed === m.id ? "Show them to everyone?" : "Show the quotes");
+    }
+  }
+  const detail = el("div", { class: "meet-detail" + (st(sel) === "now" ? " now" : ""), "aria-live": "polite" },
+    el("p", { class: "meet-detail-day" },
+      el("span", { text: `${st(sel) === "now" ? meetDay(m.meets_at) : meetDate.format(when)} · ${meetTime.format(when)}` })),
+    el("p", { class: "meet-detail-range", text: meetRange(m, sel, list) }),
+    askLine(m, { counts: true }),
+    act,
+    reveal,
+    plan ? el("button", { class: "btn btn-quiet btn-sm meet-change", type: "button", "data-key": "meet-change",
+      onclick: () => showMeetView({ kind: "plan", id: m.id }) }, "Change") : null,
+  );
+  swipeMeetings(detail);
+
+  return el("section", { class: "meet-list", "aria-labelledby": "meet-label" },
+    el("div", { class: "meet-label-row" },
+      el("h3", { class: "meet-label", id: "meet-label", text: "Meetings" }),
+      el("span", { class: "meet-count", text: `${sel + 1} of ${list.length}` })),
+    steps, detail, add);
+}
+
+async function showQuotes(m) {
+  state.meetRevealArmed = null;
+  const { error } = await db.rpc("show_quotes", { p_session: m.id });
+  if (error) { toast("Couldn't show the quotes. Try again."); renderSheet(); return; }
+  await loadMeetings();
+  render();
+  showMeetView({ kind: "quote", id: m.id });
+}
+
+// Switching slides the details a little toward where the tapped piece sits,
+// so later meetings come from the right and earlier ones from the left.
+function pickMeeting(i) {
+  const from = state.meetSel;
+  if (i === from || i < 0 || i >= state.meetings.length) return;
+  state.meetSel = i;
+  state.meetRevealArmed = null;
+  renderSheet();
+  const d = sheetEl.querySelector(".meet-detail");
+  sheetEl.querySelector(`.meet-step[aria-pressed="true"]`)?.focus({ preventScroll: true });
+  if (!d) return;
+  const dx = reduceMotion.matches ? 0 : (i > from ? 14 : -14);
+  d.animate({ opacity: [0, 1], transform: [`translateX(${dx}px)`, "none"] }, { duration: 240, easing: MEET_EASE });
+}
+
+function swipeMeetings(node) {
+  let x0 = null, y0 = 0;
+  node.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !e.target.closest("button")) { x0 = e.clientX; y0 = e.clientY; } });
+  node.addEventListener("pointerup", (e) => {
+    if (x0 == null) return;
+    const dx = e.clientX - x0, dy = e.clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) pickMeeting(state.meetSel + (dx < 0 ? 1 : -1));
+  });
+  node.addEventListener("pointercancel", () => { x0 = null; });
+}
+
+function showMeetView(view) {
+  state.meetView = view;
+  renderSheet();
+  sheetEl.querySelector("#sheet-body input, #sheet-body textarea, #sheet-body .btn-primary")?.focus({ preventScroll: true });
+}
+function backToMeetings() {
+  state.meetView = null;
+  renderSheet();
+}
+
+// "2026-12-18T19:00" for a datetime-local field, in local time.
+function localInput(d) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+let meetMembers = null;
+async function loadMeetMembers() {
+  if (meetMembers) return meetMembers;
+  const { data, error } = await db.rpc("session_members");
+  if (error) return [];
+  meetMembers = data || [];
+  return meetMembers;
+}
+
+// Plan a meeting, or change one. From starts where the last meeting ended, and
+// a new meeting lands two weeks after the last, at the same time.
+function renderPlanSheet(book, view) {
+  const list = state.meetings;
+  const editing = view.id ? list.find((m) => m.id === view.id) : null;
+  if (view.id && !editing) { backToMeetings(); return; }
+  const last = list[list.length - 1];
+  if (!view.draft) {
+    let when;
+    if (editing) when = new Date(editing.meets_at);
+    else if (last) when = new Date(new Date(last.meets_at).getTime() + 14 * 86400000);
+    else { when = new Date(); when.setDate(when.getDate() + 14); when.setHours(19, 0, 0, 0); }
+    const src = editing || {};
+    view.draft = {
+      when: localInput(when),
+      unit: src.unit || last?.unit || "pages",
+      from: editing ? meetFrom(editing, list.indexOf(editing), list) : last ? last.to_n + 1 : 1,
+      to: src.to_n ?? "",
+      ask: src.ask || "none",
+      member: src.ask_member || null,
+      text: src.ask_text || "",
+    };
+  }
+  const d = view.draft;
+  view.typing = true;
+  const msg = el("p", { class: "field-error meet-msg", role: "status", text: view.error || "" });
+  const seg = (opts, key, cls = "") => el("div", { class: "seg " + cls, role: "group" },
+    ...opts.map(([value, label]) => el("button", { type: "button", "aria-pressed": String(d[key] === value),
+      onclick: () => { d[key] = value; renderPlanSheet(book, view); } }, label)));
+  const num = (key, label) => el("label", { class: "meet-num" }, label,
+    el("input", { type: "number", inputmode: "numeric", min: "1", value: String(d[key] ?? ""),
+      oninput: (e) => { d[key] = e.target.value; } }));
+
+  let someone = null;
+  if (d.ask === "task") {
+    const people = el("div", { class: "meet-people", role: "group", "aria-label": "Who" });
+    const fill = (members) => people.replaceChildren(...members.map((p) => el("button", {
+      type: "button", class: "meet-person", "aria-pressed": String(d.member === p.id),
+      onclick: () => { d.member = p.id; renderPlanSheet(book, view); } }, p.name)));
+    if (meetMembers) fill(meetMembers);
+    else loadMeetMembers().then((m) => { if (state.meetView === view) fill(m); });
+    someone = el("div", { class: "meet-someone" }, people,
+      el("label", {}, "To do", el("input", { type: "text", maxlength: "80", value: d.text, placeholder: "Lead the talk",
+        oninput: (e) => { d.text = e.target.value; } })));
+  }
+
+  let removing = view.removing;
+  const remove = editing ? el("button", { class: "btn btn-quiet meet-remove", type: "button", "data-key": "meet-remove",
+    onclick: () => {
+      if (!view.removing) { view.removing = true; renderPlanSheet(book, view); return; }
+      removeMeeting(book, editing, view);
+    } }, removing ? "Remove it?" : "Remove") : null;
+
+  byId("sheet-body").replaceChildren(
+    el("form", { class: "meet-form", onsubmit: (e) => { e.preventDefault(); saveMeeting(book, editing, view); } },
+      el("h2", { id: "sheet-title", text: editing ? "Meeting" : "Next meeting" }),
+      el("label", {}, "When", el("input", { type: "datetime-local", required: true, value: d.when,
+        oninput: (e) => { d.when = e.target.value; } })),
+      el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Read" }),
+        seg([["pages", "Pages"], ["chapters", "Chapters"]], "unit"),
+        el("div", { class: "meet-nums" }, num("from", "From"), num("to", "To"))),
+      el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Ask" }),
+        seg([["none", "Nothing"], ["quote", "A quote"], ["task", "Someone"]], "ask", "seg-3"), someone),
+      msg,
+      el("div", { class: "form-actions meet-actions" }, remove,
+        el("button", { class: "btn btn-quiet", type: "button", onclick: backToMeetings }, "Cancel"),
+        el("button", { class: "btn btn-primary", type: "submit", disabled: view.saving || null }, "Save")),
+    ),
+  );
+}
+
+async function saveMeeting(book, editing, view) {
+  const d = view.draft;
+  const from = parseInt(d.from, 10) || null;
+  const to = parseInt(d.to, 10);
+  const when = d.when ? new Date(d.when) : null;
+  const fail = (text) => { view.error = text; renderPlanSheet(book, view); };
+  if (!when || Number.isNaN(+when)) return fail("Pick a day and time.");
+  if (!to || to < 1) return fail(`Say which ${d.unit === "chapters" ? "chapter" : "page"} to read to.`);
+  if (from && from > to) return fail("From comes before To.");
+  if (d.ask === "task" && !d.member) return fail("Pick who.");
+  view.error = "";
+  view.saving = true;
+  renderPlanSheet(book, view);
+  const { error } = await db.rpc("save_session", {
+    p_session: editing?.id ?? null, p_book: book.id, p_meets_at: when.toISOString(), p_unit: d.unit,
+    p_from: from, p_to: to, p_ask: d.ask, p_ask_member: d.ask === "task" ? d.member : null,
+    p_ask_text: d.ask === "task" ? d.text.trim() || null : null,
+  });
+  view.saving = false;
+  if (error) return fail(String(error.message).includes("NOT_ALLOWED") ? "Only moderators can plan meetings." : "Couldn't save. Try again.");
+  await loadMeetings();
+  state.meetView = null;
+  render();
+  renderSheet();
+}
+
+async function removeMeeting(book, m, view) {
+  const { error } = await db.rpc("remove_session", { p_session: m.id });
+  if (error) { view.error = "Couldn't remove it. Try again."; view.removing = false; renderPlanSheet(book, view); return; }
+  await loadMeetings();
+  state.meetView = null;
+  render();
+  renderSheet();
+}
+
+// Bring a quote: write yours, and only then read everyone else's.
+function renderQuoteSheet(book, view) {
+  const m = state.meetings.find((x) => x.id === view.id);
+  if (!m || m.ask !== "quote") { backToMeetings(); return; }
+  // Open quotes: everyone's. Before that: yours alone, once it's in.
+  const showList = m.shown || (m.mine && !view.editing);
+  if (showList) {
+    view.typing = false;
+    if (!view.quotes) {
+      db.rpc("session_quotes", { p_session: m.id }).then(({ data }) => {
+        if (state.meetView !== view) return;
+        view.quotes = data || [];
+        renderQuoteSheet(book, view);
+      });
+    }
+    const others = Math.max(0, m.quotes - 1);
+    byId("sheet-body").replaceChildren(
+      el("div", { class: "meet-quotes" },
+        el("h2", { id: "sheet-title", text: m.shown ? "Quotes" : "Your quote" }),
+        el("ol", { class: "quote-list", "aria-busy": view.quotes ? null : "true" },
+          ...(view.quotes || []).map((q) => el("li", { class: "quote" + (q.mine ? " mine" : "") },
+            el("blockquote", { text: q.text }),
+            el("p", { class: "quote-by", text: [q.mine ? "You" : q.name, q.page ? `p. ${q.page}` : null].filter(Boolean).join(" · ") })))),
+        !m.shown && others ? el("p", { class: "quote-waiting" },
+          el("span", { class: "quote-faces", "aria-hidden": "true" },
+            ...(m.quoted_by || []).filter((n) => n !== state.member?.name).slice(0, 4).map((n) => el("span", { text: n.slice(0, 1).toUpperCase() }))),
+          el("span", { text: others === 1 ? "1 more waiting" : `${others} more waiting` })) : null,
+        el("div", { class: "form-actions meet-actions" },
+          m.shown ? null : el("button", { class: "btn btn-quiet", type: "button", onclick: () => {
+            const own = (view.quotes || []).find((q) => q.mine);
+            Object.assign(view, { editing: true, text: own?.text || "", page: own?.page ?? "" });
+            renderQuoteSheet(book, view);
+          } }, "Change yours"),
+          el("button", { class: "btn", type: "button", onclick: backToMeetings }, "Done")),
+      ),
+    );
+    return;
+  }
+  view.typing = true;
+  const msg = el("p", { class: "field-error meet-msg", role: "status", text: view.error || "" });
+  byId("sheet-body").replaceChildren(
+    el("form", { class: "meet-form", onsubmit: async (e) => {
+        e.preventDefault();
+        const text = (view.text || "").trim();
+        if (!text) { view.error = "Write the quote first."; renderQuoteSheet(book, view); return; }
+        const { error } = await db.rpc("set_quote", { p_session: m.id, p_text: text, p_page: parseInt(view.page, 10) || null });
+        if (error) { view.error = "Couldn't add it. Try again."; renderQuoteSheet(book, view); return; }
+        await loadMeetings();
+        Object.assign(view, { editing: false, quotes: null, error: "", typing: false });
+        render();
+        renderSheet();
+      } },
+      el("h2", { id: "sheet-title", text: "Your quote" }),
+      el("label", { class: "quote-field" }, el("span", { class: "sr-only", text: "Quote" }),
+        el("textarea", { rows: "5", maxlength: "500", oninput: (e) => { view.text = e.target.value; } }, view.text || "")),
+      el("label", { class: "meet-num quote-page" }, "Page",
+        el("input", { type: "number", inputmode: "numeric", min: "1", value: String(view.page ?? ""), oninput: (e) => { view.page = e.target.value; } })),
+      !m.mine && m.quotes ? el("p", { class: "quote-waiting" },
+        el("span", { class: "quote-faces", "aria-hidden": "true" },
+          ...(m.quoted_by || []).slice(0, 4).map((n) => el("span", { text: n.slice(0, 1).toUpperCase() }))),
+        el("span", { text: m.quotes === 1 ? "1 quote waiting" : `${m.quotes} quotes waiting` })) : null,
+      msg,
+      el("div", { class: "form-actions meet-actions" },
+        el("button", { class: "btn btn-quiet", type: "button", onclick: () => {
+          if (m.mine) { view.editing = false; renderQuoteSheet(book, view); } else backToMeetings();
+        } }, "Cancel"),
+        el("button", { class: "btn btn-primary", type: "submit" }, m.mine ? "Save" : "Add quote")),
+    ),
+  );
 }
 
 function pencilIcon() {
@@ -2533,6 +2981,9 @@ function historyText(r) {
     pin_reset: ["reset the PIN for", d.member],
     member_removed: ["removed", d.member],
     picks_cleared: ["cleared everyone's top 3"],
+    session_planned: ["planned a meeting for", book, meetDetail(d)],
+    session_changed: ["changed a meeting for", book, meetDetail(d)],
+    session_removed: ["removed a meeting for", book, d.meets_at ? meetDate.format(new Date(d.meets_at)) : null],
   };
   const [verb, object, extra] = lines[r.action] || [r.action.replace(/_/g, " "), r.book ? book : null];
   return { verb, object, extra };
