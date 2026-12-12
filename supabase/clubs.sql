@@ -1027,7 +1027,7 @@ grant execute on function public.book_sessions(uuid), public.session_members(uui
 -- ---------- photos for badges and banners ----------
 -- A public bucket; each club's photos sit under its id, and only people who
 -- manage the club can add or replace them. The app shrinks a photo before it
--- uploads it (512 px for a badge, 1200 px wide for a banner).
+-- uploads it (512 px for a badge, 1600 px wide for a banner).
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('club-photos', 'club-photos', true, 1048576, array['image/jpeg', 'image/webp', 'image/png'])
