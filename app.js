@@ -1282,6 +1282,10 @@ function renderReadSheet(book) {
 
   const manage = state.canWrite && !prompt
     ? el("div", { class: "sheet-manage" },
+        state.member?.is_admin
+          ? el("button", { class: "btn btn-quiet", type: "button", "data-key": "sheet-move-back",
+              onclick: () => { const b = book; closeSheet(); setTimeout(() => openMoveBack(b), reduceMotion.matches ? 0 : 230); } }, "Move back")
+          : null,
         el("button", { class: "btn btn-quiet", type: "button", "data-key": "sheet-edit",
           onclick: () => { const b = book; closeSheet(); setTimeout(() => openForm(b), reduceMotion.matches ? 0 : 230); } }, "Edit"))
     : null;
@@ -1432,6 +1436,63 @@ async function finishReading(book, { confirmed: held = false } = {}) {
   }
   toast(`“${book.title}” moved to Read. Looking up its other rating…`);
   toast(`“${book.title}” moved to Read. ${(await lookupHardcover(book)).message}`);
+}
+
+// A read book can go back if it was moved to Read by mistake: back as the
+// current read (when nothing else is) or back among the suggestions.
+function openMoveBack(book) {
+  const reading = current();
+  const options = [
+    { to: "reading", title: "Reading now",
+      note: reading ? `“${reading.title}” is being read right now.` : "Back as the book the club is reading.",
+      off: !!reading },
+    { to: "suggested", title: "Suggestions", note: "Back among the suggestions for the next pick.", off: false },
+  ];
+  const first = options.find((o) => !o.off);
+  $("move-back-title").textContent = `Move “${book.title}” back`;
+  $("move-back-list").replaceChildren(...options.map((o) =>
+    el("label", { class: "pick" + (o.off ? " pick-off" : "") },
+      el("input", { type: "radio", name: "move-to", value: o.to, checked: o === first, disabled: o.off }),
+      el("span", { class: "pick-text" },
+        el("span", { class: "pick-title", text: o.title }),
+        el("span", { class: "pick-author", text: o.note }),
+      ),
+    )));
+  const dialog = $("move-back");
+  dialog.returnValue = "";
+  dialog.dataset.book = book.id;
+  dialog.showModal();
+  dialog.querySelector('input[name="move-to"]:checked')?.focus();
+}
+
+$("move-back-form").addEventListener("submit", (e) => {
+  if (e.submitter?.value !== "ok") return;
+  const to = $("move-back-form").querySelector('input[name="move-to"]:checked')?.value;
+  const book = state.books.find((b) => b.id === $("move-back").dataset.book);
+  if (book && to) queueMicrotask(() => moveBack(book, to));
+});
+$("move-back").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) e.currentTarget.close("cancel");
+});
+
+async function moveBack(book, to) {
+  if (!state.member?.is_admin || book.status !== "read") return;
+  if (to === "reading" && current()) return;
+  const snapshot = state.books;
+  const patch = to === "reading"
+    ? { status: "reading", started_at: book.started_at || new Date().toISOString(), finished_at: null }
+    : { status: "suggested", started_at: null, finished_at: null };
+  state.books = state.books.map((b) => (b.id === book.id ? { ...b, ...patch } : b));
+  render();
+  const { error } = await db.rpc("move_back", { p_book: book.id, p_to: to });
+  if (error) {
+    state.books = snapshot;
+    render();
+    toast(String(error.message).includes("ALREADY_READING") ? "Another book is being read now." : "Couldn't move the book. Try again.");
+    scheduleReload();
+    return;
+  }
+  toast(to === "reading" ? `“${book.title}” is back in Reading now.` : `“${book.title}” is back in the suggestions.`);
 }
 
 /* ---------- your top 3 ---------- */

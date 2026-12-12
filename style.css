@@ -833,6 +833,8 @@ body.has-topbar { padding-bottom: 96px; }
 .pick-title { font-family: var(--serif); font-size: 16px; font-weight: var(--title-weight); line-height: 1.25; overflow-wrap: anywhere; }
 .pick-author { font-size: 13px; color: var(--ink-2); }
 .pick .read-tag { margin: 4px 0 0; }
+.pick-off { cursor: default; color: var(--ink-3); }
+.pick-off .pick-title, .pick-off .pick-author { color: var(--ink-3); }
 .pick-stars { font-size: 14px; font-weight: 600; color: var(--star); white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (hover: hover) and (pointer: fine) {
   .pick:hover { border-color: var(--ink-3); }

@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261212-0200">
+  <link rel="stylesheet" href="style.css?v=20261212-0300">
 </head>
 <body>
   <header class="top">
@@ -240,11 +240,23 @@
     </form>
   </dialog>
 
+  <dialog id="move-back" class="confirm picker move-back" aria-labelledby="move-back-title">
+    <form id="move-back-form" method="dialog">
+      <h2 id="move-back-title"></h2>
+      <p class="picker-note">Moved to Read by mistake? Put it back where it belongs.</p>
+      <div id="move-back-list" class="picker-list" role="radiogroup" aria-labelledby="move-back-title"></div>
+      <div class="confirm-actions">
+        <button value="cancel" class="btn btn-quiet" type="submit" formnovalidate autofocus>Cancel</button>
+        <button value="ok" class="btn btn-primary" type="submit">Move it</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast" role="status" aria-live="polite" hidden>
     <span id="toast-text"></span>
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261212-0200"></script>
+  <script type="module" src="app.js?v=20261212-0300"></script>
 </body>
 </html>
