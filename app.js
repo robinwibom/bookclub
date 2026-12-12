@@ -1269,16 +1269,21 @@ function renderReadSheet(book) {
     trio,
   );
 
-  const actions = step === "pick"
+  // "I didn't read it" sits on the finish line under the title, so the rating
+  // box keeps only the stars and Vote.
+  const skip = step === "pick"
+    ? el("button", { class: "meta-skip", type: "button", "data-key": "rate-skip",
+        onclick: () => withMember(() => skipRating(book, { close: prompt })) }, "I didn't read it")
+    : null;
+  const finishedText = book.finished_at ? `Finished ${fmt(monthYear, book.finished_at)}` : null;
+  const finishedLine = finishedText || skip
+    ? el("p", { class: "finished" }, finishedText, finishedText && skip ? el("span", { "aria-hidden": "true", text: " · " }) : null, skip)
+    : null;
+
+  const actions = step === "pick" && prompt
     ? el("div", { class: "rate-actions" },
-        el("button", { class: "btn btn-quiet", type: "button", "data-key": "rate-skip",
-          onclick: () => withMember(() => skipRating(book, { close: prompt })) }, "I didn't read it"),
-        el("span", { class: "spacer" }),
-        prompt
-          ? el("button", { class: "btn btn-quiet", type: "button", "data-key": "rate-later",
-              onclick: () => { rememberLater(book.id); closeSheet(); } }, "Later")
-          : null,
-      )
+        el("button", { class: "btn btn-quiet", type: "button", "data-key": "rate-later",
+          onclick: () => { rememberLater(book.id); closeSheet(); } }, "Later"))
     : step === "result" && prompt
       ? el("div", { class: "rate-actions" },
           el("button", { class: "btn btn-primary", type: "button", "data-key": "rate-done", onclick: closeSheet }, "Done"))
@@ -1296,7 +1301,7 @@ function renderReadSheet(book) {
         prompt ? el("p", { class: "since", text: "Just finished" }) : null,
         el("h2", { id: "sheet-title", text: book.title }),
         authorLine(book),
-        book.finished_at ? el("p", { class: "finished", text: `Finished ${fmt(monthYear, book.finished_at)}` }) : null,
+        finishedLine,
       ),
     ),
     rate,
