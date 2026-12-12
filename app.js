@@ -13,7 +13,7 @@ const db = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
 
 const state = {
   me: null,          // this browser's anonymous user id
-  member: null,      // { id, name, is_admin } once this browser has a name
+  member: null,      // { id, name, role, own_books } once this browser has a name
   ranking: [],       // this member's top 3, book ids in order
   canWrite: false,
   books: [],
@@ -162,6 +162,14 @@ const finished = () => state.books
 
 // A book you suggested yourself, from this device or another one under your name.
 const isMine = (book) => book.added_by === state.me || !!state.member?.own_books?.includes(book.id);
+// Roles: reader (everyone), moderator (runs the current book, tidies
+// suggestions), admin (also sees who picked what, Members and History).
+// The database checks every one of these; the app only hides what won't work.
+const role = () => state.member?.role || (state.member?.is_admin ? "admin" : "reader");
+const isModerator = () => role() === "moderator" || role() === "admin";
+const isAdmin = () => role() === "admin";
+// Your own book, or any book for a moderator.
+const canEdit = (book) => state.canWrite && (isMine(book) || isModerator());
 // Suggestions you can put in your top 3: everyone's but your own.
 const rankable = () => suggestions().filter((b) => !isMine(b));
 
@@ -572,7 +580,8 @@ function renderSheet() {
       )
     : null;
 
-  const manage = state.canWrite
+  // Edit and Remove: your own suggestion, or any for a moderator.
+  const manage = canEdit(book)
     ? el("div", { class: "sheet-manage" },
         el("button", { class: "btn btn-quiet", type: "button", "data-key": "sheet-edit",
           onclick: () => { const b = book; closeSheet(); setTimeout(() => openForm(b), reduceMotion.matches ? 0 : 230); } }, "Edit"),
@@ -793,7 +802,7 @@ function readingCard(book) {
   const openBtn = state.canWrite
     ? el("button", {
         class: "card-open", type: "button", "data-key": `open-${book.id}`,
-        "aria-label": `${book.title}: ${state.member?.is_admin ? "finish or edit" : "edit"}`, "aria-haspopup": "dialog",
+        "aria-label": `${book.title}: ${isModerator() ? "finish or edit" : canEdit(book) ? "edit" : "details"}`, "aria-haspopup": "dialog",
         onclick: () => openSheet(book.id),
       })
     : null;
@@ -881,7 +890,7 @@ function stopFinishHold() {
 }
 
 function renderReadingSheet(book) {
-  const admin = state.member?.is_admin;
+  const admin = isModerator();
   const since = book.started_at ? readingFor(book.started_at) : null;
   const hint = el("p", { class: "hold-hint", id: "finish-hint", "aria-live": "polite", text: "Hold to move it to Read" });
   const fillLabel = el("span", { text: "Finished it" });
@@ -936,7 +945,7 @@ function renderReadingSheet(book) {
     );
   }
 
-  const edit = state.canWrite
+  const edit = canEdit(book)
     ? el("button", { class: "sheet-corner-edit", type: "button", "data-key": "sheet-edit",
         onclick: () => { const b = book; closeSheet(); setTimeout(() => openForm(b), reduceMotion.matches ? 0 : 230); } },
         pencilIcon(), el("span", { text: "Edit" }))
@@ -972,8 +981,8 @@ function pencilIcon() {
 
 function chooseCard() {
   const any = suggestions().length > 0;
-  // Only the admin, who sees the results, starts the next book.
-  if (!state.member?.is_admin) {
+  // Only moderators start the next book.
+  if (!isModerator()) {
     return el("div", { class: "add-card choose-card choose-quiet", "data-id": "choose" },
       el("span", { text: "Nothing being read right now. The next book is picked from everyone's top 3." }));
   }
@@ -1304,7 +1313,7 @@ function renderReadSheet(book) {
 
   // Moving back and editing are rare fixes for the member who finishes books,
   // so they sit behind a quiet corner button instead of on the sheet itself.
-  const more = state.canWrite && !prompt && state.member?.is_admin ? readMenu(book) : null;
+  const more = state.canWrite && !prompt && (isModerator() || canEdit(book)) ? readMenu(book) : null;
 
   byId("sheet-body").replaceChildren(...[
     more,
@@ -1332,7 +1341,7 @@ function setReadMenu(open) {
   readMenuOpen = open;
   readMenuEnter = open;
   renderSheet();
-  sheetEl.querySelector(open ? '[data-key="menu-move-back"]' : '[data-key="sheet-more"]')?.focus({ preventScroll: true });
+  sheetEl.querySelector(open ? '.sheet-menu-item' : '[data-key="sheet-more"]')?.focus({ preventScroll: true });
 }
 
 function readMenu(book) {
@@ -1346,10 +1355,10 @@ function readMenu(book) {
       onclick: () => setReadMenu(!readMenuOpen) }, dotsIcon()),
     readMenuOpen
       ? el("div", { class: "sheet-menu" + (enter ? " enter" : ""), role: "menu" },
-          el("button", { class: "sheet-menu-item", type: "button", role: "menuitem", "data-key": "menu-move-back",
-            onclick: () => leave(openMoveBack) }, "Move back"),
-          el("button", { class: "sheet-menu-item", type: "button", role: "menuitem", "data-key": "menu-edit",
-            onclick: () => leave(openForm) }, "Edit details"))
+          isModerator() ? el("button", { class: "sheet-menu-item", type: "button", role: "menuitem", "data-key": "menu-move-back",
+            onclick: () => leave(openMoveBack) }, "Move back") : null,
+          canEdit(book) ? el("button", { class: "sheet-menu-item", type: "button", role: "menuitem", "data-key": "menu-edit",
+            onclick: () => leave(openForm) }, "Edit details") : null)
       : null,
   );
 }
@@ -1415,11 +1424,11 @@ $("confirm").addEventListener("click", (e) => {
 // A book's score, 0 to 100, or a dash when nobody has picked it.
 const candidateScore = (score) => (score == null ? "–" : String(score));
 
-// Picker for the next book (admin only): suggestions in points order from
+// Picker for the next book (moderators): suggestions in points order from
 // everyone's top 3, the leader preselected. Nothing happens until "Start reading".
 async function openPicker() {
   const { readers } = tallies();
-  const { data, error } = await db.rpc("admin_results");
+  const { data, error } = await db.rpc(isAdmin() ? "admin_results" : "club_results");
   if (error) { toast("Couldn't load the results. Try again."); return; }
   // The results come in score order (ties go to more first picks); books they
   // don't know yet go last, newest first.
@@ -1463,7 +1472,7 @@ $("picker").addEventListener("click", (e) => {
 });
 
 async function startReading(book) {
-  if (!state.member?.is_admin || current()) return;
+  if (!isModerator() || current()) return;
   const snapshot = { books: state.books, ranking: state.ranking };
   const stamp = new Date().toISOString();
   state.books = state.books.map((b) =>
@@ -1487,7 +1496,7 @@ async function startReading(book) {
 }
 
 async function finishReading(book, { confirmed: held = false } = {}) {
-  if (!state.member?.is_admin) return;
+  if (!isModerator()) return;
   const confirmed = held || await confirmMove({
     title: `Finished “${book.title}”?`,
     points: [
@@ -1547,7 +1556,7 @@ $("move-back").addEventListener("click", (e) => {
 });
 
 async function moveBack(book, to) {
-  if (!state.member?.is_admin || book.status !== "read") return;
+  if (!isModerator() || book.status !== "read") return;
   if (to === "reading" && current()) return;
   const snapshot = state.books;
   const patch = to === "reading"
@@ -2115,32 +2124,31 @@ async function introFold() {
   introLeaving = false;
 }
 
-// "Not you?" Unlinks this browser; the list stays saved under the name.
-byId("account-btn").addEventListener("click", async () => {
-  if (!state.member) return;
-  const ok = await confirmMove({
-    title: `Signed in as ${state.member.name}`,
-    points: ["Your top 3 is saved under this name.", "Switch to rank under another name on this device. Your list stays saved."],
-    ok: "Switch name",
-  });
-  if (!ok) return;
+// Your name opens your Profile: change your name or PIN, or log out.
+// Admins also reach Members and History from there.
+byId("account-btn").addEventListener("click", () => {
+  if (state.member) openClub();
+});
+
+async function logOut() {
   const { error } = await db.rpc("forget_device");
-  if (error) { toast("Couldn't switch. Try again."); return; }
+  if (error) { toast("Couldn't log out. Try again."); return; }
+  clubSheet.close();
   state.member = null;
   state.ranking = [];
   render();
-  toast("Signed out of your name on this device");
-});
+  toast("Logged out");
+}
 
-/* ---------- results (admin only) ---------- */
+/* ---------- results ---------- */
 
 const resultsSheet = bottomSheet(byId("results"), "results-grip", "results-close", () => byId("results-btn").focus({ preventScroll: true }));
 
 const ORD = ["", "1st", "2nd", "3rd"];
 
 byId("results-btn").addEventListener("click", async () => {
-  // Members see points only; who picked what stays with the admin account.
-  const { data, error } = await db.rpc(state.member?.is_admin ? "admin_results" : "club_results");
+  // Members see scores only; who picked what stays with admins.
+  const { data, error } = await db.rpc(isAdmin() ? "admin_results" : "club_results");
   if (error) { toast("Couldn't load the top candidates."); return; }
   renderLeaderboard(data || {});
   resultsSheet.show();
@@ -2203,7 +2211,360 @@ function renderLeaderboard({ books = [], people = null }) {
     full ? el("h3", { class: "rank-pool-title", text: people.length ? `People · ${done} of ${people.length} done` : "People" }) : null,
     !full ? null : people.length ? el("ul", { class: "lb-people" }, ...personRows)
       : el("p", { class: "rank-note", text: "Nobody has picked a name yet." }),
+    full && isAdmin() && people.some((p) => p.ranking.length)
+      ? el("div", { class: "club-foot" },
+          el("button", { class: "btn btn-quiet btn-sm sheet-remove", type: "button", "data-key": "clear-picks", onclick: clearPicks }, "Clear picks"))
+      : null,
   ].filter(Boolean));
+}
+
+// A new round without starting a book. Admins only; the database checks too.
+async function clearPicks() {
+  const ok = await confirmMove({ title: "Clear everyone's top 3?", points: [], ok: "Clear picks" });
+  if (!ok) return;
+  const { error } = await db.rpc("clear_picks");
+  if (error) { toast("Couldn't clear the picks. Try again."); return; }
+  state.ranking = [];
+  lastSavedRanking = null;
+  const { data } = await db.rpc("admin_results");
+  if (data) renderLeaderboard(data);
+  scheduleReload();
+  toast("Picks cleared");
+}
+
+/* ---------- profile, members and history ---------- */
+
+// Profile is everyone's. Members and History are for admins only, and only
+// admins ever see the role names. Every action is checked again in the
+// database (supabase/roles.sql).
+const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () => byId("account-btn").focus({ preventScroll: true }));
+const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", admin: "Admin" };
+let clubTab = "profile";
+let clubMembers = [];
+let historyRows = [];
+let historyDone = false;
+const HISTORY_PAGE = 60;
+
+function setClubTab(tab) {
+  clubTab = tab;
+  byId("club-title").textContent = { profile: "Profile", members: "Members", history: "History" }[tab];
+  byId("club-back").hidden = tab === "profile";
+}
+byId("club-back").replaceChildren(chevronIcon());
+byId("club-back").addEventListener("click", () => {
+  setClubTab("profile");
+  renderProfile();
+  slideView(-1);
+  byId("club-body").querySelector(".club-nav")?.focus({ preventScroll: true });
+});
+
+// Going into Members or History slides the view in from the right, and Back
+// returns it from the left, so the sheet reads as one place with depth.
+function slideView(dir) {
+  const body = byId("club-body");
+  const head = byId("club-title");
+  const x = reduceMotion.matches ? 0 : dir * 16;
+  for (const node of [body, head]) {
+    node.animate({ opacity: [0, 1], transform: [`translateX(${x}px)`, "none"] },
+      { duration: reduceMotion.matches ? 160 : 280, easing: CALM });
+  }
+}
+
+function goTo(tab) {
+  setClubTab(tab);
+  byId("club-body").replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
+  slideView(1);
+  (tab === "members" ? loadMembers() : loadHistory());
+  byId("club-back").focus({ preventScroll: true });
+}
+
+function openClub() {
+  setClubTab("profile");
+  renderProfile();
+  clubSheet.show();
+}
+
+// A short status under a field fades in, so a new message is noticed without a jump.
+function say(node, text, isError = false) {
+  node.textContent = text;
+  node.classList.toggle("error", isError);
+  if (text && !reduceMotion.matches) node.animate({ opacity: [0, 1] }, { duration: 200, easing: "ease" });
+}
+
+// Name and PIN save from their own rows; nothing else on the sheet moves.
+let pinOpen = false;
+function renderProfile() {
+  const m = state.member;
+  if (!m) return;
+  const nameInput = el("input", { id: "profile-name", maxlength: "30", autocomplete: "nickname", value: m.name, "aria-label": "Name" });
+  // Save shows only once the name has changed; it keeps its space so nothing shifts.
+  const nameSave = el("button", { class: "btn btn-primary is-idle", type: "button", "data-key": "profile-name-save", disabled: true }, "Save");
+  const nameMsg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  nameInput.addEventListener("input", () => {
+    nameSave.disabled = !nameInput.value.trim() || nameInput.value.trim() === state.member.name;
+    nameSave.classList.toggle("is-idle", nameSave.disabled);
+    nameMsg.textContent = "";
+  });
+  const saveName = async () => {
+    if (nameSave.disabled) return;
+    nameSave.disabled = true;
+    const { data, error } = await db.rpc("rename_member", { p_name: nameInput.value });
+    if (error || !data?.ok) {
+      nameSave.disabled = false;
+      say(nameMsg, data?.error === "NAME_TAKEN" ? "Unfortunately, that name is taken."
+        : data?.error === "BAD_NAME" ? "Names can be up to 30 characters." : "Couldn't save. Try again.", true);
+      return;
+    }
+    state.member = { ...state.member, ...data.member };
+    renderHeader();
+    say(nameMsg, "");
+    // The button itself says it worked, then fades away: nothing below moves.
+    nameSave.replaceChildren(checkIcon(), el("span", { text: "Saved" }));
+    nameSave.classList.add("is-done");
+    setTimeout(() => {
+      nameSave.classList.add("is-idle");
+      setTimeout(() => { nameSave.replaceChildren("Save"); nameSave.classList.remove("is-done"); }, 200);
+    }, 1400);
+  };
+  nameSave.addEventListener("click", saveName);
+  nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveName(); } });
+
+  const pinField = (id, label) => el("input", { id, inputmode: "numeric", pattern: "[0-9]*", maxlength: "4", autocomplete: "off",
+    placeholder: label, "aria-label": label, class: "pin-input" });
+  const oldPin = pinField("profile-pin-old", "Current PIN");
+  const newPin = pinField("profile-pin-new", "New PIN");
+  const pinSave = el("button", { class: "btn btn-primary is-idle", type: "button", "data-key": "profile-pin-save", disabled: true }, "Save");
+  const pinMsg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  for (const f of [oldPin, newPin]) f.addEventListener("input", () => {
+    f.value = f.value.replace(/\D/g, "").slice(0, 4);
+    pinSave.disabled = !(oldPin.value.length === 4 && newPin.value.length === 4);
+    pinSave.classList.toggle("is-idle", pinSave.disabled);
+    pinMsg.textContent = "";
+  });
+  pinSave.addEventListener("click", async () => {
+    pinSave.disabled = true;
+    const { data, error } = await db.rpc("change_pin", { p_old: oldPin.value, p_new: newPin.value });
+    if (error || !data?.ok) {
+      pinSave.disabled = false;
+      say(pinMsg, data?.error === "WRONG_PIN" ? "That's not your current PIN."
+        : data?.error === "LOCKED" ? "Too many wrong PINs. Wait 15 minutes and try again." : "Couldn't save. Try again.", true);
+      return;
+    }
+    oldPin.value = ""; newPin.value = "";
+    say(pinMsg, "Saved");
+  });
+  const pinOpenBtn = el("button", { class: "btn", type: "button", "data-key": "profile-pin-open", onclick: () => { pinOpen = true; renderProfile(); byId("profile-pin-old")?.focus(); } }, "Change PIN");
+
+  const nav = (tab, label) => el("button", { class: "club-nav", type: "button", "data-key": `nav-${tab}`, onclick: () => goTo(tab) },
+    el("span", { text: label }), chevronIcon());
+
+  byId("club-body").replaceChildren(...[
+    el("div", { class: "member-field" },
+      el("label", { class: "member-label", for: "profile-name", text: "Name" }),
+      el("div", { class: "field-inline" }, nameInput, nameSave), nameMsg),
+    el("div", { class: "member-field" },
+      el("span", { class: "member-label", text: "PIN" }),
+      pinOpen ? el("div", { class: "member-pin settle-in" }, oldPin, newPin, pinSave) : pinOpenBtn,
+      pinOpen ? pinMsg : null),
+    isAdmin() ? el("div", { class: "club-navs" }, nav("members", "Members"), nav("history", "History")) : null,
+    el("div", { class: "club-foot" },
+      el("button", { class: "btn btn-quiet", type: "button", "data-key": "log-out", onclick: logOut }, "Log out")),
+  ].filter(Boolean));
+}
+
+async function loadMembers() {
+  const { data, error } = await db.rpc("list_members");
+  if (clubTab !== "members") return;
+  if (error) { byId("club-body").replaceChildren(el("p", { class: "rank-note", text: "Couldn't load the members." })); return; }
+  clubMembers = data || [];
+  renderMembers();
+}
+
+function renderMembers() {
+  byId("club-body").replaceChildren(el("ul", { class: "lb-people club-list" }, ...clubMembers.map((m) =>
+    el("li", {},
+      el("button", { class: "lb-person club-person", type: "button", "data-key": `member-${m.id}`,
+        disabled: m.me, onclick: () => openMember(m) },
+        el("span", { class: "avatar", "aria-hidden": "true", text: m.name.slice(0, 1).toUpperCase() }),
+        el("span", { class: "lb-main" }, el("span", { class: "slot-title", text: m.me ? `${m.name} (you)` : m.name })),
+        m.locked ? el("span", { class: "role-tag locked", text: "Locked" }) : null,
+        m.role !== "reader" ? el("span", { class: "role-tag " + m.role, text: ROLE_NAMES[m.role] }) : null,
+        m.me ? null : chevronIcon(),
+      )))));
+}
+
+// One member: role, a new PIN, or remove. Changes save as they're made.
+const memberEl = byId("member");
+let memberOpen = null;
+let memberArmed = false;
+function openMember(m) {
+  memberOpen = m;
+  memberArmed = false;
+  byId("member-title").textContent = m.name;
+  syncMemberRole();
+  byId("member-pin").value = "";
+  byId("member-pin-ok").disabled = true;
+  byId("member-pin-ok").classList.add("is-idle");
+  byId("member-pin-open").hidden = false;
+  byId("member-pin-row").hidden = true;
+  byId("member-msg").textContent = "";
+  byId("member-msg").classList.remove("error");
+  syncMemberRemove();
+  memberEl.returnValue = "";
+  memberEl.showModal();
+  memberEl.querySelector('[aria-pressed="true"]')?.focus();
+}
+function syncMemberRole() {
+  const buttons = [...byId("member-role").querySelectorAll("button")];
+  buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.role === memberOpen.role)));
+  byId("member-role").style.setProperty("--i", String(Math.max(0, buttons.findIndex((b) => b.dataset.role === memberOpen.role))));
+}
+function syncMemberRemove() {
+  byId("member-remove-text").textContent = memberArmed ? `Remove ${memberOpen?.name}?` : "Remove from club";
+  byId("member-remove").classList.toggle("armed", memberArmed);
+}
+function memberMessage(text, isError = false) {
+  say(byId("member-msg"), text, isError);
+}
+byId("member-role").addEventListener("click", async (e) => {
+  const btn = e.target.closest("button[data-role]");
+  if (!btn || !memberOpen || btn.dataset.role === memberOpen.role) return;
+  const m = memberOpen;
+  const was = m.role;
+  m.role = btn.dataset.role;
+  syncMemberRole();
+  renderMembers();
+  const { error } = await db.rpc("set_member_role", { p_member: m.id, p_role: m.role });
+  if (error) {
+    m.role = was;
+    if (memberOpen === m) syncMemberRole();
+    renderMembers();
+    memberMessage("Couldn't change that. Try again.", true);
+    return;
+  }
+  if (memberOpen === m) memberMessage("");
+});
+byId("member-pin-open").addEventListener("click", () => {
+  byId("member-pin-open").hidden = true;
+  byId("member-pin-row").hidden = false;
+  byId("member-pin").focus();
+});
+byId("member-pin").addEventListener("input", (e) => {
+  e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
+  byId("member-pin-ok").disabled = e.target.value.length !== 4;
+  byId("member-pin-ok").classList.toggle("is-idle", e.target.value.length !== 4);
+});
+byId("member-pin-ok").addEventListener("click", async () => {
+  const m = memberOpen;
+  const pin = byId("member-pin").value;
+  if (!m || !/^\d{4}$/.test(pin)) return;
+  byId("member-pin-ok").disabled = true;
+  const { error } = await db.rpc("reset_member_pin", { p_member: m.id, p_pin: pin });
+  if (error) { byId("member-pin-ok").disabled = false; memberMessage("Couldn't reset the PIN. Try again.", true); return; }
+  byId("member-pin").value = "";
+  byId("member-pin-ok").classList.add("is-idle");
+  m.locked = false;
+  renderMembers();
+  memberMessage(`Saved. Tell ${m.name} their new PIN.`);
+});
+byId("member-remove").addEventListener("click", async () => {
+  const m = memberOpen;
+  if (!m) return;
+  if (!memberArmed) { memberArmed = true; syncMemberRemove(); return; }
+  const { error } = await db.rpc("remove_member", { p_member: m.id });
+  if (error) { memberArmed = false; syncMemberRemove(); memberMessage("Couldn't remove them. Try again.", true); return; }
+  memberEl.close();
+  clubMembers = clubMembers.filter((x) => x.id !== m.id);
+  renderMembers();
+  scheduleReload();
+  toast(`Removed ${m.name}`);
+});
+memberEl.addEventListener("click", (e) => { if (e.target === memberEl) memberEl.close(); });
+memberEl.addEventListener("close", () => {
+  memberOpen = null;
+  if (clubSheet.open) byId("club-body").querySelector("button")?.focus({ preventScroll: true });
+});
+
+// History: newest first, a page at a time, under a heading per day.
+async function loadHistory({ more = false } = {}) {
+  const from = more ? historyRows.length : 0;
+  const { data, error } = await db.from("history")
+    .select("id,at,who,action,book,detail")
+    .order("id", { ascending: false })
+    .range(from, from + HISTORY_PAGE - 1);
+  if (clubTab !== "history") return;
+  if (error) { byId("club-body").replaceChildren(el("p", { class: "rank-note", text: "Couldn't load History." })); return; }
+  historyRows = more ? historyRows.concat(data || []) : data || [];
+  historyDone = (data || []).length < HISTORY_PAGE;
+  renderHistory();
+}
+
+const timeOfDay = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+const dayLong = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
+function dayLabel(iso) {
+  const d = new Date(iso);
+  const today = new Date();
+  const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((start(today) - start(d)) / 86400000);
+  return diff === 0 ? "Today" : diff === 1 ? "Yesterday" : dayLong.format(d);
+}
+
+// One line per entry: who, what, and the book or member it was about.
+function historyText(r) {
+  const d = r.detail || {};
+  const book = r.book ? `“${r.book}”` : "a book";
+  const role = (x) => (x === "admin" ? "an admin" : x === "moderator" ? "a moderator" : "a reader");
+  const lines = {
+    joined: ["joined"],
+    suggested: ["suggested", book],
+    edited: ["edited", book, [d.was ? `was “${d.was}”` : null, (d.fields || []).join(", ")].filter(Boolean).join(" · ")],
+    removed: ["removed", book],
+    restored: ["put back", book],
+    started: ["started reading", book],
+    finished: ["finished", book],
+    moved_back: ["moved", book, d.to === "reading" ? "back to Reading now" : "back to the suggestions"],
+    top3: (d.books || []).length ? ["changed their top 3", null, d.books.map((t, i) => `${i + 1}. ${t}`).join(" · ")] : ["emptied their top 3"],
+    rated: ["rated", d.score != null ? `${book} ${scoreText(Number(d.score))}` : book],
+    rating_cleared: ["cleared their rating of", book],
+    skipped: ["didn't read", book],
+    role: ["made", d.member ? `${d.member} ${role(d.to)}` : null],
+    renamed: ["renamed themselves", null, d.from ? `was ${d.from}` : null],
+    pin_changed: ["changed their PIN"],
+    pin_reset: ["reset the PIN for", d.member],
+    member_removed: ["removed", d.member],
+    picks_cleared: ["cleared everyone's top 3"],
+  };
+  const [verb, object, extra] = lines[r.action] || [r.action.replace(/_/g, " "), r.book ? book : null];
+  return { verb, object, extra };
+}
+
+function renderHistory() {
+  if (!historyRows.length) {
+    byId("club-body").replaceChildren(el("p", { class: "rank-note", text: "Nothing yet." }));
+    return;
+  }
+  const out = [];
+  let day = null;
+  let list = null;
+  for (const r of historyRows) {
+    const label = dayLabel(r.at);
+    if (label !== day) {
+      day = label;
+      list = el("ol", { class: "history-list" });
+      out.push(el("h3", { class: "rank-pool-title", text: label }), list);
+    }
+    const { verb, object, extra } = historyText(r);
+    list.append(el("li", { class: "history-row" + (r.who ? "" : " auto") },
+      el("p", { class: "history-what" },
+        el("strong", { text: r.who || "Automatic" }), ` ${verb}`, object ? ` ${object}` : null),
+      el("time", { class: "history-time", datetime: r.at, text: timeOfDay.format(new Date(r.at)) }),
+      extra ? el("p", { class: "history-extra", text: extra }) : null,
+    ));
+  }
+  if (!historyDone) out.push(el("div", { class: "club-foot" },
+    el("button", { class: "btn btn-quiet btn-sm", type: "button", "data-key": "history-more",
+      onclick: () => loadHistory({ more: true }) }, "Show older")));
+  byId("club-body").replaceChildren(...out);
 }
 
 /* ---------- our books in numbers ---------- */
@@ -2361,7 +2722,7 @@ function openForm(book = null) {
   const isRead = book?.status === "read";
   const showHc = isRead && scoresVisible(book.id);
   $("hc-fields").hidden = !showHc;
-  $("hc-lookup").hidden = !(showHc && state.member?.is_admin);
+  $("hc-lookup").hidden = !(showHc && isModerator());
   form.hcRating.value = isRead && book.hc_rating != null ? String(Number(book.hc_rating)) : "";
   form.hcLink.value = isRead ? book.hc_url || "" : "";
   $("f-title-error").hidden = true;

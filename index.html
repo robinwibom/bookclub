@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261212-1301">
+  <link rel="stylesheet" href="style.css?v=20261212-1400">
 </head>
 <body>
   <header class="top">
@@ -193,6 +193,47 @@
     </div>
   </dialog>
 
+  <dialog id="club" class="sheet club-sheet" aria-labelledby="club-title">
+    <div id="club-grip" class="sheet-grip">
+      <button id="club-close" class="sheet-handle" type="button" aria-label="Close"><span></span></button>
+    </div>
+    <div class="sheet-body">
+      <div class="club-head">
+        <button id="club-back" class="club-back" type="button" aria-label="Back to profile" hidden></button>
+        <h2 id="club-title" class="rank-title">Profile</h2>
+      </div>
+      <div id="club-body" class="club-body"></div>
+    </div>
+  </dialog>
+
+  <dialog id="member" class="confirm member-dialog" aria-labelledby="member-title">
+    <form id="member-form" method="dialog" novalidate>
+      <h2 id="member-title"></h2>
+      <div class="member-field">
+        <span class="member-label" id="member-role-label">Role</span>
+        <div id="member-role" class="seg seg-3" role="group" aria-labelledby="member-role-label">
+          <span class="seg-thumb" aria-hidden="true"></span>
+          <button type="button" data-role="reader" aria-pressed="false">Reader</button>
+          <button type="button" data-role="moderator" aria-pressed="false">Moderator</button>
+          <button type="button" data-role="admin" aria-pressed="false">Admin</button>
+        </div>
+      </div>
+      <div class="member-field">
+        <span class="member-label">PIN</span>
+        <button id="member-pin-open" class="btn member-pin-open" type="button">Give a new PIN</button>
+        <div id="member-pin-row" class="member-pin settle-in" hidden>
+          <input id="member-pin" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="New PIN" aria-label="New PIN">
+          <button id="member-pin-ok" class="btn btn-primary is-idle" type="button" disabled>Save</button>
+        </div>
+      </div>
+      <p id="member-msg" class="join-msg member-msg" aria-live="polite"></p>
+      <div class="confirm-actions member-actions">
+        <button id="member-remove" class="btn btn-quiet sheet-remove" type="button"><span id="member-remove-text">Remove from club</span></button>
+        <button value="done" class="btn btn-primary" type="submit">Done</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="join" class="confirm join" aria-labelledby="join-title">
     <form id="join-form" novalidate>
       <h2 id="join-title">Welcome</h2>
@@ -253,6 +294,6 @@
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261212-1301"></script>
+  <script type="module" src="app.js?v=20261212-1400"></script>
 </body>
 </html>

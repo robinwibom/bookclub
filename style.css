@@ -28,6 +28,7 @@
   --read-ink: #5a3d86;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --calm: cubic-bezier(0.33, 0, 0.2, 1);
   --sans: "Inter", "Inter Fallback", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --focus: #2f6fb5;
   --radius: 10px;
@@ -1390,3 +1391,123 @@ html.theme-fade::view-transition-new(root) {
 .sheet.browsing { height: min(88dvh, 720px); }
 .sheet.browsing .sheet-body { flex: 1; display: flex; flex-direction: column; }
 .sheet.browsing .sheet-actions { margin-top: auto; padding-top: 20px; }
+
+/* ---------- profile, members and history ---------- */
+
+.club-head { display: flex; align-items: center; gap: 6px; margin-bottom: 14px; }
+.club-head .rank-title { margin: 0; }
+.club-back {
+  width: 36px; height: 36px; margin-left: -10px; border: 0; border-radius: 50%; background: transparent;
+  display: grid; place-items: center; cursor: pointer; color: var(--ink-2);
+  transition: background-color 150ms ease;
+}
+.club-back .card-chev { position: static; translate: none; rotate: 180deg; width: 18px; height: 18px; }
+@media (hover: hover) and (pointer: fine) { .club-back:hover { background: var(--line); } }
+.club-back:focus-visible, .club-nav:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.seg-3 { grid-template-columns: 1fr 1fr 1fr; }
+.club-body { min-height: 340px; }
+.club-wait { padding: 24px 0; }
+.profile-who { display: flex; align-items: center; gap: 14px; margin: 2px 0 22px; }
+.avatar-lg { width: 52px; height: 52px; font-size: 21px; }
+.profile-name { font-family: var(--serif, inherit); font-size: 22px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.member-field { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
+.member-label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-3); }
+.member-pin { display: flex; gap: 8px; }
+.member-pin input { flex: 1; min-width: 0; }
+.pin-input, #member-pin { letter-spacing: 0.3em; font-variant-numeric: tabular-nums; }
+.pin-input::placeholder, #member-pin::placeholder { letter-spacing: normal; }
+.member-pin-open { align-self: flex-start; }
+.profile-msg { min-height: 0; margin-top: -2px; }
+.profile-msg:empty { display: none; }
+.club-navs { display: flex; flex-direction: column; margin: 6px 0 0; border-top: 1px solid var(--line); }
+.club-nav {
+  display: flex; align-items: center; justify-content: space-between; width: 100%;
+  padding: 14px 0; border: 0; border-bottom: 1px solid var(--line); background: transparent;
+  font: inherit; font-size: 16px; font-weight: 500; color: var(--ink); cursor: pointer; text-align: left;
+}
+.club-nav .card-chev { position: static; translate: none; transition: translate 160ms var(--ease-out); }
+@media (hover: hover) and (pointer: fine) { .club-nav:hover .card-chev { translate: 3px 0; stroke: var(--ink-2); } }
+.club-list { list-style: none; }
+.club-list > li { border-bottom: 1px solid var(--line); }
+.club-list > li:last-child { border-bottom: 0; }
+.club-person {
+  border: 0; background: transparent; color: inherit; font: inherit; text-align: left;
+  cursor: pointer; border-radius: 10px; margin: 0 -8px; padding: 10px 8px; width: calc(100% + 16px);
+  transition: background-color 150ms ease;
+}
+.club-person:disabled { cursor: default; opacity: 1; }
+.club-person:not(:disabled):active { background: var(--line); }
+@media (hover: hover) and (pointer: fine) { .club-person:not(:disabled):hover { background: var(--line); } }
+.club-person:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.club-person .card-chev { position: static; translate: none; width: 16px; height: 16px; flex: none; }
+.role-tag {
+  flex: none; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+  color: var(--ink-2); background: var(--line);
+}
+.role-tag.admin { color: var(--star); background: var(--star-soft); }
+.role-tag.locked { color: #a3392b; background: #f7e1dc; }
+@media (prefers-color-scheme: dark) { [data-theme="paper"] .role-tag.locked { color: #f0907e; background: #4a2620; } }
+.club-foot { display: flex; justify-content: center; margin-top: 18px; }
+
+.history-list { list-style: none; margin: 0; padding: 0; }
+.history-row {
+  display: grid; grid-template-columns: 1fr auto; column-gap: 12px; align-items: baseline;
+  padding: 9px 0; border-bottom: 1px solid var(--line);
+}
+.history-row:last-child { border-bottom: 0; }
+.history-what { margin: 0; font-size: 15px; line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; }
+.history-what strong { color: var(--ink); font-weight: 600; }
+.history-row.auto .history-what strong { color: var(--ink-3); font-weight: 500; }
+.history-time { font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.history-extra { grid-column: 1 / -1; margin: 2px 0 0; font-size: 13px; color: var(--ink-3); overflow-wrap: anywhere; }
+
+.member-dialog form { display: flex; flex-direction: column; gap: 0; }
+.member-dialog h2 { margin-bottom: 18px; }
+.member-dialog .member-msg { min-height: 20px; margin: -8px 0 0; }
+.member-actions { justify-content: space-between; margin-top: 14px; }
+.member-actions .sheet-remove { margin-left: -8px; }
+.member-pin .btn:disabled { opacity: 0.4; cursor: default; box-shadow: none; }
+
+/* Design pass on Profile, Members and History. */
+.btn:disabled:active { transform: none; }
+.club-nav, .club-person, .club-back { transition: transform 160ms var(--ease-out), background-color 150ms ease; }
+.club-nav:active, .club-person:not(:disabled):active { transform: scale(0.98); }
+.club-back:active { transform: scale(0.92); }
+@media (hover: hover) and (pointer: fine) {
+  .club-person:not(:disabled):hover .card-chev { translate: 3px 0; stroke: var(--ink-2); }
+}
+.club-person .card-chev { transition: translate 160ms var(--ease-out), stroke 150ms ease; }
+/* Save waits, faded out, until there's something to save: it keeps its place, so nothing shifts. */
+.member-pin .btn.is-idle { opacity: 0; pointer-events: none; }
+.member-pin .btn { transition: transform 160ms var(--ease-out), opacity 180ms ease, background-color 150ms ease; }
+/* Fields that open in place settle in instead of popping. */
+.settle-in {
+  transition: opacity 220ms var(--calm), transform 220ms var(--calm);
+  @starting-style { opacity: 0; transform: translateY(-4px); }
+}
+.sheet-remove { transition: transform 160ms var(--ease-out), background-color 180ms ease, color 150ms ease; }
+/* Role: one thumb slides under the chosen option instead of three buttons swapping colours. */
+.seg-3 { position: relative; isolation: isolate; }
+.seg-3 .seg-thumb {
+  position: absolute; z-index: -1; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 3);
+  border-radius: 9px; background: var(--surface); box-shadow: var(--shadow-xs);
+  transform: translateX(calc(100% * var(--i, 0)));
+  transition: transform 260ms var(--calm);
+}
+.seg-3 button[aria-pressed="true"] { background: transparent; box-shadow: none; }
+.seg-3 button { transition: color 200ms ease; }
+@media (prefers-reduced-motion: reduce) {
+  .club-nav:active, .club-person:active, .club-back:active { transform: none; }
+  .settle-in { transform: none; @starting-style { opacity: 0; transform: none; } }
+  .seg-3 .seg-thumb { transition: none; }
+}
+/* Name: Save sits inside the field's right end and fades in once the name changes. */
+.field-inline { position: relative; display: flex; }
+.field-inline input { flex: 1; min-width: 0; padding-right: 76px; }
+.field-inline .btn {
+  position: absolute; right: 5px; top: 50%; translate: 0 -50%; padding: 5px 12px; font-size: 14px;
+  transition: transform 160ms var(--ease-out), opacity 180ms ease;
+}
+.field-inline .btn.is-idle { opacity: 0; pointer-events: none; }
+.field-inline .btn.is-done { display: inline-flex; align-items: center; gap: 5px; background: transparent; border-color: transparent; color: var(--ink-2); box-shadow: none; }
+.field-inline .btn .check-icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
