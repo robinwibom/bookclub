@@ -3991,6 +3991,7 @@ function openForm(book = null) {
   form.filled = { title: null, author: null, description: null };
   form.coverFromLink = !!form.cover?.startsWith("https://assets.hardcover.app/");
   form.hcUrl = null;
+  form.hcFromMatch = false;
   form.linkSeq++;
   form.linkLen = form.link.value.length;
   clearTimeout(linkTimer);
@@ -4056,7 +4057,7 @@ function showCover(status, searching = false) {
 function showMatch() {
   const m = form.match;
   const useful = m && !form.coverFromLink && ((m.author && !form.author.value.trim())
-    || (m.pages && !form.pages.value.trim()) || (m.key && !form.description.value.trim()));
+    || (m.pages && !form.pages.value.trim()) || ((m.description || m.key) && !form.description.value.trim()));
   $("cover-match").hidden = !useful;
   $("cover-side").classList.toggle("matched", !!useful);
   if (!useful) return;
@@ -4092,8 +4093,13 @@ async function useMatch() {
   const yes = $("cover-match-yes");
   yes.disabled = true;
   yes.textContent = "Filling in…";
+  // A yes means this book: its own spelling of the title replaces a typo or half a title.
+  if (m.title) form.title.value = m.title;
   if (m.author && !form.author.value.trim()) form.author.value = m.author;
   if (m.pages && !form.pages.value.trim()) form.pages.value = String(m.pages);
+  if (m.description && !form.description.value.trim()) form.description.value = m.description;
+  // The rating lookup at Read then finds this exact Hardcover book.
+  if (m.hcUrl) { form.hcUrl = m.hcUrl; form.hcFromMatch = true; }
   if (m.key && !form.description.value.trim()) {
     const text = await workDescription(m.key);
     if (form.match !== m) return;
@@ -4119,30 +4125,52 @@ function queueCoverLookup(now = false) {
 }
 
 // settled: the person has left the field, so a miss can be said out loud.
+// Enough typed to say which book is meant: a real word beyond "The", "A" or "An".
+const enoughTyped = (t) => plainTitle(t).replace(/^(the|a|an) /, "").replace(/ /g, "").length >= 4;
+
 async function lookupCover(title, author, settled = false) {
   const seq = ++form.lookupSeq;
   form.match = null;
+  if (!enoughTyped(title) && !settled) return;
   showCover("Finding a cover…", true);
-  try {
-    const params = new URLSearchParams({ title, limit: "5", fields: "cover_i,title,author_name,number_of_pages_median,key" });
-    if (author) params.set("author", author);
-    const res = await fetch(`https://openlibrary.org/search.json?${params}`);
-    if (!res.ok) throw new Error(String(res.status));
-    const data = await res.json();
-    if (seq !== form.lookupSeq) return;
-    // Only the very title typed: a looser hit is a guess, so it stays unasked.
-    const docs = (data.docs || []).filter((d) => Number.isInteger(d.cover_i));
-    const hit = docs.find((d) => sameTitle(d.title, title));
-    form.cover = hit ? `https://covers.openlibrary.org/b/id/${hit.cover_i}-M.jpg` : null;
-    form.match = hit ? { title: hit.title, author: hit.author_name?.[0] || null,
-      pages: Number.isInteger(hit.number_of_pages_median) && hit.number_of_pages_median > 0 ? hit.number_of_pages_median : null,
-      key: /^\/works\/OL\d+W$/.test(hit.key || "") ? hit.key : null } : null;
-    showCover(hit || !settled ? "" : "No cover found. You can save without one.");
-  } catch {
-    if (seq !== form.lookupSeq) return;
-    form.coverKey = null;
-    showCover("Couldn't reach Open Library. You can save without a cover.");
+  // Hardcover (through book-search) knows a title from its start and forgives
+  // typos; Open Library, with exact titles only, stands in when it can't answer.
+  let found = null;
+  let reached = false;
+  if (enoughTyped(title)) {
+    const { data, error } = await db.functions.invoke("book-search", { body: { title, author: author || null } });
+    if (seq !== form.lookupSeq || !state.formOpen) return;
+    reached = !error && (data?.ok || data?.error === "NOT_FOUND");
+    if (data?.ok) found = { title: data.title || null, cover: isCoverUrl(data.cover_url) ? data.cover_url : null, author: data.author || null,
+      pages: data.pages || null, description: data.description || null, hcUrl: data.hc_url || null };
   }
+  if (!found && !reached) {
+    try {
+      found = await openLibraryMatch(title, author);
+    } catch {
+      if (seq !== form.lookupSeq) return;
+      form.coverKey = null;
+      showCover(settled ? "Couldn't look for a cover. You can save without one." : "");
+      return;
+    }
+    if (seq !== form.lookupSeq) return;
+  }
+  form.cover = found?.cover || null;
+  form.match = found;
+  showCover(found || !settled ? "" : "No cover found. You can save without one.");
+}
+
+async function openLibraryMatch(title, author) {
+  const params = new URLSearchParams({ title, limit: "5", fields: "cover_i,title,author_name,number_of_pages_median,key" });
+  if (author) params.set("author", author);
+  const res = await fetch(`https://openlibrary.org/search.json?${params}`);
+  if (!res.ok) throw new Error(String(res.status));
+  const data = await res.json();
+  // Only the very title typed: a looser hit is a guess, so it stays unasked.
+  const hit = (data.docs || []).find((d) => Number.isInteger(d.cover_i) && sameTitle(d.title, title));
+  return hit ? { title: hit.title, cover: `https://covers.openlibrary.org/b/id/${hit.cover_i}-M.jpg`, author: hit.author_name?.[0] || null,
+    pages: Number.isInteger(hit.number_of_pages_median) && hit.number_of_pages_median > 0 ? hit.number_of_pages_median : null,
+    key: /^\/works\/OL\d+W$/.test(hit.key || "") ? hit.key : null } : null;
 }
 
 /* Pasting a Goodreads or Hardcover link fills the form, through the
@@ -4305,6 +4333,8 @@ form.title.addEventListener("input", () => {
   $("f-title-error").hidden = true;
   // A changed title puts the question away until the next search answers.
   if (form.match) { form.match = null; showMatch(); }
+  // A different title is no longer the book that was matched.
+  if (form.hcFromMatch) { form.hcUrl = null; form.hcFromMatch = false; }
   queueCoverLookup();
 });
 form.author.addEventListener("input", () => queueCoverLookup());
