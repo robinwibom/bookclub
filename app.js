@@ -13,6 +13,9 @@ const db = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
 
 const state = {
   me: null,          // this browser's anonymous user id
+  account: null,     // this browser's account id, once it has joined or started a club
+  clubs: [],         // every club this account is in (my_clubs), with your name and role there
+  club: null,        // the club open now, or null on Your clubs
   member: null,      // { id, name, role, own_books } once this browser has a name
   ranking: [],       // this member's top 3, book ids in order
   canWrite: false,
@@ -101,23 +104,39 @@ const afterRender = [];
 
 /* ---------- data ---------- */
 
+// Everything in this app belongs to one club: the one open now.
+const clubId = () => state.club?.id || null;
+
 async function load() {
+  if (!state.club) { await loadClubs(); return; }
+  const club = clubId();
   const [booksRes, marksRes, whoRes, ranksRes, scoresRes, ratingsRes] = await Promise.all([
     db.from("books")
       .select("id,title,author,pages,description,link,cover_url,cover_color,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url")
+      .eq("club_id", club)
       .is("deleted_at", null)
       .order("created_at", { ascending: true }),
     db.from("read_marks").select("device_id,book_id"),
-    state.canWrite ? db.rpc("whoami") : Promise.resolve({ data: null }),
-    state.canWrite ? db.from("ranks").select("member_id,position,book_id").order("position") : Promise.resolve({ data: [] }),
+    state.canWrite ? db.rpc("whoami", { p_club: club }) : Promise.resolve({ data: null }),
+    state.canWrite ? db.from("ranks").select("member_id,position,book_id").eq("club_id", club).order("position") : Promise.resolve({ data: [] }),
     db.rpc("book_scores"),
     state.canWrite ? db.from("ratings").select("member_id,book_id,score,skipped") : Promise.resolve({ data: [] }),
   ]);
   const failed = booksRes.error || marksRes.error;
   if (failed) throw failed;
+  // Left this club while it loaded: drop the answer.
+  if (clubId() !== club) return;
   state.books = booksRes.data;
-  state.marks = marksRes.data;
+  // Read marks, scores and ratings come for all your clubs; keep this club's.
+  const here = new Set(state.books.map((b) => b.id));
+  state.marks = marksRes.data.filter((m) => here.has(m.book_id));
   state.member = whoRes.data || null;
+  // No longer in this club (someone removed you): back to Your clubs.
+  if (state.canWrite && !whoRes.error && !state.member) {
+    toast(`You're no longer in ${state.club.name}`);
+    goHome();
+    return;
+  }
   // The admin can read everyone's rows; keep only this member's own list.
   if (!rankSaving) {
     state.ranking = state.member
@@ -128,7 +147,7 @@ async function load() {
   state.scores = new Map((scoresRes.data || []).map((r) => [r.book_id, { average: Number(r.average), ratings: r.ratings }]));
   if (!ratingSaving) {
     state.myRatings = new Map((state.member ? ratingsRes.data || [] : [])
-      .filter((r) => r.member_id === state.member.id)
+      .filter((r) => r.member_id === state.member.id && here.has(r.book_id))
       .map((r) => [r.book_id, { score: r.score == null ? null : Number(r.score), skipped: r.skipped }]));
   }
   await loadMeetings();
@@ -155,18 +174,31 @@ function scheduleReload() {
   }, 250);
 }
 
+// Live changes for the club that's open, or for your clubs' tiles on Your clubs.
+// The database only sends rows you may read; books and picks are also filtered by club.
+let channel = null;
+let watchedClub;
 function subscribe() {
-  db.channel("board")
-    .on("postgres_changes", { event: "*", schema: "public", table: "books" }, scheduleReload)
-    .on("postgres_changes", { event: "*", schema: "public", table: "ranks" }, scheduleReload)
-    .on("postgres_changes", { event: "*", schema: "public", table: "read_marks" }, scheduleReload)
-    .on("postgres_changes", { event: "*", schema: "public", table: "ratings" }, scheduleReload)
-    .on("postgres_changes", { event: "*", schema: "public", table: "sessions" }, scheduleReload)
-    .subscribe();
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") scheduleReload();
-  });
+  const club = clubId();
+  if (channel && watchedClub === club) return;
+  if (channel) db.removeChannel(channel);
+  watchedClub = club;
+  const only = club ? { filter: `club_id=eq.${club}` } : {};
+  channel = db.channel(club ? `club-${club}` : "clubs")
+    .on("postgres_changes", { event: "*", schema: "public", table: "books", ...only }, scheduleReload)
+    .on("postgres_changes", { event: "*", schema: "public", table: "clubs" }, scheduleReload);
+  if (club) {
+    channel
+      .on("postgres_changes", { event: "*", schema: "public", table: "ranks", ...only }, scheduleReload)
+      .on("postgres_changes", { event: "*", schema: "public", table: "read_marks" }, scheduleReload)
+      .on("postgres_changes", { event: "*", schema: "public", table: "ratings" }, scheduleReload)
+      .on("postgres_changes", { event: "*", schema: "public", table: "sessions" }, scheduleReload);
+  }
+  channel.subscribe();
 }
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") scheduleReload();
+});
 
 /* ---------- derived ---------- */
 
@@ -265,16 +297,7 @@ function render() {
 }
 
 function renderHeader() {
-  const acct = $("account-btn");
-  acct.hidden = !state.member;
-  if (state.member) {
-    acct.replaceChildren(
-      el("span", { class: "avatar", "aria-hidden": "true", text: state.member.name.slice(0, 1).toUpperCase() }),
-      el("span", { class: "account-name", text: state.member.name }),
-    );
-    acct.setAttribute("aria-label", `Signed in as ${state.member.name}`);
-  }
-  $("results-btn").hidden = !state.member;
+  renderClubHead();
 }
 
 // The bar at the bottom: your three slots at a glance, and the way into the ranking sheet.
@@ -1233,7 +1256,7 @@ function localInput(d) {
 let meetMembers = null;
 async function loadMeetMembers() {
   if (meetMembers) return meetMembers;
-  const { data, error } = await db.rpc("session_members");
+  const { data, error } = await db.rpc("session_members", { p_club: clubId() });
   if (error) return [];
   meetMembers = data || [];
   return meetMembers;
@@ -1550,6 +1573,8 @@ function maybePromptRating() {
   if (sheet.open || rankSheet.open || byId("join").open || state.formOpen) return;
   const book = finished()[0];
   if (!book || state.myRatings.has(book.id) || saidLater(book.id)) return;
+  // A book the club finished before you joined isn't yours to rate.
+  if (state.member.joined_at && book.finished_at && book.finished_at < state.member.joined_at) return;
   promptedThisVisit = true;
   openSheet(book.id, { prompt: true });
 }
@@ -1878,7 +1903,7 @@ const candidateScore = (score) => (score == null ? "–" : String(score));
 // everyone's top 3, the leader preselected. Nothing happens until "Start reading".
 async function openPicker() {
   const { readers } = tallies();
-  const { data, error } = await db.rpc(isAdmin() ? "admin_results" : "club_results");
+  const { data, error } = await db.rpc(isAdmin() ? "admin_results" : "club_results", { p_club: clubId() });
   if (error) { toast("Couldn't load the results. Try again."); return; }
   // The results come in score order (ties go to more first picks); books they
   // don't know yet go last, newest first.
@@ -2045,7 +2070,7 @@ function setRanking(list, { announce } = {}) {
 
 async function saveRanking() {
   const list = myRanking();
-  const { error } = await db.rpc("set_ranking", { p_books: list });
+  const { error } = await db.rpc("set_ranking", { p_books: list, p_club: clubId() });
   rankSaving = false;
   if (error) {
     state.ranking = lastSavedRanking || [];
@@ -2432,77 +2457,444 @@ function keyMove(e, index) {
   rankSheetEl.querySelector(`[data-key="handle-${CSS.escape(list[index])}"]`)?.focus({ preventScroll: true });
 }
 
-/* ---------- names and PINs ---------- */
+/* ---------- clubs: Your clubs, the club banner, joining and starting one ---------- */
+
+// Each club has a colour and a badge: a symbol, or an uploaded photo.
+const CLUB_COLOURS = ["#7a3e22", "#22577a", "#3d5a40", "#6b3a5b", "#8a6a1f", "#2f4858", "#9b3d3d", "#4a4e69"];
+const SYMBOLS = {
+  book: "M2.5 3.5c2-.6 3.8-.4 5.5.8 1.7-1.2 3.5-1.4 5.5-.8v9c-2-.6-3.8-.4-5.5.8-1.7-1.2-3.5-1.4-5.5-.8zM8 4.3v9",
+  moon: "M12.5 10A5.5 5.5 0 016 3.5a5.5 5.5 0 106.5 6.5z",
+  cup: "M3 5.5h8v3.5a4 4 0 01-8 0zM11 6.5h1a1.8 1.8 0 010 3.6h-1.2M5.5 2v1.5M8.5 2v1.5",
+  leaf: "M3 13c0-6 4-9.5 10-10-.5 6-4 10-10 10zM3 13l5-5",
+  star: "M8 2.5l1.7 3.5 3.8.5-2.8 2.6.7 3.8L8 11.1l-3.4 1.8.7-3.8-2.8-2.6 3.8-.5z",
+  wave: "M2 6c1.5-1.3 3-1.3 4 0s2.5 1.3 4 0 2.5-1.3 4 0M2 10c1.5-1.3 3-1.3 4 0s2.5 1.3 4 0 2.5-1.3 4 0",
+  key: "M6 9.5a3 3 0 110-.01M8.5 8.5L14 3M12 5l1.5 1.5",
+  mountain: "M1.5 13l4.5-8 3 5 1.5-2.5 3.5 5.5z",
+};
+const SYMBOL_NAMES = { book: "Book", moon: "Moon", cup: "Cup", leaf: "Leaf", star: "Star", wave: "Wave", key: "Key", mountain: "Mountain" };
+
+function svgIcon(d, size, stroke = 1.5, cls = "") {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("aria-hidden", "true");
+  if (cls) svg.setAttribute("class", cls);
+  const p = document.createElementNS(SVG_NS, "path");
+  p.setAttribute("d", d);
+  p.setAttribute("fill", "none");
+  p.setAttribute("stroke", "currentColor");
+  p.setAttribute("stroke-width", String(stroke));
+  p.setAttribute("stroke-linecap", "round");
+  p.setAttribute("stroke-linejoin", "round");
+  svg.append(p);
+  return svg;
+}
+const ICONS = {
+  back: "M10 3.5L5.5 8l4.5 4.5",
+  plus: "M8 3v10M3 8h10",
+  link: "M7 9a2.5 2.5 0 003.5 0l2-2A2.5 2.5 0 009 3.5l-.7.7M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l.7-.7",
+  person: "M8 7.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM3 13.5c.6-2.4 2.6-4 5-4s4.4 1.6 5 4",
+  calendar: "M3 4.5h10v9H3zM3 7.5h10M5.5 2.5v3M10.5 2.5v3",
+  trophy: "M5 2.5h6v3.5a3 3 0 01-6 0zM5 4H3a2 2 0 002 2.5M11 4h2a2 2 0 01-2 2.5M8 9v2.5M5.5 13.5h5",
+  brush: "M10.5 2.5l3 3-6 6H4.5v-3zM2.5 13.5h4",
+  pen: "M10.5 3l2.5 2.5L6 12.5H3.5V10z",
+};
+
+const isPhotoUrl = (url) => typeof url === "string" && /^https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/club-photos\//.test(url);
+const clubColour = (c) => (/^#[0-9a-f]{6}$/.test(c?.colour || "") ? c.colour : CLUB_COLOURS[0]);
+
+// The badge: a symbol on the club colour, or a photo cut to a circle.
+// Small badges get a heavier stroke so the symbol still reads.
+function clubBadge(c, size, cls = "club-badge") {
+  const node = el("span", { class: cls, "aria-hidden": "true", style: `--club: ${clubColour(c)}; --size: ${size}px` });
+  if (c.badge === "photo" && isPhotoUrl(c.badge_url)) {
+    node.append(el("img", { src: c.badge_url, alt: "", loading: "lazy", decoding: "async" }));
+  } else {
+    node.append(svgIcon(SYMBOLS[c.symbol] || SYMBOLS.book, Math.round(size * 0.5), size <= 32 ? 1.9 : 1.5));
+  }
+  return node;
+}
+
+// The banner: the club's covers in two tilted rows (read books first, then the
+// current read, then suggestions), tinted with the club colour so white text
+// stays readable. No covers: just the colour. A photo, if the club chose one.
+function bannerArt(c, coverWidth = 96) {
+  const art = el("div", { class: "banner-art", style: `--club: ${clubColour(c)}` });
+  if (c.banner === "photo" && isPhotoUrl(c.banner_url)) {
+    art.classList.add("is-photo");
+    art.append(el("img", { class: "banner-photo", src: c.banner_url, alt: "", decoding: "async" }));
+  } else {
+    const covers = (c.covers || []).filter(isCoverUrl);
+    if (covers.length) {
+      // Enough covers to fill a wide row: repeat the few there are.
+      const row = (shift) => {
+        const list = [];
+        for (let i = 0; i < 14; i++) list.push(covers[(i + shift) % covers.length]);
+        return el("div", { class: "banner-row" }, ...list.map((src) =>
+          el("img", { src, alt: "", loading: "lazy", decoding: "async", style: `width: ${coverWidth}px; height: ${Math.round(coverWidth * 1.52)}px` })));
+      };
+      art.append(el("div", { class: "banner-rows" }, row(0), row(Math.min(2, covers.length - 1) || 0)));
+    }
+  }
+  art.append(el("div", { class: "banner-tint" }), el("div", { class: "banner-scrim" }));
+  return art;
+}
+
+const memberLine = (n) => (n === 1 ? "1 member" : `${n} members`);
+const clubSub = (c) => (c.reading?.title ? `Reading ${c.reading.title}` : memberLine(c.members || 0));
+
+/* Your clubs */
+
+const homeEl = byId("home");
+const clubHead = byId("club-head");
+const clubMain = byId("club-main");
+
+async function loadClubs() {
+  const { data, error } = await db.rpc("my_clubs");
+  if (error) throw error;
+  state.account = data?.account || null;
+  state.clubs = data?.clubs || [];
+  // The open club's name, look and covers stay fresh too.
+  if (state.club) {
+    const fresh = state.clubs.find((c) => c.id === state.club.id);
+    if (fresh) { state.club = fresh; renderClubHead(); }
+  }
+  if (!state.club) renderHome();
+}
+
+function clubTile(c) {
+  return el("button", { class: "club-tile", type: "button", "data-key": `club-${c.slug}`,
+    style: `--club: ${clubColour(c)}`, onclick: () => enterClub(c) },
+    bannerArt(c, 64),
+    el("span", { class: "club-tile-text" },
+      clubBadge(c, 44, "club-badge ringed"),
+      el("span", { class: "club-tile-words" },
+        el("span", { class: "club-tile-name", text: c.name }),
+        el("span", { class: "club-tile-sub", text: clubSub(c) })),
+      chevronIcon()));
+}
+
+function renderHome() {
+  const signedIn = !!state.account;
+  byId("home-title").textContent = signedIn ? "Your clubs" : "Welcome";
+  document.title = CONFIG.siteName;
+  const acct = byId("account-btn");
+  acct.hidden = !signedIn;
+  if (signedIn) {
+    const name = state.clubs[0]?.name_here || "?";
+    acct.replaceChildren(el("span", { class: "avatar you-avatar", text: name.slice(0, 1).toUpperCase() }));
+    acct.setAttribute("aria-label", "Profile");
+  }
+  const focusKey = document.activeElement?.dataset?.key;
+  const items = state.clubs.map(clubTile);
+  if (signedIn) {
+    items.push(el("button", { class: "club-cta", type: "button", "data-key": "club-start", onclick: openStart },
+      svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Create or join a club" })));
+  } else {
+    // No account on this browser yet: come in with a code, start a club, or sign in.
+    items.push(el("div", { class: "welcome-actions" },
+      el("button", { class: "btn btn-primary", type: "button", "data-key": "welcome-join", onclick: () => openJoinFlow("code") }, "Join with a code"),
+      el("button", { class: "btn", type: "button", "data-key": "welcome-create", onclick: () => openJoinFlow("create") }, "Create a club"),
+      el("button", { class: "btn btn-quiet", type: "button", "data-key": "welcome-signin", onclick: () => openJoinFlow("signin") }, "I've been here")));
+  }
+  byId("club-list").replaceChildren(...items);
+  if (focusKey) document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
+
+/* The club's banner, folding into a slim strip as you scroll */
+
+const FOLD_START = 40;
+const FOLD_SPAN = 48;
+function renderClubHead() {
+  const c = state.club;
+  if (!c) return;
+  clubHead.style.setProperty("--club", clubColour(c));
+  byId("club-banner").replaceChildren(bannerArt(c));
+  byId("club-badge").replaceWith(Object.assign(clubBadge(c, 48, "club-badge ringed"), { id: "club-badge" }));
+  $("site-name").textContent = c.name;
+  byId("club-name-small").textContent = c.name;
+  byId("club-meta").textContent = memberLine(c.members || 0);
+  document.title = c.name;
+}
+function fold() {
+  if (clubHead.hidden) return;
+  const t = Math.max(0, Math.min(1, (scrollY - FOLD_START) / FOLD_SPAN));
+  clubHead.style.setProperty("--t", t.toFixed(3));
+}
+addEventListener("scroll", fold, { passive: true });
+
+byId("club-home").append(svgIcon(ICONS.back, 22, 2));
+byId("club-menu-btn").append(Object.assign(dotsIcon(), { style: "width: 22px; height: 22px; fill: currentColor" }));
+byId("club-home").addEventListener("click", () => goHome());
+byId("club-menu-btn").addEventListener("click", () => openMenu());
+
+/* Moving between Your clubs and a club */
+
+// The incoming view settles in: a soft fade, and a club also drifts in a little
+// from the right, the way it sits deeper than Your clubs.
+function settleIn(nodes, dx) {
+  if (firstView) { firstView = false; return; }
+  for (const n of nodes) {
+    n.animate(reduceMotion.matches ? { opacity: [0, 1] } : { opacity: [0, 1], transform: [`translateX(${dx}px)`, "none"] },
+      { duration: reduceMotion.matches ? 200 : 380, easing: CALM });
+  }
+}
+let firstView = true;
+
+function clearClub() {
+  state.books = [];
+  state.marks = [];
+  state.member = null;
+  state.ranking = [];
+  state.scores = new Map();
+  state.myRatings = new Map();
+  state.meetings = [];
+  state.memberCount = 0;
+  meetMembers = null;
+  invited = null;
+  for (const s of [sheet, rankSheet, resultsSheet, statsSheet, clubSheet]) if (s.open) s.close();
+}
+
+async function enterClub(c, { push = true } = {}) {
+  clearClub();
+  state.club = c;
+  if (push) history.pushState({ club: c.slug }, "", `?club=${encodeURIComponent(c.slug)}`);
+  homeEl.hidden = true;
+  clubHead.hidden = false;
+  clubMain.hidden = false;
+  renderClubHead();
+  scrollTo(0, 0);
+  fold();
+  // The last club's books leave at once; the next ones arrive with the load.
+  for (const id of ["reading", "board", "shelf"]) $(id).replaceChildren();
+  $("shelf-section").hidden = true;
+  $("topbar").hidden = true;
+  settleIn([clubHead, clubMain], 24);
+  subscribe();
+  try {
+    await load();
+  } catch {
+    $("loading").hidden = false;
+    $("loading").textContent = "Couldn't load the club. Try again in a minute.";
+  }
+}
+
+function goHome({ push = true } = {}) {
+  clearClub();
+  state.club = null;
+  if (push) history.pushState({}, "", location.pathname);
+  clubHead.hidden = true;
+  clubMain.hidden = true;
+  $("topbar").hidden = true;
+  document.body.classList.remove("has-topbar");
+  homeEl.hidden = false;
+  renderHome();
+  scrollTo(0, 0);
+  settleIn([homeEl], 0);
+  subscribe();
+  loadClubs().catch(() => {});
+}
+
+// The address says where you are: ?club=<name> for a club, ?join=<code> for an invite.
+async function route({ push = false } = {}) {
+  const q = new URLSearchParams(location.search);
+  const slug = q.get("club");
+  const code = q.get("join");
+  const c = slug && state.clubs.find((x) => x.slug === slug);
+  if (c) {
+    if (state.club?.id !== c.id) await enterClub(c, { push });
+  } else if (state.club || homeEl.hidden) {
+    goHome({ push: false });
+    if (slug) history.replaceState({}, "", location.pathname);
+  }
+  if (code) {
+    history.replaceState(history.state, "", c ? `?club=${encodeURIComponent(c.slug)}` : location.pathname);
+    openJoinFlow("invite", { code });
+  }
+}
+addEventListener("popstate", () => route());
+
+/* Create or join (the button under your clubs) */
+
+const startSheet = bottomSheet(byId("start"), "start-grip", "start-close", () => byId("club-list").querySelector(".club-cta")?.focus({ preventScroll: true }));
+function openStart() { startSheet.show(); }
+byId("start-create").addEventListener("click", () => { startSheet.close(); openJoinFlow("create"); });
+byId("start-join").addEventListener("click", () => { startSheet.close(); openJoinFlow("code"); });
+
+/* Names, PINs and codes: one small dialog with a few steps */
 
 const joinEl = byId("join");
-let joinMode = "new";
+let flow = null; // { mode: "code" | "invite" | "create" | "signin", code, preview, colour, symbol }
 let afterJoin = null;
-const JOIN_HINT = "Use these to see your list on another phone or computer. Don't reuse a PIN from anywhere else.";
 
-function setJoinMode(mode) {
-  joinMode = mode;
-  byId("join-new").setAttribute("aria-pressed", String(mode === "new"));
-  byId("join-back").setAttribute("aria-pressed", String(mode === "back"));
-  byId("join-title").textContent = mode === "new" ? "Welcome" : "Welcome back";
-  byId("join-ok").textContent = mode === "new" ? "Continue" : "Sign in";
-  joinMessage(JOIN_HINT);
-}
 function joinMessage(text, isError = false) {
   const m = byId("join-msg");
   m.textContent = text;
   m.classList.toggle("error", isError);
 }
+const field = (label, input) => el("label", {}, label, input);
+const nameInput = (id, value = "") => el("input", { id, maxlength: "30", autocomplete: "nickname", placeholder: "Robin", value });
+const pinInput = (id) => {
+  const i = el("input", { id, inputmode: "numeric", pattern: "[0-9]*", maxlength: "4", autocomplete: "off", placeholder: "••••", class: "pin-input" });
+  i.addEventListener("input", () => { i.value = i.value.replace(/\D/g, "").slice(0, 4); });
+  return i;
+};
+
+function colourPicker(selected, onPick) {
+  return el("div", { class: "swatches", role: "radiogroup", "aria-label": "Colour" },
+    ...CLUB_COLOURS.map((c) => el("button", { type: "button", class: "swatch", role: "radio", style: `--club: ${c}`,
+      "aria-checked": String(c === selected), "aria-label": c, onclick: (e) => {
+        for (const b of e.currentTarget.parentNode.children) b.setAttribute("aria-checked", String(b === e.currentTarget));
+        onPick(c);
+      } })));
+}
+function symbolPicker(selected, colour, onPick) {
+  return el("div", { class: "symbols", role: "radiogroup", "aria-label": "Badge" },
+    ...Object.keys(SYMBOLS).map((s) => el("button", { type: "button", class: "symbol-pick", role: "radio",
+      "aria-checked": String(s === selected), "aria-label": SYMBOL_NAMES[s], style: `--club: ${colour}`, onclick: (e) => {
+        for (const b of e.currentTarget.parentNode.children) b.setAttribute("aria-checked", String(b === e.currentTarget));
+        onPick(s);
+      } }, svgIcon(SYMBOLS[s], 18, 1.6))));
+}
+
+function renderFlow() {
+  const f = flow;
+  const signedIn = !!state.account;
+  const body = byId("join-body");
+  const title = byId("join-title");
+  const ok = byId("join-ok");
+  joinMessage("");
+  if (f.mode === "code") {
+    title.textContent = "Join a club";
+    ok.textContent = "Continue";
+    body.replaceChildren(field("Invite code", el("input", { id: "join-code", maxlength: "60", autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "k7m2xq9p", value: f.code || "" })));
+  } else if (f.mode === "invite") {
+    const p = f.preview;
+    title.textContent = p.member ? p.name : `Join ${p.name}`;
+    ok.textContent = p.member ? "Open" : "Join";
+    body.replaceChildren(...[
+      el("div", { class: "invite-tile", style: `--club: ${clubColour(p)}` }, bannerArt(p, 48),
+        el("span", { class: "club-tile-text" }, clubBadge(p, 40, "club-badge ringed"),
+          el("span", { class: "club-tile-words" },
+            el("span", { class: "club-tile-name", text: p.name }),
+            el("span", { class: "club-tile-sub", text: clubSub(p) })))),
+      p.member ? null : field(signedIn ? "Your name here" : "Name", nameInput("join-name", signedIn ? p.my_name || "" : "")),
+      p.member || signedIn ? null : field("4-digit PIN", pinInput("join-pin")),
+    ].filter(Boolean));
+    if (!p.member && !signedIn) joinMessage("Use these to come back on another phone or computer. Don't reuse a PIN from anywhere else.");
+  } else if (f.mode === "create") {
+    title.textContent = "Create a club";
+    ok.textContent = "Create";
+    const preview = el("span", { class: "create-badge" });
+    const paint = () => preview.replaceChildren(clubBadge({ colour: f.colour, symbol: f.symbol }, 44, "club-badge"));
+    paint();
+    body.replaceChildren(...[
+      el("div", { class: "create-name" }, preview,
+        field("Club name", el("input", { id: "create-name", maxlength: "40", autocomplete: "off", placeholder: "Sci-fi Sundays", value: f.name || "" }))),
+      el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Colour" }),
+        colourPicker(f.colour, (c) => { f.colour = c; paint(); body.querySelectorAll(".symbol-pick").forEach((b) => b.style.setProperty("--club", c)); })),
+      el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Badge" }),
+        symbolPicker(f.symbol, f.colour, (s) => { f.symbol = s; paint(); })),
+      field(signedIn ? "Your name here" : "Your name", nameInput("join-name", signedIn ? state.clubs[0]?.name_here || "" : "")),
+      signedIn ? null : field("4-digit PIN", pinInput("join-pin")),
+    ].filter(Boolean));
+  } else {
+    title.textContent = "Welcome back";
+    ok.textContent = "Sign in";
+    body.replaceChildren(field("Name", nameInput("join-name")), field("4-digit PIN", pinInput("join-pin")));
+    joinMessage("Your name in any of your clubs.");
+  }
+}
+
+async function openJoinFlow(mode, { code = "" } = {}) {
+  flow = { mode, code, colour: CLUB_COLOURS[1], symbol: "book" };
+  if (mode === "invite") {
+    const ok = await loadPreview(code);
+    if (!ok) { flow.mode = "code"; renderFlow(); joinMessage("That invite doesn't work anymore. Ask for a new link.", true); }
+  } else renderFlow();
+  if (!joinEl.open) joinEl.showModal();
+  joinEl.querySelector("input")?.focus();
+}
+
+async function loadPreview(code) {
+  const { data, error } = await db.rpc("club_preview", { p_code: code });
+  if (error || !data) return false;
+  flow.mode = "invite";
+  flow.code = code;
+  flow.preview = data;
+  renderFlow();
+  return true;
+}
+
+// Kept for anything that needs a name first: inside a club you always have one,
+// so this only signs someone in.
 function openJoin(action) {
   afterJoin = action || null;
-  setJoinMode("new");
-  byId("join-name").value = "";
-  byId("join-pin").value = "";
-  joinEl.showModal();
-  byId("join-name").focus();
+  openJoinFlow("signin");
 }
-byId("join-new").addEventListener("click", () => setJoinMode("new"));
-byId("join-back").addEventListener("click", () => setJoinMode("back"));
+
 byId("join-cancel").addEventListener("click", () => { afterJoin = null; joinEl.close(); });
 joinEl.addEventListener("click", (e) => { if (e.target === joinEl) { afterJoin = null; joinEl.close(); } });
-byId("join-pin").addEventListener("input", (e) => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); });
+
+const FLOW_ERRORS = {
+  NAME_TAKEN: "Unfortunately, that name is taken.",
+  WRONG_NAME_OR_PIN: "That name and PIN don't match. Check both and try again.",
+  LOCKED: "Too many wrong PINs. Wait 15 minutes and try again.",
+  BAD_NAME: "Names can be up to 30 characters.",
+  BAD_YOUR_NAME: "Your name can be up to 30 characters.",
+  BAD_PIN: "The PIN needs exactly 4 digits.",
+  BAD_CODE: "That code doesn't match a club. Check it and try again.",
+};
 
 byId("join-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const name = byId("join-name").value.trim();
-  const pin = byId("join-pin").value;
-  if (!name) { joinMessage("Add your name first.", true); byId("join-name").focus(); return; }
-  if (!/^\d{4}$/.test(pin)) { joinMessage("The PIN needs exactly 4 digits.", true); byId("join-pin").focus(); return; }
+  const f = flow;
+  if (!f) return;
+  const val = (id) => byId(id)?.value.trim() ?? "";
   const btn = byId("join-ok");
-  btn.disabled = true;
-  let { data, error } = await db.rpc(joinMode === "new" ? "join_member" : "claim_member", { p_name: name, p_pin: pin });
-  // A name that's taken may be their own: if the PIN matches, sign them in
-  // instead. A wrong PIN still just says the name is taken, which is all the
-  // new-name form has ever told anyone.
-  if (!error && data && data.error === "NAME_TAKEN") {
-    const claim = await db.rpc("claim_member", { p_name: name, p_pin: pin });
-    if (!claim.error && claim.data && (claim.data.ok || claim.data.error === "LOCKED")) ({ data, error } = claim);
-  }
-  btn.disabled = false;
-  if (error || !data) { joinMessage("Couldn't reach the group right now. Try again.", true); return; }
-  if (!data.ok) {
-    const messages = {
-      NAME_TAKEN: "Unfortunately, that name is taken.",
-      WRONG_NAME_OR_PIN: "That name and PIN don't match. Check both and try again.",
-      LOCKED: "Too many wrong PINs. Wait 15 minutes and try again.",
-      BAD_NAME: "Names can be up to 30 characters.",
-      BAD_PIN: "The PIN needs exactly 4 digits.",
-    };
-    joinMessage(messages[data.error] || "Something went wrong. Try again.", true);
+  const needPin = !state.account && (f.mode === "create" || f.mode === "signin" || (f.mode === "invite" && !f.preview.member));
+  if (f.mode === "code") {
+    // A pasted link works as well as the code itself.
+    const raw = val("join-code");
+    const code = (raw.match(/[?&]join=([a-z0-9]+)/i)?.[1] || raw).toLowerCase();
+    if (!code) { joinMessage("Add the code first.", true); return; }
+    btn.disabled = true;
+    const ok = await loadPreview(code);
+    btn.disabled = false;
+    if (!ok) joinMessage(FLOW_ERRORS.BAD_CODE, true);
+    else joinEl.querySelector("input")?.focus();
     return;
   }
-  state.member = data.member;
+  if (f.mode === "invite" && f.preview.member) { joinEl.close(); await openClubBySlug(f.preview.slug); return; }
+  if (f.mode === "create" && !val("create-name")) { joinMessage("Give the club a name first.", true); byId("create-name").focus(); return; }
+  if (byId("join-name") && !val("join-name") && (needPin || f.mode === "create")) { joinMessage("Add your name first.", true); byId("join-name").focus(); return; }
+  if (needPin && !/^\d{4}$/.test(val("join-pin"))) { joinMessage(FLOW_ERRORS.BAD_PIN, true); byId("join-pin").focus(); return; }
+
+  btn.disabled = true;
+  const pin = needPin ? val("join-pin") : null;
+  const { data, error } =
+    f.mode === "invite" ? await db.rpc("join_club", { p_code: f.code, p_name: val("join-name") || null, p_pin: pin })
+    : f.mode === "create" ? await db.rpc("create_club", { p_name: val("create-name"), p_colour: f.colour, p_symbol: f.symbol, p_display_name: val("join-name") || null, p_pin: pin })
+    : await db.rpc("claim_member", { p_name: val("join-name"), p_pin: pin });
+  btn.disabled = false;
+  if (error || !data) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
+  if (!data.ok) { joinMessage(FLOW_ERRORS[data.error] || "Something went wrong. Try again.", true); return; }
   joinEl.close();
-  // No hello toast: the name in the header and the bar turning into your list say it.
-  await load().catch(() => {});
+  flow = null;
+  await loadClubs().catch(() => {});
+  if (data.slug) await openClubBySlug(data.slug);
+  else if (state.club) await load().catch(() => {});
   const action = afterJoin;
   afterJoin = null;
   action?.();
 });
+
+async function openClubBySlug(slug) {
+  if (!state.clubs.some((c) => c.slug === slug)) await loadClubs().catch(() => {});
+  const c = state.clubs.find((x) => x.slug === slug);
+  if (c) await enterClub(c);
+}
 
 /* ---------- welcome for first-time visitors ---------- */
 
@@ -2574,35 +2966,19 @@ async function introFold() {
   introLeaving = false;
 }
 
-// Your name opens your Profile: change your name or PIN, or log out.
-// Admins also reach Members and History from there.
-byId("account-btn").addEventListener("click", () => {
-  if (state.member) openClub();
-});
-
-async function logOut() {
-  const { error } = await db.rpc("forget_device");
-  if (error) { toast("Couldn't log out. Try again."); return; }
-  clubSheet.close();
-  state.member = null;
-  state.ranking = [];
-  render();
-  toast("Logged out");
-}
-
 /* ---------- results ---------- */
 
-const resultsSheet = bottomSheet(byId("results"), "results-grip", "results-close", () => byId("results-btn").focus({ preventScroll: true }));
+const resultsSheet = bottomSheet(byId("results"), "results-grip", "results-close", () => byId("club-menu-btn").focus({ preventScroll: true }));
 
 const ORD = ["", "1st", "2nd", "3rd"];
 
-byId("results-btn").addEventListener("click", async () => {
+async function openResults() {
   // Members see scores only; who picked what stays with admins.
-  const { data, error } = await db.rpc(isAdmin() ? "admin_results" : "club_results");
+  const { data, error } = await db.rpc(isAdmin() ? "admin_results" : "club_results", { p_club: clubId() });
   if (error) { toast("Couldn't load the top candidates."); return; }
   renderLeaderboard(data || {});
   resultsSheet.show();
-});
+}
 
 function renderLeaderboard({ books = [], people = null }) {
   const full = Array.isArray(people);
@@ -2672,23 +3048,26 @@ function renderLeaderboard({ books = [], people = null }) {
 async function clearPicks() {
   const ok = await confirmMove({ title: "Clear everyone's top 3?", points: [], ok: "Clear picks" });
   if (!ok) return;
-  const { error } = await db.rpc("clear_picks");
+  const { error } = await db.rpc("clear_picks", { p_club: clubId() });
   if (error) { toast("Couldn't clear the picks. Try again."); return; }
   state.ranking = [];
   lastSavedRanking = null;
-  const { data } = await db.rpc("admin_results");
+  const { data } = await db.rpc("admin_results", { p_club: clubId() });
   if (data) renderLeaderboard(data);
   scheduleReload();
   toast("Picks cleared");
 }
 
-/* ---------- profile, members and history ---------- */
+/* ---------- profile, the club menu, members, history, invite, settings ---------- */
 
-// Profile is everyone's. Members and History are for admins only, and only
-// admins ever see the role names. Every action is checked again in the
-// database (supabase/roles.sql).
-const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () => byId("account-btn").focus({ preventScroll: true }));
+// One sheet with depth. On Your clubs it's your Profile (PIN, log out). In a
+// club, ··· opens the club menu: Top candidates, Invite and your name there for
+// everyone; Members, History and Club settings for people who manage the club.
+// Every action is checked again in the database (supabase/clubs.sql).
+const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
+  (state.club ? byId("club-menu-btn") : byId("account-btn")).focus({ preventScroll: true }));
 const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", admin: "Admin" };
+const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", invite: "menu" };
 let clubTab = "profile";
 let clubMembers = [];
 let historyRows = [];
@@ -2697,19 +3076,22 @@ const HISTORY_PAGE = 60;
 
 function setClubTab(tab) {
   clubTab = tab;
-  byId("club-title").textContent = { profile: "Profile", members: "Members", history: "History" }[tab];
-  byId("club-back").hidden = tab === "profile";
+  byId("club-title").textContent = {
+    profile: "Profile", menu: state.club?.name || "", members: "Members", history: "History", settings: "Club settings", invite: "Invite",
+  }[tab];
+  byId("club-back").hidden = !TAB_PARENT[tab];
 }
 byId("club-back").replaceChildren(chevronIcon());
 byId("club-back").addEventListener("click", () => {
-  setClubTab("profile");
-  renderProfile();
+  const from = clubTab;
+  setClubTab(TAB_PARENT[clubTab] || "menu");
+  renderMenu();
   slideView(-1);
-  byId("club-body").querySelector(".club-nav")?.focus({ preventScroll: true });
+  byId("club-body").querySelector(`[data-key="nav-${from}"]`)?.focus({ preventScroll: true });
 });
 
-// Going into Members or History slides the view in from the right, and Back
-// returns it from the left, so the sheet reads as one place with depth.
+// Going deeper slides the view in from the right, and Back returns it from the
+// left, so the sheet reads as one place with depth.
 function slideView(dir) {
   const body = byId("club-body");
   const head = byId("club-title");
@@ -2722,9 +3104,12 @@ function slideView(dir) {
 
 function goTo(tab) {
   setClubTab(tab);
-  byId("club-body").replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
   slideView(1);
-  (tab === "members" ? loadMembers() : loadHistory());
+  if (tab === "members" || tab === "history") {
+    byId("club-body").replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
+    (tab === "members" ? loadMembers() : loadHistory());
+  } else if (tab === "invite") renderInvite();
+  else if (tab === "settings") { clubDraft = null; renderSettings(); }
   byId("club-back").focus({ preventScroll: true });
 }
 
@@ -2732,6 +3117,15 @@ function openClub() {
   setClubTab("profile");
   renderProfile();
   clubSheet.show();
+}
+function openMenu() {
+  setClubTab("menu");
+  renderMenu();
+  clubSheet.show();
+}
+function renderMenu() {
+  if (clubTab === "profile") renderProfile();
+  else renderClubMenu();
 }
 
 // A short status under a field fades in, so a new message is noticed without a jump.
@@ -2741,24 +3135,35 @@ function say(node, text, isError = false) {
   if (text && !reduceMotion.matches) node.animate({ opacity: [0, 1] }, { duration: 200, easing: "ease" });
 }
 
-// Name and PIN save from their own rows; nothing else on the sheet moves.
-let pinOpen = false;
-function renderProfile() {
+// A save button that says it worked, then fades away: nothing below moves.
+function savedFlash(btn) {
+  btn.replaceChildren(checkIcon(), el("span", { text: "Saved" }));
+  btn.classList.add("is-done");
+  setTimeout(() => {
+    btn.classList.add("is-idle");
+    setTimeout(() => { btn.replaceChildren("Save"); btn.classList.remove("is-done"); }, 200);
+  }, 1400);
+}
+
+const navRow = (tab, label, icon, onclick) => el("button", { class: "club-nav", type: "button", "data-key": `nav-${tab}`, onclick: onclick || (() => goTo(tab)) },
+  el("span", { class: "club-nav-icon" }, svgIcon(icon, 16, 1.5)), el("span", { class: "club-nav-text", text: label }), chevronIcon());
+
+function renderClubMenu() {
   const m = state.member;
   if (!m) return;
-  const nameInput = el("input", { id: "profile-name", maxlength: "30", autocomplete: "nickname", value: m.name, "aria-label": "Name" });
-  // Save shows only once the name has changed; it keeps its space so nothing shifts.
+  // Your name in this club, saved from its own row.
+  const nameField = el("input", { id: "profile-name", maxlength: "30", autocomplete: "nickname", value: m.name, "aria-label": "Your name here" });
   const nameSave = el("button", { class: "btn btn-primary is-idle", type: "button", "data-key": "profile-name-save", disabled: true }, "Save");
   const nameMsg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
-  nameInput.addEventListener("input", () => {
-    nameSave.disabled = !nameInput.value.trim() || nameInput.value.trim() === state.member.name;
+  nameField.addEventListener("input", () => {
+    nameSave.disabled = !nameField.value.trim() || nameField.value.trim() === state.member.name;
     nameSave.classList.toggle("is-idle", nameSave.disabled);
     nameMsg.textContent = "";
   });
   const saveName = async () => {
     if (nameSave.disabled) return;
     nameSave.disabled = true;
-    const { data, error } = await db.rpc("rename_member", { p_name: nameInput.value });
+    const { data, error } = await db.rpc("rename_member", { p_club: clubId(), p_name: nameField.value });
     if (error || !data?.ok) {
       nameSave.disabled = false;
       say(nameMsg, data?.error === "NAME_TAKEN" ? "Unfortunately, that name is taken."
@@ -2766,19 +3171,27 @@ function renderProfile() {
       return;
     }
     state.member = { ...state.member, ...data.member };
-    renderHeader();
     say(nameMsg, "");
-    // The button itself says it worked, then fades away: nothing below moves.
-    nameSave.replaceChildren(checkIcon(), el("span", { text: "Saved" }));
-    nameSave.classList.add("is-done");
-    setTimeout(() => {
-      nameSave.classList.add("is-idle");
-      setTimeout(() => { nameSave.replaceChildren("Save"); nameSave.classList.remove("is-done"); }, 200);
-    }, 1400);
+    savedFlash(nameSave);
   };
   nameSave.addEventListener("click", saveName);
-  nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveName(); } });
+  nameField.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveName(); } });
 
+  byId("club-body").replaceChildren(...[
+    el("div", { class: "club-navs" },
+      navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); openResults(); }),
+      navRow("invite", "Invite", ICONS.link),
+      ...(isAdmin() ? [navRow("members", "Members", ICONS.person), navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
+    el("div", { class: "member-field club-name-field" },
+      el("label", { class: "member-label", for: "profile-name", text: "Your name here" }),
+      el("div", { class: "field-inline" }, nameField, nameSave), nameMsg),
+  ]);
+}
+
+// Profile, on Your clubs: your PIN works for every club you're in.
+let pinOpen = false;
+function renderProfile() {
+  if (!state.account) return;
   const pinField = (id, label) => el("input", { id, inputmode: "numeric", pattern: "[0-9]*", maxlength: "4", autocomplete: "off",
     placeholder: label, "aria-label": label, class: "pin-input" });
   const oldPin = pinField("profile-pin-old", "Current PIN");
@@ -2805,25 +3218,173 @@ function renderProfile() {
   });
   const pinOpenBtn = el("button", { class: "btn", type: "button", "data-key": "profile-pin-open", onclick: () => { pinOpen = true; renderProfile(); byId("profile-pin-old")?.focus(); } }, "Change PIN");
 
-  const nav = (tab, label) => el("button", { class: "club-nav", type: "button", "data-key": `nav-${tab}`, onclick: () => goTo(tab) },
-    el("span", { text: label }), chevronIcon());
-
   byId("club-body").replaceChildren(...[
-    el("div", { class: "member-field" },
-      el("label", { class: "member-label", for: "profile-name", text: "Name" }),
-      el("div", { class: "field-inline" }, nameInput, nameSave), nameMsg),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "PIN" }),
       pinOpen ? el("div", { class: "member-pin settle-in" }, oldPin, newPin, pinSave) : pinOpenBtn,
       pinOpen ? pinMsg : null),
-    isAdmin() ? el("div", { class: "club-navs" }, nav("members", "Members"), nav("history", "History")) : null,
     el("div", { class: "club-foot" },
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "log-out", onclick: logOut }, "Log out")),
   ].filter(Boolean));
 }
 
+// Your name opens your Profile.
+byId("account-btn").addEventListener("click", () => {
+  if (state.account) openClub();
+});
+
+async function logOut() {
+  const { error } = await db.rpc("forget_device");
+  if (error) { toast("Couldn't log out. Try again."); return; }
+  clubSheet.close();
+  state.account = null;
+  state.clubs = [];
+  goHome();
+  toast("Logged out");
+}
+
+/* Invite: a link anyone in the club can share */
+
+let inviteArmed = false;
+async function renderInvite() {
+  const body = byId("club-body");
+  body.replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
+  const { data: code, error } = await db.rpc("club_invite", { p_club: clubId() });
+  if (clubTab !== "invite") return;
+  if (error || !code) { body.replaceChildren(el("p", { class: "rank-note", text: "Couldn't load the invite." })); return; }
+  const url = `${location.origin}${location.pathname}?join=${code}`;
+  const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  const copy = el("button", { class: "btn btn-primary", type: "button", "data-key": "invite-copy", onclick: async () => {
+    try { await navigator.clipboard.writeText(url); say(msg, "Copied"); } catch { say(msg, "Couldn't copy. Select the link and copy it.", true); }
+  } }, "Copy link");
+  const share = navigator.share ? el("button", { class: "btn", type: "button", "data-key": "invite-share", onclick: () => {
+    navigator.share({ title: state.club.name, url }).catch(() => {});
+  } }, "Share") : null;
+  const renew = isAdmin() ? el("button", { class: "btn btn-quiet btn-sm" + (inviteArmed ? " sheet-remove armed" : ""), type: "button", "data-key": "invite-renew", onclick: async () => {
+    if (!inviteArmed) { inviteArmed = true; renderInvite(); return; }
+    inviteArmed = false;
+    const { error: err } = await db.rpc("renew_invite", { p_club: clubId() });
+    if (err) { toast("Couldn't make a new link. Try again."); return; }
+    await renderInvite();
+    say(byId("club-body").querySelector(".profile-msg"), "New link made. The old one stopped working.");
+  } }, inviteArmed ? "The old link stops working. New link?" : "New link") : null;
+  body.replaceChildren(...[
+    el("div", { class: "member-field" },
+      el("label", { class: "member-label", for: "invite-link", text: "Link" }),
+      el("input", { id: "invite-link", class: "invite-link", readonly: true, value: url, onfocus: (e) => e.target.select() }),
+      el("div", { class: "invite-actions" }, copy, share), msg),
+    el("div", { class: "member-field" },
+      el("span", { class: "member-label", text: "Code" }),
+      el("p", { class: "invite-code", text: code })),
+    renew ? el("div", { class: "club-foot" }, renew) : null,
+  ].filter(Boolean));
+}
+
+/* Club settings: name, colour, badge and banner (people who manage the club) */
+
+let clubDraft = null;
+function renderSettings() {
+  const c = state.club;
+  if (!clubDraft || clubDraft.id !== c.id) clubDraft = { id: c.id, name: c.name, colour: clubColour(c), badge: c.badge, symbol: c.symbol, badge_url: c.badge_url, banner: c.banner, banner_url: c.banner_url };
+  const d = clubDraft;
+  const preview = el("div", { class: "settings-preview" });
+  const paint = () => preview.replaceChildren(clubTile({ ...c, ...d, covers: c.covers }));
+  paint();
+  const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  const save = el("button", { class: "btn btn-primary", type: "button", "data-key": "settings-save" }, "Save");
+  const changed = () => ["name", "colour", "badge", "symbol", "badge_url", "banner", "banner_url"].some((k) => (d[k] ?? null) !== (c[k] ?? null));
+  const sync = () => { paint(); save.disabled = !changed() || !d.name.trim(); msg.textContent = ""; };
+
+  const nameField = el("input", { id: "settings-name", maxlength: "40", autocomplete: "off", value: d.name });
+  nameField.addEventListener("input", () => { d.name = nameField.value; sync(); });
+
+  const seg = (key, options) => el("div", { class: "seg", role: "group" }, ...options.map(([v, label]) =>
+    el("button", { type: "button", "aria-pressed": String(d[key] === v), "data-key": `${key}-${v}`, onclick: () => {
+      if (v === "photo" && !d[`${key}_url`]) { pickPhoto(key); return; }
+      d[key] = v; renderSettings();
+    } }, label)));
+
+  const symbols = symbolPicker(d.symbol, d.colour, (s) => { d.symbol = s; d.badge = "symbol"; sync(); });
+  const photoBtn = (key) => el("button", { class: "btn btn-sm", type: "button", "data-key": `${key}-upload`, onclick: () => pickPhoto(key) },
+    d[`${key}_url`] ? "Choose another photo" : "Choose a photo");
+
+  save.disabled = true;
+  save.addEventListener("click", async () => {
+    save.disabled = true;
+    const { data, error } = await db.rpc("update_club", { p_club: c.id, p_name: d.name, p_colour: d.colour, p_badge: d.badge,
+      p_symbol: d.symbol, p_badge_url: d.badge_url || null, p_banner: d.banner, p_banner_url: d.banner_url || null });
+    if (error || !data?.ok) { save.disabled = false; say(msg, data?.error === "BAD_NAME" ? "Club names can be up to 40 characters." : "Couldn't save. Try again.", true); return; }
+    Object.assign(state.club, { name: d.name.trim(), colour: d.colour, badge: d.badge, symbol: d.symbol, badge_url: d.badge_url, banner: d.banner, banner_url: d.banner_url });
+    renderClubHead();
+    setClubTab("settings");
+    say(msg, "Saved");
+    loadClubs().catch(() => {});
+  });
+
+  byId("club-body").replaceChildren(
+    preview,
+    el("div", { class: "member-field" }, el("label", { class: "member-label", for: "settings-name", text: "Name" }), nameField),
+    el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Colour" }),
+      colourPicker(d.colour, (col) => { d.colour = col; symbols.querySelectorAll(".symbol-pick").forEach((b) => b.style.setProperty("--club", col)); sync(); })),
+    el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Badge" }),
+      seg("badge", [["symbol", "Symbol"], ["photo", "Photo"]]),
+      d.badge === "photo" ? photoBtn("badge") : symbols),
+    el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Banner" }),
+      seg("banner", [["covers", "Covers"], ["photo", "Photo"]]),
+      d.banner === "photo" ? photoBtn("banner") : null),
+    el("div", { class: "settings-foot" }, msg, save),
+  );
+  sync();
+}
+
+// Photos are made small in the browser before they leave it: a badge is a
+// 512 px square from the middle of the photo, a banner at most 1600 px wide.
+// They go to the club's own folder, which only its admins can write to.
+function pickPhoto(key) {
+  const input = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp" });
+  input.addEventListener("change", async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    const msg = byId("club-body").querySelector(".settings-foot .profile-msg");
+    try {
+      say(msg, "Uploading…");
+      const blob = await shrinkPhoto(file, key === "badge" ? { square: 512 } : { width: 1600, height: 640 });
+      const path = `${clubId()}/${key}-${Date.now()}.jpg`;
+      const { error } = await db.storage.from("club-photos").upload(path, blob, { contentType: "image/jpeg", upsert: false });
+      if (error) throw error;
+      const { data } = db.storage.from("club-photos").getPublicUrl(path);
+      clubDraft[`${key}_url`] = data.publicUrl;
+      clubDraft[key] = "photo";
+      renderSettings();
+      say(byId("club-body").querySelector(".settings-foot .profile-msg"), "Save to use it.");
+    } catch {
+      say(msg, "Couldn't upload the photo. Try a smaller one.", true);
+    }
+  });
+  input.click();
+}
+
+async function shrinkPhoto(file, { square, width, height }) {
+  const img = await createImageBitmap(file);
+  let sx = 0, sy = 0, sw = img.width, sh = img.height, w, h;
+  if (square) {
+    const side = Math.min(img.width, img.height);
+    sx = (img.width - side) / 2; sy = (img.height - side) / 2; sw = sh = side;
+    w = h = Math.min(square, side);
+  } else {
+    // Cut to the banner's shape from the middle, then scale down.
+    const ratio = width / height;
+    if (img.width / img.height > ratio) { sw = img.height * ratio; sx = (img.width - sw) / 2; }
+    else { sh = img.width / ratio; sy = (img.height - sh) / 2; }
+    w = Math.min(width, Math.round(sw)); h = Math.round(w / ratio);
+  }
+  const canvas = el("canvas", { width: String(w), height: String(h) });
+  canvas.getContext("2d").drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+  return new Promise((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error("no image"))), "image/jpeg", 0.85));
+}
+
 async function loadMembers() {
-  const { data, error } = await db.rpc("list_members");
+  const { data, error } = await db.rpc("list_members", { p_club: clubId() });
   if (clubTab !== "members") return;
   if (error) { byId("club-body").replaceChildren(el("p", { class: "rank-note", text: "Couldn't load the members." })); return; }
   clubMembers = data || [];
@@ -2884,7 +3445,7 @@ byId("member-role").addEventListener("click", async (e) => {
   m.role = btn.dataset.role;
   syncMemberRole();
   renderMembers();
-  const { error } = await db.rpc("set_member_role", { p_member: m.id, p_role: m.role });
+  const { error } = await db.rpc("set_member_role", { p_club: clubId(), p_member: m.id, p_role: m.role });
   if (error) {
     m.role = was;
     if (memberOpen === m) syncMemberRole();
@@ -2909,8 +3470,13 @@ byId("member-pin-ok").addEventListener("click", async () => {
   const pin = byId("member-pin").value;
   if (!m || !/^\d{4}$/.test(pin)) return;
   byId("member-pin-ok").disabled = true;
-  const { error } = await db.rpc("reset_member_pin", { p_member: m.id, p_pin: pin });
-  if (error) { byId("member-pin-ok").disabled = false; memberMessage("Couldn't reset the PIN. Try again.", true); return; }
+  const { error } = await db.rpc("reset_member_pin", { p_club: clubId(), p_member: m.id, p_pin: pin });
+  if (error) {
+    byId("member-pin-ok").disabled = false;
+    // Their PIN opens every club they're in, so only someone who runs all of them may reset it.
+    memberMessage(/OTHER_CLUBS/.test(error.message || "") ? `${m.name} is in other clubs too, so they change their PIN themselves.` : "Couldn't reset the PIN. Try again.", true);
+    return;
+  }
   byId("member-pin").value = "";
   byId("member-pin-ok").classList.add("is-idle");
   m.locked = false;
@@ -2921,7 +3487,7 @@ byId("member-remove").addEventListener("click", async () => {
   const m = memberOpen;
   if (!m) return;
   if (!memberArmed) { memberArmed = true; syncMemberRemove(); return; }
-  const { error } = await db.rpc("remove_member", { p_member: m.id });
+  const { error } = await db.rpc("remove_member", { p_club: clubId(), p_member: m.id });
   if (error) { memberArmed = false; syncMemberRemove(); memberMessage("Couldn't remove them. Try again.", true); return; }
   memberEl.close();
   clubMembers = clubMembers.filter((x) => x.id !== m.id);
@@ -2940,6 +3506,7 @@ async function loadHistory({ more = false } = {}) {
   const from = more ? historyRows.length : 0;
   const { data, error } = await db.from("history")
     .select("id,at,who,action,book,detail")
+    .eq("club_id", clubId())
     .order("id", { ascending: false })
     .range(from, from + HISTORY_PAGE - 1);
   if (clubTab !== "history") return;
@@ -3365,7 +3932,7 @@ async function saveForm(event) {
   btn.disabled = true;
   const { error } = state.editingId
     ? await db.from("books").update(row).eq("id", state.editingId)
-    : await db.from("books").insert(row);
+    : await db.from("books").insert({ ...row, club_id: clubId() });
   btn.disabled = false;
 
   if (error) {
@@ -3615,7 +4182,6 @@ document.addEventListener("pointerdown", (e) => {
 async function start() {
   applyTheme();
   document.title = CONFIG.siteName;
-  $("site-name").textContent = CONFIG.siteName;
 
   try {
     const user = await signIn();
@@ -3627,14 +4193,13 @@ async function start() {
   }
 
   try {
-    await load();
+    await loadClubs();
   } catch {
-    $("reading").replaceChildren();
-    $("board").replaceChildren();
-    $("loading").hidden = false;
-    $("loading").textContent = "Couldn't load the shelf. The database may be asleep. Try again in a minute.";
+    homeEl.hidden = false;
+    byId("club-list").replaceChildren(el("p", { class: "rank-note", text: "Couldn't load your clubs. The database may be asleep. Try again in a minute." }));
     return;
   }
+  await route();
   subscribe();
 }
 
