@@ -499,6 +499,7 @@ const sheet = bottomSheet(byId("sheet"), "sheet-grip", "sheet-close", () => {
   state.sheetId = null;
   state.sheetPrompt = false;
   stopFinishHold();
+  readMenuOpen = false;
   finishDone = false;
   document.querySelector(`[data-key="open-${CSS.escape(id || "")}"]`)?.focus({ preventScroll: true });
 });
@@ -509,6 +510,7 @@ function openSheet(id, { prompt = false } = {}) {
   state.sheetId = id;
   state.sheetPrompt = prompt;
   sheetArmedRemove = false;
+  readMenuOpen = false;
   revealPending = null;
   readersReveal = "rise";
   renderSheet();
@@ -1280,17 +1282,12 @@ function renderReadSheet(book) {
           el("button", { class: "btn btn-primary", type: "button", "data-key": "rate-done", onclick: closeSheet }, "Done"))
       : null;
 
-  const manage = state.canWrite && !prompt
-    ? el("div", { class: "sheet-manage" },
-        state.member?.is_admin
-          ? el("button", { class: "btn btn-quiet", type: "button", "data-key": "sheet-move-back",
-              onclick: () => { const b = book; closeSheet(); setTimeout(() => openMoveBack(b), reduceMotion.matches ? 0 : 230); } }, "Move back")
-          : null,
-        el("button", { class: "btn btn-quiet", type: "button", "data-key": "sheet-edit",
-          onclick: () => { const b = book; closeSheet(); setTimeout(() => openForm(b), reduceMotion.matches ? 0 : 230); } }, "Edit"))
-    : null;
+  // Moving back and editing are rare fixes for the member who finishes books,
+  // so they sit behind a quiet corner button instead of on the sheet itself.
+  const more = state.canWrite && !prompt && state.member?.is_admin ? readMenu(book) : null;
 
   byId("sheet-body").replaceChildren(...[
+    more,
     el("div", { class: "sheet-head" },
       coverWithReaders(book, readers.get(book.id) || 0, "cover cover-lg sheet-cover", takeReadersReveal()),
       el("div", { class: "sheet-meta" },
@@ -1303,10 +1300,62 @@ function renderReadSheet(book) {
     rate,
     actions,
     prompt ? null : aboutBook(book),
-    manage,
   ].filter(Boolean));
   if (focusKey) sheetEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
 }
+
+// The read sheet's corner menu: the rare fixes, for the member who finishes books.
+let readMenuOpen = false;
+let readMenuEnter = false;
+function setReadMenu(open) {
+  readMenuOpen = open;
+  readMenuEnter = open;
+  renderSheet();
+  sheetEl.querySelector(open ? '[data-key="menu-move-back"]' : '[data-key="sheet-more"]')?.focus({ preventScroll: true });
+}
+
+function readMenu(book) {
+  const leave = (fn) => { const b = book; readMenuOpen = false; closeSheet(); setTimeout(() => fn(b), reduceMotion.matches ? 0 : 230); };
+  // Only the render that opened the menu plays its entrance; live redraws show it settled.
+  const enter = readMenuEnter;
+  readMenuEnter = false;
+  return el("div", { class: "sheet-more" },
+    el("button", { class: "sheet-more-btn", type: "button", "data-key": "sheet-more",
+      "aria-label": "More", "aria-haspopup": "menu", "aria-expanded": String(readMenuOpen),
+      onclick: () => setReadMenu(!readMenuOpen) }, dotsIcon()),
+    readMenuOpen
+      ? el("div", { class: "sheet-menu" + (enter ? " enter" : ""), role: "menu" },
+          el("button", { class: "sheet-menu-item", type: "button", role: "menuitem", "data-key": "menu-move-back",
+            onclick: () => leave(openMoveBack) }, "Move back"),
+          el("button", { class: "sheet-menu-item", type: "button", role: "menuitem", "data-key": "menu-edit",
+            onclick: () => leave(openForm) }, "Edit details"))
+      : null,
+  );
+}
+
+function dotsIcon() {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "dots-icon");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  for (const cx of [3, 8, 13]) {
+    const c = document.createElementNS(SVG_NS, "circle");
+    c.setAttribute("cx", cx); c.setAttribute("cy", 8); c.setAttribute("r", 1.5);
+    svg.append(c);
+  }
+  return svg;
+}
+
+// Escape or a tap elsewhere closes the menu first, not the whole sheet.
+sheetEl.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !readMenuOpen) return;
+  e.preventDefault();
+  e.stopPropagation();
+  setReadMenu(false);
+}, true);
+sheetEl.addEventListener("pointerdown", (e) => {
+  if (readMenuOpen && !e.target.closest(".sheet-more")) setReadMenu(false);
+});
 
 // Admin only: ask the hardcover-rating Edge Function to look the book up.
 async function lookupHardcover(book) {
@@ -1442,21 +1491,17 @@ async function finishReading(book, { confirmed: held = false } = {}) {
 // current read (when nothing else is) or back among the suggestions.
 function openMoveBack(book) {
   const reading = current();
+  // Only one book can be read at a time, so Reading now is off while another is.
   const options = [
-    { to: "reading", title: "Reading now",
-      note: reading ? `“${reading.title}” is being read right now.` : "Back as the book the club is reading.",
-      off: !!reading },
-    { to: "suggested", title: "Suggestions", note: "Back among the suggestions for the next pick.", off: false },
+    { to: "reading", title: "Reading now", off: !!reading },
+    { to: "suggested", title: "Suggestions", off: false },
   ];
   const first = options.find((o) => !o.off);
   $("move-back-title").textContent = `Move “${book.title}” back`;
   $("move-back-list").replaceChildren(...options.map((o) =>
     el("label", { class: "pick" + (o.off ? " pick-off" : "") },
       el("input", { type: "radio", name: "move-to", value: o.to, checked: o === first, disabled: o.off }),
-      el("span", { class: "pick-text" },
-        el("span", { class: "pick-title", text: o.title }),
-        el("span", { class: "pick-author", text: o.note }),
-      ),
+      el("span", { class: "pick-title", text: o.title }),
     )));
   const dialog = $("move-back");
   dialog.returnValue = "";

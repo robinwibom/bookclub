@@ -449,6 +449,40 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .sheet-corner-edit:active { transform: scale(0.96); }
 @media (hover: hover) and (pointer: fine) { .sheet-corner-edit:hover { color: var(--ink); background: var(--line); } }
 .sheet-corner-edit:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* Read sheet corner menu: Move back and Edit details, quiet until asked for. */
+.sheet-more { position: absolute; top: 10px; left: 12px; z-index: 2; }
+.sheet-more-btn {
+  display: grid; place-items: center; width: 40px; height: 36px;
+  color: var(--ink-3); background: transparent; border: 0; border-radius: 999px; cursor: pointer;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease;
+}
+.sheet-more-btn:active { transform: scale(0.96); }
+.sheet-more-btn[aria-expanded="true"] { color: var(--ink); background: var(--line); }
+@media (hover: hover) and (pointer: fine) { .sheet-more-btn:hover { color: var(--ink); background: var(--line); } }
+.sheet-more-btn:focus-visible, .sheet-menu-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sheet-more + .sheet-head { padding-top: 14px; }
+.move-back h2 { margin-bottom: 16px; }
+.dots-icon { width: 18px; height: 18px; fill: currentColor; }
+.sheet-menu {
+  position: absolute; top: calc(100% + 6px); left: 0; min-width: 168px; padding: 6px;
+  display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-md);
+  transform-origin: top left;
+}
+.sheet-menu.enter { animation: sheet-menu-in 180ms var(--ease-out); }
+@keyframes sheet-menu-in { from { opacity: 0; transform: scale(0.96) translateY(-4px); } }
+.sheet-menu-item {
+  text-align: left; min-height: 40px; padding: 0 12px; border: 0; border-radius: 8px;
+  font: inherit; font-size: 15px; color: var(--ink); background: transparent; cursor: pointer;
+  transition: background-color 150ms ease;
+}
+.sheet-menu-item:active { background: var(--line); }
+@media (hover: hover) and (pointer: fine) { .sheet-menu-item:hover { background: var(--line); } }
+@media (prefers-reduced-motion: reduce) {
+  .sheet-more-btn { transition: none; }
+  .sheet-menu.enter { animation: sheet-menu-fade 150ms ease; }
+  @keyframes sheet-menu-fade { from { opacity: 0; } }
+}
 .pencil-icon, .check-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
 .pencil-icon { stroke-width: 1.6; }
 .check-icon { stroke-width: 2; }
