@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Next Read</title>
-  <meta name="description" content="Suggest books and star your favorites for our next book club read.">
+  <meta name="description" content="Suggest books and pick your three favourites for our next book club read.">
   <meta property="og:title" content="Next Read">
-  <meta property="og:description" content="Suggest books and star your favorites for our next book club read.">
+  <meta property="og:description" content="Suggest books and pick your three favourites for our next book club read.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <script>
     // Put on the chosen look before the first paint, so the page doesn't flash the default one.
@@ -229,7 +229,6 @@
   <dialog id="picker" class="confirm picker" aria-labelledby="picker-title">
     <form id="picker-form" method="dialog">
       <h2 id="picker-title">Choose the next book</h2>
-      <p class="picker-note">Starting a book clears all stars, so everyone gets 3 new ones for the next round.</p>
       <div id="picker-list" class="picker-list" role="radiogroup" aria-labelledby="picker-title"></div>
       <span id="picker-error" class="field-error" hidden>Pick a book first.</span>
       <div class="confirm-actions">
