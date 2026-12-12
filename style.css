@@ -279,15 +279,60 @@ textarea { resize: vertical; min-height: 76px; }
 input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0; border-color: transparent; }
 .field-error { color: #b3261e; font-size: 13px; font-weight: 500; }
 .cover-pick { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+/* While a cover is searched for, the empty cover breathes slowly; a found one fades in once loaded. */
+.cover-pick.searching .cover-lg { animation: cover-wait 1400ms ease-in-out infinite alternate; }
+@keyframes cover-wait { to { opacity: 0.5; } }
+.cover-lg.fading img { opacity: 0; transition: opacity 420ms cubic-bezier(0.33, 0, 0.2, 1); }
+.cover-lg.fading.loaded img { opacity: 1; }
+.cover-side { width: 100%; }
 /* Room for the longest status (three lines), so the text changing moves nothing. */
 .cover-status { margin: 0; width: 100%; font-size: 12px; line-height: 16px; min-height: 48px; color: var(--ink-3); }
+/* A typed-in book's match waits for a yes before it fills anything in. */
+.cover-side.matched .cover-status { display: none; }
+.cover-match { display: flex; flex-direction: column; align-items: center; gap: 2px; animation: haze-in 380ms ease both; }
+.cover-match[hidden] { display: none; }
+.cover-match-q { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.cover-match-info { margin: 0 0 4px; font-size: 12px; line-height: 16px; color: var(--ink-3); }
 /* Two fields share a row, and stack on narrow screens. */
 .field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
 @media (max-width: 560px) { .field-pair { grid-template-columns: minmax(0, 1fr); } }
 /* Title gets its own row. Pages is a short number, so it sits beside the
    author in a narrow column, on phones too. */
 .field-pair.author-pages { grid-template-columns: minmax(0, 1fr) 120px; }
-.link-field { display: flex; flex-direction: column; gap: 4px; }
+/* Folds away once a pasted link has found the book: height, the gap below
+   it and opacity ease out together, at the app's calm pace. */
+.link-field {
+  display: grid; grid-template-rows: 1fr; margin-bottom: 0;
+  transition: grid-template-rows 380ms cubic-bezier(0.33, 0, 0.2, 1), margin-bottom 380ms cubic-bezier(0.33, 0, 0.2, 1), opacity 240ms ease;
+}
+.link-inner { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+.link-field.folded { grid-template-rows: 0fr; margin-bottom: -12px; opacity: 0; }
+.link-field.folded > .link-inner { overflow: hidden; }
+/* While a link is looked up: a small ring turns slowly inside the field. */
+.link-input { position: relative; display: block; }
+.link-field.looking input { padding-right: 40px; }
+.link-spinner {
+  position: absolute; right: 13px; top: 50%; width: 16px; height: 16px; margin-top: -8px;
+  border-radius: 50%; border: 2px solid color-mix(in srgb, var(--ink-3) 30%, transparent); border-top-color: var(--ink-2);
+  opacity: 0; pointer-events: none; transition: opacity 200ms ease;
+  animation: link-spin 900ms linear infinite; animation-play-state: paused;
+}
+.link-field.looking .link-spinner { opacity: 1; animation-play-state: running; }
+@keyframes link-spin { to { transform: rotate(360deg); } }
+@keyframes link-breathe { to { opacity: 0.35; } }
+.manual-entry { align-self: flex-start; margin-top: 6px; margin-left: -10px; }
+.book-form:not(.start) .link-field:not(.folded) .manual-entry { display: none; }
+/* The book's own fields open below the link with the same calm curve. The
+   inner padding leaves room for focus rings while the overflow is clipped. */
+.book-fields {
+  display: grid; grid-template-rows: 1fr;
+  transition: grid-template-rows 380ms cubic-bezier(0.33, 0, 0.2, 1), opacity 300ms ease 80ms, margin-top 380ms cubic-bezier(0.33, 0, 0.2, 1);
+}
+.book-fields-inner { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: hidden; padding: 4px; margin: -4px; }
+.book-form.start .book-fields { grid-template-rows: 0fr; opacity: 0; margin-top: -12px; }
+.book-form.start .form-grid { grid-template-columns: minmax(0, 1fr); }
+.book-form.start .cover-pick, .book-form.start #save-form { display: none; }
+.book-form.opening .cover-pick, .book-form.opening #save-form { animation: haze-in 380ms ease 80ms both; }
 /* Only shows while a pasted link is looked up, or when it can't be. */
 .link-status { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-3); }
 .link-status:empty { display: none; }
@@ -939,7 +984,9 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
   .top { padding-top: 28px; }
   .top h1 { font-size: 30px; }
   .form-grid { grid-template-columns: 1fr; }
-  .cover-pick { flex-direction: row; text-align: left; }
+  .cover-pick { flex-direction: row; text-align: left; align-items: center; gap: 16px; }
+  .cover-match { align-items: flex-start; }
+  .cover-match .btn { margin-left: -10px; }
   .cover-lg { width: 80px; height: 120px; }
   .add-card { min-height: 96px; }
 }
@@ -953,6 +1000,9 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
   .btn, .rank-btn, .add-card, .form-card, .toast, .confirm, .topbar-btn, .account-btn { transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease; }
   .btn:active, .rank-btn:active, .add-card:active, .topbar-btn:active, .account-btn:active { transform: none; }
   .slot { transition: none; }
+  .link-field, .book-fields { transition: opacity 150ms ease; }
+  .cover-pick.searching .cover-lg { animation-duration: 2000ms; }
+  .link-spinner { animation: link-breathe 800ms ease-in-out infinite alternate; animation-play-state: paused; }
   .read-band.rise, .read-fade.rise { animation: reveal-fade 150ms ease both; }
 }
 

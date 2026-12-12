@@ -4030,7 +4030,6 @@ const form = {
   hcRating: $("f-hc-rating"),
   hcLink: $("f-hc-link"),
   cover: null,
-  coverOff: false,
   lookupSeq: 0,
   // What the last pasted link filled in. A field still holding that value can
   // be replaced by the next link; anything typed by hand is kept.
@@ -4040,7 +4039,39 @@ const form = {
   // The Hardcover page a pasted link led to, saved on the book.
   hcUrl: null,
   linkSeq: 0,
+  linkLen: 0,
+  // The title and author the last cover search used.
+  coverKey: null,
+  // The Open Library book a typed-in title matched, until it's used or replaced.
+  match: null,
 };
+
+/* Once a pasted link has found the book, the link has done its job: the
+   field folds away so only the book's own fields are left. */
+/* A new suggestion starts with one question: paste a link, or type it in.
+   The book's fields open once either has happened. */
+let openingTimer;
+function setStarting(starting) {
+  const bookForm = $("book-form");
+  const opening = !starting && bookForm.classList.contains("start");
+  bookForm.classList.toggle("start", starting);
+  $("book-fields").inert = starting;
+  // The cover and Add book fade in once, not each time the board redraws.
+  clearTimeout(openingTimer);
+  bookForm.classList.toggle("opening", opening);
+  if (opening) openingTimer = setTimeout(() => bookForm.classList.remove("opening"), 500);
+}
+
+function setLinkFolded(folded, animate = true) {
+  const field = $("link-field");
+  if (!animate) field.style.transition = "none";
+  field.classList.toggle("folded", folded);
+  field.inert = folded;
+  if (!animate) {
+    void field.offsetHeight;
+    field.style.transition = "";
+  }
+}
 
 
 function openForm(book = null) {
@@ -4054,13 +4085,20 @@ function openForm(book = null) {
   form.description.value = book?.description || "";
   form.link.value = book?.link || "";
   form.cover = book?.cover_url || null;
-  form.coverOff = false;
+  form.coverKey = null;
+  form.match = null;
   form.filled = { title: null, author: null, description: null };
   form.coverFromLink = !!form.cover?.startsWith("https://assets.hardcover.app/");
   form.hcUrl = null;
+  form.hcFromMatch = false;
   form.linkSeq++;
+  form.linkLen = form.link.value.length;
   clearTimeout(linkTimer);
+  setLooking(false);
   $("link-status").textContent = "";
+  // A book that already has its link doesn't need the field again.
+  setLinkFolded(!!(book?.link && book.title), false);
+  setStarting(!book);
   // Read books also carry the Hardcover rating, which anyone can correct here.
   const isRead = book?.status === "read";
   const showHc = isRead && scoresVisible(book.id);
@@ -4091,46 +4129,147 @@ function closeForm() {
   if (wasAdding) document.querySelector('[data-key="add"]')?.focus({ preventScroll: true });
 }
 
-function showCover(status) {
+// The cover only changes when its picture does, and a new picture fades in
+// once it has loaded, so nothing pops while the title is being typed.
+function showCover(status, searching = false) {
   const preview = $("cover-preview");
-  const url = form.coverOff ? null : form.cover;
-  const fresh = coverNode(url, url ? form.title.value || "Cover" : "No cover", "cover cover-lg");
-  fresh.id = "cover-preview";
-  preview.replaceWith(fresh);
+  const url = form.cover;
+  if (preview.dataset.url !== String(url)) {
+    const fresh = coverNode(url, url ? form.title.value || "Cover" : "No cover", "cover cover-lg");
+    fresh.id = "cover-preview";
+    fresh.dataset.url = String(url);
+    const img = fresh.querySelector("img");
+    if (img) {
+      fresh.classList.add("fading");
+      const shown = () => fresh.classList.add("loaded");
+      if (img.complete && img.naturalWidth) requestAnimationFrame(shown);
+      else img.addEventListener("load", shown, { once: true });
+    }
+    preview.replaceWith(fresh);
+  }
+  $("cover-pick").classList.toggle("searching", searching);
   $("cover-status").textContent = status;
-  const toggle = $("cover-toggle");
-  // Kept in the layout either way, so the button appearing moves nothing.
-  toggle.style.visibility = form.cover ? "visible" : "hidden";
-  toggle.textContent = form.coverOff ? "Use cover" : "Don't use cover";
+  showMatch();
 }
 
+// Offer the match's details only when there's something left to fill in.
+function showMatch() {
+  const m = form.match;
+  const useful = m && !form.coverFromLink && ((m.author && !form.author.value.trim())
+    || (m.pages && !form.pages.value.trim()) || ((m.description || m.key) && !form.description.value.trim()));
+  $("cover-match").hidden = !useful;
+  $("cover-side").classList.toggle("matched", !!useful);
+  if (!useful) return;
+  // The title was just typed: the cover and author are what tell books apart.
+  $("cover-match-info").textContent = m.author ? `by ${m.author}` : "";
+  const yes = $("cover-match-yes");
+  yes.disabled = false;
+  yes.textContent = "Yes, use it";
+}
+
+const plainTitle = (t) => (t || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").trim();
+// Only a book whose title is what was typed counts, with or without its
+// subtitle: "The" or "The Disp" never match a book that merely starts so.
+const sameTitle = (found, typed) => [found, (found || "").split(/[:;(]/)[0]]
+  .some((t) => plainTitle(t) === plainTitle(typed));
+
+// Open Library's blurb, without the source notes some of them end with.
+async function workDescription(key) {
+  try {
+    const res = await fetch(`https://openlibrary.org${key}.json`);
+    if (!res.ok) return null;
+    const work = await res.json();
+    const text = typeof work.description === "string" ? work.description : work.description?.value;
+    return text ? text.split(/\n\s*-{3,}|\n\s*\(\[source\]/)[0].trim().slice(0, 5000) || null : null;
+  } catch {
+    return null;
+  }
+}
+
+async function useMatch() {
+  const m = form.match;
+  if (!m) return;
+  const yes = $("cover-match-yes");
+  yes.disabled = true;
+  yes.textContent = "Filling in…";
+  // A yes means this book: its own spelling of the title replaces a typo or half a title.
+  if (m.title) form.title.value = m.title;
+  if (m.author && !form.author.value.trim()) form.author.value = m.author;
+  if (m.pages && !form.pages.value.trim()) form.pages.value = String(m.pages);
+  if (m.description && !form.description.value.trim()) form.description.value = m.description;
+  // The rating lookup at Read then finds this exact Hardcover book.
+  if (m.hcUrl) { form.hcUrl = m.hcUrl; form.hcFromMatch = true; }
+  if (m.key && !form.description.value.trim()) {
+    const text = await workDescription(m.key);
+    if (form.match !== m) return;
+    if (text && !form.description.value.trim()) form.description.value = text;
+  }
+  // The author is in now, but the cover already came from this same book.
+  form.coverKey = `${form.title.value.trim()}\n${form.author.value.trim()}`;
+  form.match = null;
+  showMatch();
+}
+
+// Search once the typing has settled: a pause, or leaving the field.
 let lookupTimer;
-function queueCoverLookup() {
+function queueCoverLookup(now = false) {
   clearTimeout(lookupTimer);
   if (form.coverFromLink) return;
   const title = form.title.value.trim();
+  const author = form.author.value.trim();
   if (title.length < 3) return;
-  lookupTimer = setTimeout(() => lookupCover(title, form.author.value.trim()), 600);
+  const key = `${title}\n${author}`;
+  if (key === form.coverKey) return;
+  lookupTimer = setTimeout(() => { form.coverKey = key; lookupCover(title, author, now); }, now ? 0 : 1100);
 }
 
-async function lookupCover(title, author) {
+// settled: the person has left the field, so a miss can be said out loud.
+// Enough typed to say which book is meant: a real word beyond "The", "A" or "An".
+const enoughTyped = (t) => plainTitle(t).replace(/^(the|a|an) /, "").replace(/ /g, "").length >= 4;
+
+async function lookupCover(title, author, settled = false) {
   const seq = ++form.lookupSeq;
-  showCover("Looking for a cover…");
-  try {
-    const params = new URLSearchParams({ title, limit: "5", fields: "cover_i" });
-    if (author) params.set("author", author);
-    const res = await fetch(`https://openlibrary.org/search.json?${params}`);
-    if (!res.ok) throw new Error(String(res.status));
-    const data = await res.json();
-    if (seq !== form.lookupSeq) return;
-    const hit = (data.docs || []).find((d) => Number.isInteger(d.cover_i));
-    form.cover = hit ? `https://covers.openlibrary.org/b/id/${hit.cover_i}-M.jpg` : null;
-    form.coverOff = false;
-    showCover(hit ? "" : "No cover found. You can save without one.");
-  } catch {
-    if (seq !== form.lookupSeq) return;
-    showCover("Couldn't reach Open Library. You can save without a cover.");
+  form.match = null;
+  if (!enoughTyped(title) && !settled) return;
+  showCover("Finding a cover…", true);
+  // Hardcover (through book-search) knows a title from its start and forgives
+  // typos; Open Library, with exact titles only, stands in when it can't answer.
+  let found = null;
+  let reached = false;
+  if (enoughTyped(title)) {
+    const { data, error } = await db.functions.invoke("book-search", { body: { title, author: author || null } });
+    if (seq !== form.lookupSeq || !state.formOpen) return;
+    reached = !error && (data?.ok || data?.error === "NOT_FOUND");
+    if (data?.ok) found = { title: data.title || null, cover: isCoverUrl(data.cover_url) ? data.cover_url : null, author: data.author || null,
+      pages: data.pages || null, description: data.description || null, hcUrl: data.hc_url || null };
   }
+  if (!found && !reached) {
+    try {
+      found = await openLibraryMatch(title, author);
+    } catch {
+      if (seq !== form.lookupSeq) return;
+      form.coverKey = null;
+      showCover(settled ? "Couldn't look for a cover. You can save without one." : "");
+      return;
+    }
+    if (seq !== form.lookupSeq) return;
+  }
+  form.cover = found?.cover || null;
+  form.match = found;
+  showCover(found || !settled ? "" : "No cover found. You can save without one.");
+}
+
+async function openLibraryMatch(title, author) {
+  const params = new URLSearchParams({ title, limit: "5", fields: "cover_i,title,author_name,number_of_pages_median,key" });
+  if (author) params.set("author", author);
+  const res = await fetch(`https://openlibrary.org/search.json?${params}`);
+  if (!res.ok) throw new Error(String(res.status));
+  const data = await res.json();
+  // Only the very title typed: a looser hit is a guess, so it stays unasked.
+  const hit = (data.docs || []).find((d) => Number.isInteger(d.cover_i) && sameTitle(d.title, title));
+  return hit ? { title: hit.title, cover: `https://covers.openlibrary.org/b/id/${hit.cover_i}-M.jpg`, author: hit.author_name?.[0] || null,
+    pages: Number.isInteger(hit.number_of_pages_median) && hit.number_of_pages_median > 0 ? hit.number_of_pages_median : null,
+    key: /^\/works\/OL\d+W$/.test(hit.key || "") ? hit.key : null } : null;
 }
 
 /* Pasting a Goodreads or Hardcover link fills the form, through the
@@ -4145,8 +4284,14 @@ function onLinkInput(e) {
   // The Hardcover page belongs to the link it came from.
   form.hcUrl = null;
   const url = form.link.value.trim();
+  // A link that arrives whole (pasted, dropped, picked from autofill) is
+  // looked up at once; typing one out waits until it looks finished.
+  const grew = form.link.value.length - form.linkLen;
+  form.linkLen = form.link.value.length;
+  const whole = grew > 1 || /paste|drop|replacement/i.test(e?.inputType || "");
   if (!BOOK_LINK.test(url)) {
     form.linkSeq++;
+    setLooking(false);
     $("link-status").textContent = url && isHttps(url) ? "Only Goodreads and Hardcover links fill in the form." : "";
     // The link that gave the cover is gone: the title picks the cover again.
     if (form.coverFromLink && !url) {
@@ -4155,8 +4300,8 @@ function onLinkInput(e) {
     }
     return;
   }
-  // A paste is looked up at once; typing waits until it looks finished.
-  linkTimer = setTimeout(() => lookupLink(url), e?.inputType === "insertFromPaste" ? 0 : 700);
+  if (whole) lookupLink(url);
+  else linkTimer = setTimeout(() => lookupLink(url), 700);
 }
 
 function fillField(key, value) {
@@ -4168,18 +4313,27 @@ function fillField(key, value) {
   return current !== value;
 }
 
+// A spinner turns in the link field while the book is looked up.
+function setLooking(looking) {
+  $("link-field").classList.toggle("looking", looking);
+  form.link.toggleAttribute("aria-busy", looking);
+}
+
 async function lookupLink(url) {
   const seq = ++form.linkSeq;
   const status = $("link-status");
-  status.textContent = "Looking it up…";
+  status.textContent = "Finding the book…";
+  setLooking(true);
   const { data, error } = await db.functions.invoke("book-from-link", { body: { url } });
   // A newer link, or a closed form, wins over a late answer.
   if (seq !== form.linkSeq || !state.formOpen) return;
+  setLooking(false);
   if (error || !data?.ok) {
     const code = data?.error;
-    status.textContent = code === "NOT_FOUND" ? "Couldn't find that book. Type the title instead."
-      : code === "NO_TOKEN" ? "Links can't be looked up right now. Type the title instead."
-      : "Couldn't look up that link. Type the title instead.";
+    status.textContent = code === "NOT_FOUND" ? "Couldn't find that book. Type it in below."
+      : code === "NO_TOKEN" ? "Links can't be looked up right now. Type it in below."
+      : "Couldn't look up that link. Type it in below.";
+    setStarting(false);
     return;
   }
   const changed = [fillField("title", data.title), fillField("author", data.author), fillField("pages", data.pages ? String(data.pages) : null), fillField("description", data.description)].some(Boolean);
@@ -4190,7 +4344,6 @@ async function lookupLink(url) {
     clearTimeout(lookupTimer);
     form.lookupSeq++;
     form.cover = data.cover_url;
-    form.coverOff = false;
     form.coverFromLink = true;
     showCover("");
   } else {
@@ -4199,10 +4352,18 @@ async function lookupLink(url) {
   }
   status.textContent = changed || !form.title.value.trim() ? "Filled in from the link."
     : `Found “${data.title}”. What you typed is kept.`;
+  if (data.title) {
+    // Focus moves on before the field folds, so it never lands on nothing.
+    setStarting(false);
+    if (document.activeElement === form.link) form.title.focus({ preventScroll: true });
+    setLinkFolded(true);
+  }
 }
 
 async function saveForm(event) {
   event.preventDefault();
+  // Enter in the link field, before there's a book to save.
+  if ($("book-form").classList.contains("start")) return;
   const title = form.title.value.trim();
   const link = form.link.value.trim();
   let ok = true;
@@ -4238,7 +4399,7 @@ async function saveForm(event) {
     pages,
     description: form.description.value.trim() || null,
     link: link || null,
-    cover_url: !form.coverOff && isCoverUrl(form.cover) ? form.cover : null,
+    cover_url: isCoverUrl(form.cover) ? form.cover : null,
   };
   // A pasted link names the exact Hardcover book, so the rating lookup at Read
   // won't have to search for it. A read book's link is set in its own field.
@@ -4267,8 +4428,17 @@ async function saveForm(event) {
   scheduleReload();
 }
 
-form.title.addEventListener("input", () => { $("f-title-error").hidden = true; queueCoverLookup(); });
-form.author.addEventListener("input", queueCoverLookup);
+form.title.addEventListener("input", () => {
+  $("f-title-error").hidden = true;
+  // A changed title puts the question away until the next search answers.
+  if (form.match) { form.match = null; showMatch(); }
+  // A different title is no longer the book that was matched.
+  if (form.hcFromMatch) { form.hcUrl = null; form.hcFromMatch = false; }
+  queueCoverLookup();
+});
+form.author.addEventListener("input", () => queueCoverLookup());
+form.title.addEventListener("change", () => queueCoverLookup(true));
+form.author.addEventListener("change", () => queueCoverLookup(true));
 form.link.addEventListener("input", onLinkInput);
 form.hcRating.addEventListener("input", () => { $("f-hc-error").hidden = true; });
 form.hcLink.addEventListener("input", () => { $("f-hc-link-error").hidden = true; });
@@ -4291,11 +4461,14 @@ $("hc-lookup").addEventListener("click", async () => {
   }
   toast(message);
 });
-$("cover-toggle").addEventListener("click", () => {
-  form.coverOff = !form.coverOff;
-  showCover(form.coverOff ? "Saving without a cover" : "");
-});
 $("book-form").addEventListener("submit", saveForm);
+$("cover-match-yes").addEventListener("click", useMatch);
+$("manual-entry").addEventListener("click", () => {
+  setStarting(false);
+  form.title.focus({ preventScroll: true });
+  // Typing it in means no link: what was pasted, if anything, stays saved.
+  setLinkFolded(true);
+});
 $("cancel-form").addEventListener("click", closeForm);
 onKey("Escape", () => { if (state.formOpen) closeForm(); });
 

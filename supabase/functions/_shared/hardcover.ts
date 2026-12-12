@@ -123,6 +123,58 @@ export async function bestMatch(token: string, title: string, author: string | n
   return hit ? fromHit(hit) : null;
 }
 
+/* ---------- a title still being typed ---------- */
+
+// Letters apart, for forgiving a typo or two; two swapped letters count as one.
+function distance(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i ? (j ? 0 : i) : j)));
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
+const LEADING = /^(the|a|an) /;
+
+// Enough typed to say which book is meant: one real word of 4+ letters
+// beyond "The", "A" or "An".
+export const enoughTyped = (typed: string) => norm(typed).replace(LEADING, "").replace(/ /g, "").length >= 4;
+
+// The typed text is the start of the title (or the whole of it), allowing one
+// slip in six letters, two at most.
+function startsLike(title: string, typed: string): boolean {
+  // "Dispossessed" finds "The Dispossessed", and the other way round.
+  const t = norm(title).replace(LEADING, ""), q = norm(typed).replace(LEADING, "");
+  if (!q) return false;
+  if (t.startsWith(q)) return true;
+  const allowed = Math.min(2, Math.floor(q.length / 6));
+  if (!allowed) return false;
+  // Compare with the title's start at a few lengths, as a slip can add or drop a letter.
+  for (let n = q.length - allowed; n <= q.length + allowed; n++) {
+    if (n > 0 && distance(q, t.slice(0, n)) <= allowed) return true;
+  }
+  return false;
+}
+
+// For "Suggest a book" while the title is typed. Hardcover's search already
+// matches word starts and forgives typos; this keeps only a hit whose title
+// begins like what was typed (and whose author matches, when one is typed),
+// then takes the one most people have rated.
+export async function typedMatch(token: string, typed: string, author: string | null): Promise<Found | null> {
+  if (!enoughTyped(typed)) return null;
+  const surname = author ? norm(author).split(" ").pop() ?? "" : "";
+  const fits = (h: Hit) => startsLike(h.title, typed) &&
+    (!surname || (h.author_names ?? []).some((a) => norm(a).split(" ").includes(surname)));
+  const hit = (await search(token, author ? `${typed} ${author}` : typed))
+    .filter(fits)
+    .sort((a, b) => (b.ratings_count ?? 0) - (a.ratings_count ?? 0))[0];
+  return hit ? fromHit(hit) : null;
+}
+
 /* ---------- exact lookups ---------- */
 
 const BOOK = `title slug pages description rating ratings_count image { url } contributions(limit: 5) { contribution author { name } }`;
