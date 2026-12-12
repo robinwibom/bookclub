@@ -1961,11 +1961,11 @@ onKey("Escape", () => { if (state.formOpen) closeForm(); });
 
 /* ---------- sorting the suggestions ---------- */
 
-// Newest first unless this device chose otherwise. Never by votes: rankings stay private.
+// Most recently added first unless this device chose otherwise. Never by votes: rankings stay private.
 const SORTS = [
-  { key: "newest", label: "Newest" },
+  { key: "newest", label: "Recently added" },
   { key: "short", label: "Shortest first" },
-  { key: "read", label: "Read by most" },
+  { key: "read", label: "Most read in the group" },
   { key: "az", label: "A to Z" },
 ];
 const SORT_KEY = "suggestion-sort";

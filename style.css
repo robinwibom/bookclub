@@ -996,3 +996,5 @@ a.trio-label { width: fit-content; margin-inline: auto; text-decoration: underli
   .sort-menu, .sort-menu.open { transform: none; }
   .sort-caret { transition: none; }
 }
+/* The longer labels stay on one line in the menu. */
+.sort-item { white-space: nowrap; }
