@@ -1,6 +1,6 @@
 # Next Read
 
-A small board for our book club. Anyone with the link can suggest books. Each member picks a name and a 4-digit PIN and ranks their top 3. Only the admin sees everyone's lists and the points, and starts the next book.
+A small board for our book club. Anyone with the link can suggest books. Each member picks a name and a 4-digit PIN and ranks their top 3. Everyone sees the top candidates with a score from 0 to 100 (1st, 2nd and 3rd picks give 10, 8 and 5 points; ties go to more first picks). Only the admin sees who picked what, and starts the next book.
 
 Live at **https://robinwibom.github.io/bookclub/**
 

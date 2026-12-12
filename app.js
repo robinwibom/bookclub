@@ -1340,18 +1340,23 @@ $("confirm").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) e.currentTarget.close("cancel");
 });
 
+// A book's score, 0 to 100, or a dash when nobody has picked it.
+const candidateScore = (score) => (score == null ? "–" : String(score));
+
 // Picker for the next book (admin only): suggestions in points order from
 // everyone's top 3, the leader preselected. Nothing happens until "Start reading".
 async function openPicker() {
   const { readers } = tallies();
   const { data, error } = await db.rpc("admin_results");
   if (error) { toast("Couldn't load the results. Try again."); return; }
-  const points = new Map((data?.books || []).map((b) => [b.id, b.points]));
+  // The results come in score order (ties go to more first picks); books they
+  // don't know yet go last, newest first.
+  const order = new Map((data?.books || []).map((b, i) => [b.id, i]));
+  const scores = new Map((data?.books || []).map((b) => [b.id, b.score]));
   const list = suggestions().sort((a, b) =>
-    (points.get(b.id) || 0) - (points.get(a.id) || 0) || b.created_at.localeCompare(a.created_at));
+    (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity) || b.created_at.localeCompare(a.created_at));
   $("picker-error").hidden = true;
   $("picker-list").replaceChildren(...list.map((book, i) => {
-    const n = points.get(book.id) || 0;
     const r = readers.get(book.id) || 0;
     return el("label", { class: "pick" },
       el("input", { type: "radio", name: "pick", value: book.id, checked: i === 0 }),
@@ -1361,7 +1366,7 @@ async function openPicker() {
         book.author ? el("span", { class: "pick-author", text: book.author }) : null,
         r ? el("span", { class: "read-tag", text: readByText(r) }) : null,
       ),
-      el("span", { class: "pick-stars", text: `${n} ${n === 1 ? "pt" : "pts"}` }),
+      el("span", { class: "pick-stars", text: candidateScore(scores.get(book.id)) }),
     );
   }));
   const dialog = $("picker");
@@ -2017,14 +2022,14 @@ byId("results-btn").addEventListener("click", async () => {
 
 function renderLeaderboard({ books = [], people = null }) {
   const full = Array.isArray(people);
-  const top = books[0]?.points || 0;
+  const top = books[0]?.score || 0;
   const done = full ? people.filter((p) => p.complete).length : 0;
 
-  // Shared places: two books with the same points get the same number.
-  const place = (b) => 1 + books.filter((x) => x.points > b.points).length;
+  // Places come from the database: same score and same first picks share one.
+  const place = (b) => b.place;
 
   const bookRows = books.map((b) => {
-    const leads = top > 0 && b.points === top;
+    const leads = top > 0 && b.place === 1;
     const voters = (b.voters || []).map((v) => el("span", {
       class: "voter" + (v.position === 1 ? " first" : "") + (v.counted ? "" : " uncounted"),
       title: v.counted ? `${v.name} put this ${ORD[v.position]}` : `${v.name} put this ${ORD[v.position]}. Counts once their list is finished.`,
@@ -2036,17 +2041,16 @@ function renderLeaderboard({ books = [], people = null }) {
       el("span", { class: "lb-place", text: String(place(b)) }),
       coverNode(b.cover_url, b.title, leads ? "cover lb-cover-lg" : "cover cover-sm"),
       el("div", { class: "lb-main" },
-        leads ? el("span", { class: "lb-tag", text: books.filter((x) => x.points === top).length > 1 ? "Tied" : "Most wanted" }) : null,
+        leads ? el("span", { class: "lb-tag", text: books.filter((x) => x.place === 1).length > 1 ? "Tied" : "Most wanted" }) : null,
         el("span", { class: "slot-title", text: b.title }),
         b.author ? el("span", { class: "slot-author", text: b.author }) : null,
         el("div", { class: "lb-bar", "aria-hidden": "true" },
-          el("span", { style: `transform: scaleX(${top ? b.points / top : 0})` })),
+          el("span", { style: `transform: scaleX(${top ? (b.score || 0) / top : 0})` })),
         !full ? null : voters.length ? el("div", { class: "voters" }, ...voters)
           : el("span", { class: "lb-none", text: "Not in anyone's top 3 yet" }),
       ),
       el("span", { class: "lb-points" },
-        el("strong", { text: String(b.points) }),
-        el("span", { text: b.points === 1 ? "pt" : "pts" })),
+        el("strong", { text: candidateScore(b.score) })),
     );
   });
 
