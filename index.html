@@ -56,17 +56,20 @@
 
     <section id="form-card" class="form-card" data-id="form" hidden aria-labelledby="form-title">
       <h2 id="form-title">Suggest a book</h2>
-      <form id="book-form" novalidate>
+      <form id="book-form" class="book-form" novalidate>
         <div class="form-grid">
           <div class="form-fields">
             <div id="link-field" class="link-field">
               <div class="link-inner">
-              <label><span class="label-row"><span>Link <span class="optional">(optional)</span></span><span id="f-link-error" class="field-error" hidden>Start with https://</span></span>
+              <label><span class="label-row"><span>Link</span><span id="f-link-error" class="field-error" hidden>Start with https://</span></span>
                 <input id="f-link" name="link" maxlength="500" inputmode="url" autocomplete="off" placeholder="Paste a Goodreads or Hardcover link" aria-describedby="link-status">
               </label>
               <p id="link-status" class="link-status" role="status"></p>
+              <button id="manual-entry" class="btn btn-quiet btn-sm manual-entry" type="button">Type it in instead</button>
               </div>
             </div>
+            <div id="book-fields" class="book-fields">
+            <div class="book-fields-inner">
             <label><span class="label-row">Title <span id="f-title-error" class="field-error" hidden>Add a title first.</span></span>
               <input id="f-title" name="title" maxlength="200" autocomplete="off" placeholder="The Left Hand of Darkness" required>
             </label>
@@ -89,6 +92,8 @@
                 <input id="f-hc-link" maxlength="500" inputmode="url" autocomplete="off" placeholder="https://hardcover.app/books/…">
               </label>
               <button id="hc-lookup" class="btn btn-quiet btn-sm" type="button" hidden>Look up rating</button>
+            </div>
+            </div>
             </div>
           </div>
           <div class="cover-pick">

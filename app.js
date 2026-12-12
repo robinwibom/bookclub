@@ -3721,6 +3721,20 @@ const form = {
 
 /* Once a pasted link has found the book, the link has done its job: the
    field folds away so only the book's own fields are left. */
+/* A new suggestion starts with one question: paste a link, or type it in.
+   The book's fields open once either has happened. */
+let openingTimer;
+function setStarting(starting) {
+  const bookForm = $("book-form");
+  const opening = !starting && bookForm.classList.contains("start");
+  bookForm.classList.toggle("start", starting);
+  $("book-fields").inert = starting;
+  // The cover and Add book fade in once, not each time the board redraws.
+  clearTimeout(openingTimer);
+  bookForm.classList.toggle("opening", opening);
+  if (opening) openingTimer = setTimeout(() => bookForm.classList.remove("opening"), 500);
+}
+
 function setLinkFolded(folded, animate = true) {
   const field = $("link-field");
   if (!animate) field.style.transition = "none";
@@ -3753,6 +3767,7 @@ function openForm(book = null) {
   $("link-status").textContent = "";
   // A book that already has its link doesn't need the field again.
   setLinkFolded(!!(book?.link && book.title), false);
+  setStarting(!book);
   // Read books also carry the Hardcover rating, which anyone can correct here.
   const isRead = book?.status === "read";
   const showHc = isRead && scoresVisible(book.id);
@@ -3869,9 +3884,10 @@ async function lookupLink(url) {
   if (seq !== form.linkSeq || !state.formOpen) return;
   if (error || !data?.ok) {
     const code = data?.error;
-    status.textContent = code === "NOT_FOUND" ? "Couldn't find that book. Type the title instead."
-      : code === "NO_TOKEN" ? "Links can't be looked up right now. Type the title instead."
-      : "Couldn't look up that link. Type the title instead.";
+    status.textContent = code === "NOT_FOUND" ? "Couldn't find that book. Type it in below."
+      : code === "NO_TOKEN" ? "Links can't be looked up right now. Type it in below."
+      : "Couldn't look up that link. Type it in below.";
+    setStarting(false);
     return;
   }
   const changed = [fillField("title", data.title), fillField("author", data.author), fillField("pages", data.pages ? String(data.pages) : null), fillField("description", data.description)].some(Boolean);
@@ -3892,6 +3908,7 @@ async function lookupLink(url) {
     : `Found “${data.title}”. What you typed is kept.`;
   if (data.title) {
     // Focus moves on before the field folds, so it never lands on nothing.
+    setStarting(false);
     if (document.activeElement === form.link) form.title.focus({ preventScroll: true });
     setLinkFolded(true);
   }
@@ -3899,6 +3916,8 @@ async function lookupLink(url) {
 
 async function saveForm(event) {
   event.preventDefault();
+  // Enter in the link field, before there's a book to save.
+  if ($("book-form").classList.contains("start")) return;
   const title = form.title.value.trim();
   const link = form.link.value.trim();
   let ok = true;
@@ -3988,6 +4007,12 @@ $("hc-lookup").addEventListener("click", async () => {
   toast(message);
 });
 $("book-form").addEventListener("submit", saveForm);
+$("manual-entry").addEventListener("click", () => {
+  setStarting(false);
+  form.title.focus({ preventScroll: true });
+  // Typing it in means no link: what was pasted, if anything, stays saved.
+  setLinkFolded(true);
+});
 $("cancel-form").addEventListener("click", closeForm);
 onKey("Escape", () => { if (state.formOpen) closeForm(); });
 
