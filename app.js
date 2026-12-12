@@ -2009,7 +2009,7 @@ const ORD = ["", "1st", "2nd", "3rd"];
 
 byId("results-btn").addEventListener("click", async () => {
   const { data, error } = await db.rpc("admin_results");
-  if (error) { toast("Couldn't load our favourites."); return; }
+  if (error) { toast("Couldn't load the top candidates."); return; }
   renderLeaderboard(data || {});
   resultsSheet.show();
 });
