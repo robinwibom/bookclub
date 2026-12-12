@@ -2702,12 +2702,26 @@ byId("club-back").replaceChildren(chevronIcon());
 byId("club-back").addEventListener("click", () => {
   setClubTab("profile");
   renderProfile();
+  slideView(-1);
   byId("club-body").querySelector(".club-nav")?.focus({ preventScroll: true });
 });
+
+// Going into Members or History slides the view in from the right, and Back
+// returns it from the left, so the sheet reads as one place with depth.
+function slideView(dir) {
+  const body = byId("club-body");
+  const head = byId("club-title");
+  const x = reduceMotion.matches ? 0 : dir * 16;
+  for (const node of [body, head]) {
+    node.animate({ opacity: [0, 1], transform: [`translateX(${x}px)`, "none"] },
+      { duration: reduceMotion.matches ? 160 : 280, easing: CALM });
+  }
+}
 
 function goTo(tab) {
   setClubTab(tab);
   byId("club-body").replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
+  slideView(1);
   (tab === "members" ? loadMembers() : loadHistory());
   byId("club-back").focus({ preventScroll: true });
 }
@@ -2718,6 +2732,13 @@ function openClub() {
   clubSheet.show();
 }
 
+// A short status under a field fades in, so a new message is noticed without a jump.
+function say(node, text, isError = false) {
+  node.textContent = text;
+  node.classList.toggle("error", isError);
+  if (text && !reduceMotion.matches) node.animate({ opacity: [0, 1] }, { duration: 200, easing: "ease" });
+}
+
 // Name and PIN save from their own rows; nothing else on the sheet moves.
 let pinOpen = false;
 function renderProfile() {
@@ -2725,11 +2746,11 @@ function renderProfile() {
   if (!m) return;
   const nameInput = el("input", { id: "profile-name", maxlength: "30", autocomplete: "nickname", value: m.name, "aria-label": "Name" });
   // Save shows only once the name has changed; it keeps its space so nothing shifts.
-  const nameSave = el("button", { class: "btn btn-primary", type: "button", "data-key": "profile-name-save", disabled: true, style: "visibility: hidden" }, "Save");
+  const nameSave = el("button", { class: "btn btn-primary is-idle", type: "button", "data-key": "profile-name-save", disabled: true }, "Save");
   const nameMsg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
   nameInput.addEventListener("input", () => {
     nameSave.disabled = !nameInput.value.trim() || nameInput.value.trim() === state.member.name;
-    nameSave.style.visibility = nameSave.disabled ? "hidden" : "visible";
+    nameSave.classList.toggle("is-idle", nameSave.disabled);
     nameMsg.textContent = "";
   });
   const saveName = async () => {
@@ -2738,16 +2759,20 @@ function renderProfile() {
     const { data, error } = await db.rpc("rename_member", { p_name: nameInput.value });
     if (error || !data?.ok) {
       nameSave.disabled = false;
-      nameMsg.classList.add("error");
-      nameMsg.textContent = data?.error === "NAME_TAKEN" ? "Unfortunately, that name is taken."
-        : data?.error === "BAD_NAME" ? "Names can be up to 30 characters." : "Couldn't save. Try again.";
+      say(nameMsg, data?.error === "NAME_TAKEN" ? "Unfortunately, that name is taken."
+        : data?.error === "BAD_NAME" ? "Names can be up to 30 characters." : "Couldn't save. Try again.", true);
       return;
     }
     state.member = { ...state.member, ...data.member };
-    nameSave.style.visibility = "hidden";
     renderHeader();
-    nameMsg.classList.remove("error");
-    nameMsg.textContent = "Saved";
+    say(nameMsg, "");
+    // The button itself says it worked, then fades away: nothing below moves.
+    nameSave.replaceChildren(checkIcon(), el("span", { text: "Saved" }));
+    nameSave.classList.add("is-done");
+    setTimeout(() => {
+      nameSave.classList.add("is-idle");
+      setTimeout(() => { nameSave.replaceChildren("Save"); nameSave.classList.remove("is-done"); }, 200);
+    }, 1400);
   };
   nameSave.addEventListener("click", saveName);
   nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveName(); } });
@@ -2756,11 +2781,12 @@ function renderProfile() {
     placeholder: label, "aria-label": label, class: "pin-input" });
   const oldPin = pinField("profile-pin-old", "Current PIN");
   const newPin = pinField("profile-pin-new", "New PIN");
-  const pinSave = el("button", { class: "btn btn-primary", type: "button", "data-key": "profile-pin-save", disabled: true }, "Save");
+  const pinSave = el("button", { class: "btn btn-primary is-idle", type: "button", "data-key": "profile-pin-save", disabled: true }, "Save");
   const pinMsg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
   for (const f of [oldPin, newPin]) f.addEventListener("input", () => {
     f.value = f.value.replace(/\D/g, "").slice(0, 4);
     pinSave.disabled = !(oldPin.value.length === 4 && newPin.value.length === 4);
+    pinSave.classList.toggle("is-idle", pinSave.disabled);
     pinMsg.textContent = "";
   });
   pinSave.addEventListener("click", async () => {
@@ -2768,14 +2794,12 @@ function renderProfile() {
     const { data, error } = await db.rpc("change_pin", { p_old: oldPin.value, p_new: newPin.value });
     if (error || !data?.ok) {
       pinSave.disabled = false;
-      pinMsg.classList.add("error");
-      pinMsg.textContent = data?.error === "WRONG_PIN" ? "That's not your current PIN."
-        : data?.error === "LOCKED" ? "Too many wrong PINs. Wait 15 minutes and try again." : "Couldn't save. Try again.";
+      say(pinMsg, data?.error === "WRONG_PIN" ? "That's not your current PIN."
+        : data?.error === "LOCKED" ? "Too many wrong PINs. Wait 15 minutes and try again." : "Couldn't save. Try again.", true);
       return;
     }
     oldPin.value = ""; newPin.value = "";
-    pinMsg.classList.remove("error");
-    pinMsg.textContent = "Saved";
+    say(pinMsg, "Saved");
   });
   const pinOpenBtn = el("button", { class: "btn", type: "button", "data-key": "profile-pin-open", onclick: () => { pinOpen = true; renderProfile(); byId("profile-pin-old")?.focus(); } }, "Change PIN");
 
@@ -2785,10 +2809,10 @@ function renderProfile() {
   byId("club-body").replaceChildren(...[
     el("div", { class: "member-field" },
       el("label", { class: "member-label", for: "profile-name", text: "Name" }),
-      el("div", { class: "member-pin" }, nameInput, nameSave), nameMsg),
+      el("div", { class: "field-inline" }, nameInput, nameSave), nameMsg),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "PIN" }),
-      pinOpen ? el("div", { class: "member-pin" }, oldPin, newPin, pinSave) : pinOpenBtn,
+      pinOpen ? el("div", { class: "member-pin settle-in" }, oldPin, newPin, pinSave) : pinOpenBtn,
       pinOpen ? pinMsg : null),
     isAdmin() ? el("div", { class: "club-navs" }, nav("members", "Members"), nav("history", "History")) : null,
     el("div", { class: "club-foot" },
@@ -2828,6 +2852,7 @@ function openMember(m) {
   syncMemberRole();
   byId("member-pin").value = "";
   byId("member-pin-ok").disabled = true;
+  byId("member-pin-ok").classList.add("is-idle");
   byId("member-pin-open").hidden = false;
   byId("member-pin-row").hidden = true;
   byId("member-msg").textContent = "";
@@ -2838,15 +2863,16 @@ function openMember(m) {
   memberEl.querySelector('[aria-pressed="true"]')?.focus();
 }
 function syncMemberRole() {
-  for (const b of byId("member-role").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.role === memberOpen.role));
+  const buttons = [...byId("member-role").querySelectorAll("button")];
+  buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.role === memberOpen.role)));
+  byId("member-role").style.setProperty("--i", String(Math.max(0, buttons.findIndex((b) => b.dataset.role === memberOpen.role))));
 }
 function syncMemberRemove() {
   byId("member-remove-text").textContent = memberArmed ? `Remove ${memberOpen?.name}?` : "Remove from club";
   byId("member-remove").classList.toggle("armed", memberArmed);
 }
 function memberMessage(text, isError = false) {
-  byId("member-msg").textContent = text;
-  byId("member-msg").classList.toggle("error", isError);
+  say(byId("member-msg"), text, isError);
 }
 byId("member-role").addEventListener("click", async (e) => {
   const btn = e.target.closest("button[data-role]");
@@ -2874,6 +2900,7 @@ byId("member-pin-open").addEventListener("click", () => {
 byId("member-pin").addEventListener("input", (e) => {
   e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
   byId("member-pin-ok").disabled = e.target.value.length !== 4;
+  byId("member-pin-ok").classList.toggle("is-idle", e.target.value.length !== 4);
 });
 byId("member-pin-ok").addEventListener("click", async () => {
   const m = memberOpen;
@@ -2883,6 +2910,7 @@ byId("member-pin-ok").addEventListener("click", async () => {
   const { error } = await db.rpc("reset_member_pin", { p_member: m.id, p_pin: pin });
   if (error) { byId("member-pin-ok").disabled = false; memberMessage("Couldn't reset the PIN. Try again.", true); return; }
   byId("member-pin").value = "";
+  byId("member-pin-ok").classList.add("is-idle");
   m.locked = false;
   renderMembers();
   memberMessage(`Saved. Tell ${m.name} their new PIN.`);
