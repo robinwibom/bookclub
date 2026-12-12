@@ -1281,3 +1281,10 @@ html.theme-fade::view-transition-new(root) {
 }
 /* The longer labels stay on one line in the menu. */
 .sort-item { white-space: nowrap; }
+
+/* ---------- rank-flight: your pick glides into your top 3 ---------- */
+.rank-flight { position: fixed; z-index: 6; pointer-events: none; will-change: transform; }
+.rank-flight-y { transform-origin: 50% 50%; will-change: transform; }
+.rank-flight .cover { box-shadow: var(--shadow-md); }
+/* The slot waits empty while the cover is on its way. */
+.mini-slot.awaiting .cover-mini { visibility: hidden; }
