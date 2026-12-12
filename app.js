@@ -2142,6 +2142,8 @@ async function offerReplace(list, book) {
 function removeFromRanking(bookId) {
   const list = myRanking();
   const book = state.books.find((b) => b.id === bookId);
+  // In the sheet the book travels back down to its row, the mirror of adding it.
+  if (rankSheet.open) sheetMotion = { travel: 380, emptied: list.length - 1 };
   setRanking(list.filter((id) => id !== bookId), { announce: `${book?.title} removed from your top 3` });
 }
 
@@ -2258,7 +2260,12 @@ function sheetPositions() {
 
 const GLIDE = "cubic-bezier(0.33, 0, 0.2, 1)";
 
-function animateSheetChange(before, travel) {
+function animateSheetChange(before, travel, emptied) {
+  // The slot that just lost its book settles in once the rows above have closed the gap.
+  if (emptied != null && !reduceMotion.matches) {
+    byId("rank-slots").children[emptied]?.animate([{ opacity: 0 }, { opacity: 1 }],
+      { duration: 260, delay: 140, easing: "ease-out", fill: "backwards" });
+  }
   for (const node of rankSheetEl.querySelectorAll("[data-book]")) {
     const was = before.get(node.dataset.book);
     if (!was) continue;
@@ -2359,7 +2366,7 @@ function renderRankSheet() {
   byId("rank-pool").replaceChildren(...(pool.length ? pool
     : [el("li", { class: "pool-empty", text: "Every suggestion is in your top 3." })]));
   if (focusKey) rankSheetEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
-  if (before) animateSheetChange(before, motion.travel);
+  if (before) animateSheetChange(before, motion.travel, motion.emptied);
 }
 
 /* Dragging a slot. The row follows the finger one to one; the others slide
