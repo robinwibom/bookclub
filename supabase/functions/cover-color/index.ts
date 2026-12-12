@@ -4,7 +4,7 @@
 // The app calls it once for a book whose cover has no colour yet; changing
 // the cover clears the colour again (see supabase/cover_color.sql).
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { decode } from "npm:imagescript@1.3.0";
+import { decode } from "https://deno.land/x/imagescript@1.3.0/mod.ts";
 import { preflight, reply } from "../_shared/hardcover.ts";
 import { cardColour } from "./colour.ts";
 
