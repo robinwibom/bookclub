@@ -1307,3 +1307,6 @@ html.theme-fade::view-transition-new(root) {
   .top h1 { font-size: 22px; }
   [data-theme="editorial"] .top h1 { font-size: 28px; }
 }
+
+/* pages-nowrap: "304 pages" stays together; the line breaks at the " · " instead. */
+.author .pages { white-space: nowrap; }
