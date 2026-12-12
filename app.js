@@ -1805,7 +1805,7 @@ byId("join-form").addEventListener("submit", async (e) => {
   if (error || !data) { joinMessage("Couldn't reach the group right now. Try again.", true); return; }
   if (!data.ok) {
     const messages = {
-      NAME_TAKEN: "That name is taken. Pick another, or check your PIN if it's you.",
+      NAME_TAKEN: "That name is unfortunately already taken.",
       WRONG_NAME_OR_PIN: "That name and PIN don't match. Check both and try again.",
       LOCKED: "Too many wrong PINs. Wait 15 minutes and try again.",
       BAD_NAME: "Names can be up to 30 characters.",
