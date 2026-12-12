@@ -641,6 +641,8 @@ function syncBrowse(book) {
   const order = book.status === "suggested" ? boardOrder() : [];
   const i = order.indexOf(book.id);
   browseNav.hidden = i < 0 || order.length < 2;
+  // While flipping, every book gets the same sheet, so its edge never moves.
+  sheetEl.classList.toggle("browsing", !browseNav.hidden);
   if (browseNav.hidden) return;
   browseCount.textContent = `${i + 1} of ${order.length}`;
   browsePrev.disabled = i === 0;
@@ -1230,15 +1232,15 @@ function renderReadSheet(book) {
     ];
   } else {
     // The caption line names your score and carries its one action: Update
-    // when you've changed the stars, otherwise a small Remove that takes the
+    // when you've changed the stars, otherwise a small Clear rating that takes the
     // rating back (the sheet returns to step one, scores hidden).
     const trailing = changed
       ? el("button", { class: "btn btn-primary btn-sm rate-update", type: "button", "data-key": "rate-confirm", onclick: confirm },
           saved == null ? "Vote" : "Update")
       : saved != null
         ? [el("span", { class: "rate-sep", "aria-hidden": "true", text: "·" }),
-           el("button", { class: "rate-remove", type: "button", "data-key": "rate-remove", "aria-label": "Remove my rating",
-             onclick: () => { draft = { bookId: null, score: null }; rateBook(book.id, null); } }, "Remove")]
+           el("button", { class: "rate-remove", type: "button", "data-key": "rate-remove", "aria-label": "Clear my rating",
+             onclick: () => { draft = { bookId: null, score: null }; rateBook(book.id, null); } }, "Clear rating")]
         : null;
     body = [starControl(book, picked ?? saved, pick, { caption: "You said you didn't read it", trailing })];
   }
@@ -1477,11 +1479,8 @@ function addToRanking(bookId) {
   withMember(() => {
     const list = myRanking();
     if (list.includes(bookId)) return;
-    if (list.length >= TOP) {
-      toast("Your top 3 is full. Remove one to make room.", { label: "Open", run: openRankSheet });
-      return;
-    }
     const book = state.books.find((b) => b.id === bookId);
+    if (list.length >= TOP) return offerReplace(list, book);
     // Read the cover before render moves anything, so the copy starts where it really is.
     const from = document.querySelector(`#board article.book[data-id="${CSS.escape(bookId)}"] .cover`);
     const fromRect = from?.getBoundingClientRect();
@@ -1489,6 +1488,20 @@ function addToRanking(bookId) {
     popRank(bookId);
     if (from) flyToSlot(bookId, from, fromRect);
   });
+}
+
+// A full top 3: offer to swap the third pick for this one. Cancel keeps the list as it is.
+async function offerReplace(list, book) {
+  const third = state.books.find((b) => b.id === list[TOP - 1]);
+  if (!book || !third) return;
+  const ok = await confirmMove({
+    title: `Replace ${third.title}?`,
+    points: [`${book.title} becomes your number ${TOP}.`, `${third.title} goes back to the suggestions.`],
+    ok: "Replace",
+  });
+  if (!ok || myRanking()[TOP - 1] !== third.id) return;
+  setRanking([...myRanking().slice(0, TOP - 1), book.id], { announce: `${book.title} replaced ${third.title} as number ${TOP}` });
+  popRank(book.id);
 }
 
 function removeFromRanking(bookId) {
@@ -1636,8 +1649,7 @@ function renderRankSheet() {
           el("span", { class: "slot-author", text: [book.author, r ? readByText(r) : null].filter(Boolean).join(" · ") })),
         el("button", {
           class: "btn btn-sm pool-add", type: "button", "data-key": `add-${book.id}`,
-          "aria-disabled": full ? "true" : null,
-          "aria-label": full ? `Your top 3 is full. Remove one to add ${book.title}.` : `Add ${book.title} to your top 3`,
+          "aria-label": full ? `Your top 3 is full. Replace your number 3 with ${book.title}.` : `Add ${book.title} to your top 3`,
           onclick: () => addToRanking(book.id),
         }, "Add"));
     });
@@ -1849,8 +1861,8 @@ afterRender.push(() => {
   else if (!visitor && introEl && !introLeaving) introFold();
 
   // The bar: Welcome and Join for a visitor, Your top 3 once they have a name.
-  // "Pick your top 3" until the first pick, for visitors and new members alike.
-  if (visitor || myRanking().length === 0) $("topbar-sub").textContent = "Pick your top 3";
+  // "What should we read next?" until the first pick, for visitors and new members alike.
+  if (visitor || myRanking().length === 0) $("topbar-sub").textContent = "What should we read next?";
   if (invited === visitor) return;
   const first = invited === null;
   invited = visitor;
