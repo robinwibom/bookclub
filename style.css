@@ -1538,3 +1538,29 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .quote blockquote { margin: 0 0 8px; font-family: var(--serif); font-size: 16px; line-height: 1.45; color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
 .quote-by { margin: 0; font-size: 13px; color: var(--ink-2); }
 @media (prefers-reduced-motion: reduce) { .meet-person, button.meet-row-head, .meet-plan { transition: none; } }
+
+/* The sheet's path: each piece a button, tall enough to tap. */
+.meet-label-row { display: flex; justify-content: space-between; align-items: baseline; }
+.meet-count { font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.meet-steps { display: flex; gap: 4px; margin: 0 0 10px; }
+.meet-step {
+  flex: 1 1 0; min-width: 18px; height: 40px; padding: 0; display: flex; align-items: center;
+  background: transparent; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.meet-step-bar { width: 100%; height: 8px; border-radius: 4px; background: var(--line); transition: height 200ms var(--ease-out), background-color 200ms ease; }
+.meet-step.done .meet-step-bar { background: color-mix(in srgb, var(--star) 35%, var(--line)); }
+.meet-step.now .meet-step-bar { background: var(--star); }
+.meet-step[aria-pressed="true"] .meet-step-bar { height: 14px; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--ink); }
+.meet-step:focus-visible { outline: none; }
+.meet-step:focus-visible .meet-step-bar { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus); }
+@media (hover: hover) and (pointer: fine) { .meet-step:hover .meet-step-bar { height: 12px; } }
+.meet-detail { display: flex; flex-direction: column; gap: 10px; min-height: 200px; box-sizing: border-box; padding: 16px; border-radius: 14px; background: var(--bg); position: relative; touch-action: pan-y; }
+.meet-detail.now { background: var(--star-soft); }
+.meet-detail-day { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; color: var(--ink-2); }
+.meet-tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; color: var(--ink-2); background: var(--line); }
+.meet-detail.now .meet-tag { color: var(--ink); background: rgb(255 255 255 / 0.6); }
+.meet-detail-range { margin: 0; font-family: var(--serif); font-size: 24px; font-weight: 600; line-height: 1.15; color: var(--ink); }
+.meet-detail .meet-ask { margin: 0; font-size: 14px; color: var(--ink-2); }
+.meet-detail .meet-ask.mine { color: var(--ink); font-weight: 600; }
+.meet-change { position: absolute; top: 10px; right: 10px; }
+@media (prefers-reduced-motion: reduce) { .meet-step-bar { transition: none; } }

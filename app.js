@@ -534,6 +534,7 @@ const sheet = bottomSheet(byId("sheet"), "sheet-grip", "sheet-close", () => {
   readMenuOpen = false;
   finishDone = false;
   state.meetView = null;
+  state.meetSel = null;
   document.querySelector(`[data-key="open-${CSS.escape(id || "")}"]`)?.focus({ preventScroll: true });
 });
 const sheetEl = byId("sheet");
@@ -1098,43 +1099,88 @@ function meetTrack(book) {
   );
 }
 
-// The sheet's list of meetings. Moderators tap one to change it and can plan
-// the next; everyone acts on the ask of the one coming up.
+// The sheet's meetings: the same path as on the card, but each piece is a
+// button. Tap one (or swipe the details) to see that meeting: its date, its
+// pages and its ask. It opens on the meeting coming up. Looking back is rare,
+// so the card itself stays still and carries no controls.
+const MEET_EASE = "cubic-bezier(0.33, 0, 0.2, 1)";
 function meetingsSection(book) {
   const list = state.meetings;
   const plan = isModerator() && state.canWrite;
   if (!list.length && !plan) return null;
+  const add = plan
+    ? el("button", { class: list.length ? "btn btn-quiet meet-add" : "meet-plan", type: "button", "data-key": "meet-add",
+        onclick: () => showMeetView({ kind: "plan", id: null }) },
+        list.length ? "+ Plan a meeting" : "Plan the next meeting")
+    : null;
+  if (!list.length) {
+    return el("section", { class: "meet-list", "aria-labelledby": "meet-label" },
+      el("h3", { class: "meet-label", id: "meet-label", text: "Next meeting" }), add);
+  }
   const at = nextMeetingIndex();
-  const rows = list.map((m, i) => {
-    const now = i === at;
-    const st = at < 0 || i < at ? "done" : now ? "now" : "next";
-    const top = [
-      el("span", { class: "meet-mark", "aria-hidden": "true" }, st === "done" ? checkIcon() : null),
-      el("span", { class: "meet-date", text: now ? meetDay(m.meets_at) : meetDate.format(new Date(m.meets_at)) }),
-      el("span", { class: "meet-range", text: meetRange(m, i, list) }),
-    ];
-    const head = plan
-      ? el("button", { class: "meet-row-head", type: "button", "data-key": `meet-${m.id}`,
-          "aria-label": `${meetDate.format(new Date(m.meets_at))}, ${meetRange(m, i, list)}: change`,
-          onclick: () => showMeetView({ kind: "plan", id: m.id }) }, ...top)
-      : el("div", { class: "meet-row-head" }, ...top);
-    let act = null;
-    if (now && m.ask === "quote" && state.member) {
-      act = el("button", { class: "btn " + (m.mine ? "" : "btn-primary") + " meet-btn", type: "button", "data-key": "meet-quote",
-        onclick: () => showMeetView({ kind: "quote", id: m.id }) }, m.mine ? "See the quotes" : "Add your quote");
-    }
-    return el("li", { class: `meet-row ${st}` }, head,
-      now && m.ask !== "none" ? el("div", { class: "meet-row-body" }, askLine(m, { counts: true }), act) : null);
-  });
-  return el("section", { class: "meet-list", "aria-labelledby": "meet-label" },
-    el("h3", { class: "meet-label", id: "meet-label", text: list.length ? "Meetings" : "Next meeting" }),
-    list.length ? el("ol", { class: "meet-rows" }, ...rows) : null,
-    plan
-      ? el("button", { class: list.length ? "btn btn-quiet meet-add" : "meet-plan", type: "button", "data-key": "meet-add",
-          onclick: () => showMeetView({ kind: "plan", id: null }) },
-          list.length ? "+ Plan a meeting" : "Plan the next meeting")
-      : null,
+  if (state.meetSel == null || state.meetSel >= list.length) state.meetSel = at < 0 ? list.length - 1 : at;
+  const sel = state.meetSel;
+  const m = list[sel];
+  const st = (i) => (at < 0 || i < at ? "done" : i === at ? "now" : "next");
+
+  const steps = el("div", { class: "meet-steps", role: "group", "aria-label": "Meetings" },
+    ...list.map((x, i) => el("button", {
+      type: "button", class: `meet-step ${st(i)}`, "aria-pressed": String(i === sel), "data-key": `meet-step-${x.id}`,
+      "aria-label": `${meetDate.format(new Date(x.meets_at))}, ${meetRange(x, i, list)}`,
+      style: `flex-grow: ${Math.max(1, x.to_n - meetFrom(x, i, list) + 1)}`,
+      onclick: () => pickMeeting(i),
+    }, el("span", { class: "meet-step-bar" }))));
+
+  const when = new Date(m.meets_at);
+  const tag = st(sel) === "now" ? "Next" : st(sel) === "done" ? "Done" : null;
+  let act = null;
+  if (m.ask === "quote" && state.member) {
+    act = el("button", { class: "btn " + (m.mine || st(sel) === "done" ? "" : "btn-primary") + " meet-btn", type: "button", "data-key": "meet-quote",
+      onclick: () => showMeetView({ kind: "quote", id: m.id }) }, m.mine ? "See the quotes" : "Add your quote");
+  }
+  const detail = el("div", { class: "meet-detail" + (st(sel) === "now" ? " now" : ""), "aria-live": "polite" },
+    el("p", { class: "meet-detail-day" },
+      el("span", { text: `${st(sel) === "now" ? meetDay(m.meets_at) : meetDate.format(when)} · ${meetTime.format(when)}` }),
+      tag ? el("span", { class: "meet-tag", text: tag }) : null),
+    el("p", { class: "meet-detail-range", text: meetRange(m, sel, list) }),
+    askLine(m, { counts: true }),
+    act,
+    plan ? el("button", { class: "btn btn-quiet btn-sm meet-change", type: "button", "data-key": "meet-change",
+      onclick: () => showMeetView({ kind: "plan", id: m.id }) }, "Change") : null,
   );
+  swipeMeetings(detail);
+
+  return el("section", { class: "meet-list", "aria-labelledby": "meet-label" },
+    el("div", { class: "meet-label-row" },
+      el("h3", { class: "meet-label", id: "meet-label", text: "Meetings" }),
+      el("span", { class: "meet-count", text: `${sel + 1} of ${list.length}` })),
+    steps, detail, add);
+}
+
+// Switching slides the details a little toward where the tapped piece sits,
+// so later meetings come from the right and earlier ones from the left.
+function pickMeeting(i) {
+  const from = state.meetSel;
+  if (i === from || i < 0 || i >= state.meetings.length) return;
+  state.meetSel = i;
+  renderSheet();
+  const d = sheetEl.querySelector(".meet-detail");
+  sheetEl.querySelector(`.meet-step[aria-pressed="true"]`)?.focus({ preventScroll: true });
+  if (!d) return;
+  const dx = reduceMotion.matches ? 0 : (i > from ? 14 : -14);
+  d.animate({ opacity: [0, 1], transform: [`translateX(${dx}px)`, "none"] }, { duration: 240, easing: MEET_EASE });
+}
+
+function swipeMeetings(node) {
+  let x0 = null, y0 = 0;
+  node.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !e.target.closest("button")) { x0 = e.clientX; y0 = e.clientY; } });
+  node.addEventListener("pointerup", (e) => {
+    if (x0 == null) return;
+    const dx = e.clientX - x0, dy = e.clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) pickMeeting(state.meetSel + (dx < 0 ? 1 : -1));
+  });
+  node.addEventListener("pointercancel", () => { x0 = null; });
 }
 
 function showMeetView(view) {
