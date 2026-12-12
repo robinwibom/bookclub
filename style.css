@@ -951,3 +951,74 @@ a.trio-label { width: fit-content; margin-inline: auto; text-decoration: underli
 
 @media (prefers-reduced-motion: reduce) {
     }
+
+/* ---------- reading-hero: the Reading now card in its cover's colour ---------- */
+
+/* The card's background is the cover's own colour, picked on the server and
+   made deep enough that cream text always reads (7:1 or better). A cover with
+   no colour to give, or one not picked yet, gets a dark ink. The colour eases
+   in when it arrives instead of snapping. */
+.book-reading.tinted {
+  --cover-ink: #f3ead6; --cover-ink-2: #c9c0ae; --cover-text: #e9e1cf; --cover-accent: #e2c88f;
+  background: var(--cover, #2b2a28); color: var(--cover-ink);
+  border-color: transparent; box-shadow: 0 2px 6px rgb(40 30 20 / 0.08), 0 14px 32px rgb(40 30 20 / 0.14);
+  transition: background-color 380ms cubic-bezier(0.33, 0, 0.2, 1), transform 160ms var(--ease-out), box-shadow 200ms ease;
+}
+[data-theme="editorial"] .book-reading.tinted { border-radius: 14px; padding: 20px; }
+.book-reading.tinted h3 { color: var(--cover-ink); }
+.book-reading.tinted .author { color: var(--cover-ink-2); }
+.book-reading.tinted .pitch { color: var(--cover-text); }
+.book-reading.tinted .more { color: var(--cover-ink); }
+.book-reading.tinted .card-chev { stroke: var(--cover-ink-2); }
+.book-reading.tinted .cover-lg { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12), 0 10px 30px rgb(0 0 0 / 0.35); }
+.book-reading.tinted .card-open:focus-visible { outline-color: var(--cover-accent); }
+@media (hover: hover) and (pointer: fine) {
+  .book.book-reading.tinted:has(.card-open:hover) {
+    border-color: transparent; box-shadow: 0 3px 8px rgb(40 30 20 / 0.12), 0 18px 40px rgb(40 30 20 / 0.2);
+  }
+  .book.book-reading.tinted:has(.card-open:hover) .card-chev { stroke: var(--cover-ink); }
+}
+
+.book-reading .since { display: flex; flex-wrap: wrap; align-items: baseline; margin: 0 0 6px; }
+.book-reading.tinted .since-week { color: var(--cover-accent); font-weight: 600; }
+.book-reading.tinted .since-date { color: var(--cover-ink-2); font-weight: 400; white-space: pre; }
+.book-reading .pitch { line-height: 1.6; }
+
+/* Computer: a big cover, the title and how far in beside it, the description
+   in its own column, so the width is used instead of left empty. */
+@media (min-width: 720px) {
+  .book-reading.tinted { padding: 28px 32px; gap: 36px; align-items: center; }
+  [data-theme="editorial"] .book-reading.tinted { padding: 28px 32px; }
+  .book-reading.tinted .cover-lg { width: 150px; height: 225px; font-size: 16px; }
+  .book-reading.tinted.can-open .book-body { padding-right: 40px; }
+  .book-reading.tinted h3 { font-size: 34px; line-height: 1.12; text-wrap: balance; }
+  .book-reading.tinted .author { font-size: 16px; margin-top: 6px; }
+  .book-reading.tinted .since { font-size: 14px; }
+  .book-reading.tinted .pitch { font-size: 15px; -webkit-line-clamp: 6; max-width: 62ch; margin-top: 14px; text-wrap: pretty; }
+  .book-reading.tinted .card-chev { right: 22px; }
+}
+@media (min-width: 1080px) {
+  .book-reading.tinted .cover-lg { width: 170px; height: 255px; }
+  .book-reading.tinted .book-body {
+    display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    grid-template-rows: auto auto auto 1fr auto; column-gap: 40px; align-content: center;
+  }
+  .book-reading.tinted .book-body > .since, .book-reading.tinted .book-body > h3, .book-reading.tinted .book-body > .author { grid-column: 1; }
+  .book-reading.tinted .book-body > .pitch { grid-column: 2; grid-row: 1 / 5; margin: 0; align-self: center; }
+  .book-reading.tinted .book-body > .more { grid-column: 2; grid-row: 5; justify-self: start; margin-top: 10px; }
+  .book-reading.tinted h3 { font-size: 38px; }
+}
+
+/* Phone: just the book. A small cover, the title and the author in one calm
+   row; the week and the description live in the sheet the card opens. */
+@media (max-width: 719px) {
+  .book-reading.tinted { padding: 16px; gap: 16px; align-items: center; }
+  [data-theme="editorial"] .book-reading.tinted { padding: 16px; }
+  .book-reading.tinted .cover-lg { width: 64px; height: 97px; font-size: 10px; }
+  .book-reading.tinted .since, .book-reading.tinted .pitch, .book-reading.tinted .more, .book-reading.tinted .book-foot { display: none; }
+  .book-reading.tinted h3 { font-size: 21px; line-height: 1.2; }
+  .book-reading.tinted .author { font-size: 14px; margin-top: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .book-reading.tinted { transition: none; }
+}
