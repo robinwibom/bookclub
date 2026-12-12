@@ -449,7 +449,9 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 @media (hover: hover) and (pointer: fine) { .sheet-corner-edit:hover { color: var(--ink); background: var(--line); } }
 .sheet-corner-edit:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* Read sheet corner menu: Move back and Edit details, quiet until asked for. */
-.sheet-more { position: absolute; top: 10px; left: 12px; z-index: 2; }
+.sheet-more { position: absolute; top: 10px; right: 12px; z-index: 2; }
+/* On desktop the close button holds the corner, so this sits just left of it. */
+@media (min-width: 720px) { .sheet-more { top: 12px; right: 60px; } }
 .sheet-more-btn {
   display: grid; place-items: center; width: 40px; height: 36px;
   color: var(--ink-3); background: transparent; border: 0; border-radius: 999px; cursor: pointer;
@@ -463,10 +465,10 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .move-back h2 { margin-bottom: 16px; }
 .dots-icon { width: 18px; height: 18px; fill: currentColor; }
 .sheet-menu {
-  position: absolute; top: calc(100% + 6px); left: 0; min-width: 168px; padding: 6px;
+  position: absolute; top: calc(100% + 6px); right: 0; min-width: 168px; padding: 6px;
   display: flex; flex-direction: column;
   background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-md);
-  transform-origin: top left;
+  transform-origin: top right;
 }
 .sheet-menu.enter { animation: sheet-menu-in 180ms var(--ease-out); }
 @keyframes sheet-menu-in { from { opacity: 0; transform: scale(0.96) translateY(-4px); } }
