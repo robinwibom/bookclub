@@ -641,6 +641,8 @@ function syncBrowse(book) {
   const order = book.status === "suggested" ? boardOrder() : [];
   const i = order.indexOf(book.id);
   browseNav.hidden = i < 0 || order.length < 2;
+  // While flipping, every book gets the same sheet, so its edge never moves.
+  sheetEl.classList.toggle("browsing", !browseNav.hidden);
   if (browseNav.hidden) return;
   browseCount.textContent = `${i + 1} of ${order.length}`;
   browsePrev.disabled = i === 0;
@@ -1477,11 +1479,8 @@ function addToRanking(bookId) {
   withMember(() => {
     const list = myRanking();
     if (list.includes(bookId)) return;
-    if (list.length >= TOP) {
-      toast("Your top 3 is full. Remove one to make room.", { label: "Open", run: openRankSheet });
-      return;
-    }
     const book = state.books.find((b) => b.id === bookId);
+    if (list.length >= TOP) return offerReplace(list, book);
     // Read the cover before render moves anything, so the copy starts where it really is.
     const from = document.querySelector(`#board article.book[data-id="${CSS.escape(bookId)}"] .cover`);
     const fromRect = from?.getBoundingClientRect();
@@ -1489,6 +1488,20 @@ function addToRanking(bookId) {
     popRank(bookId);
     if (from) flyToSlot(bookId, from, fromRect);
   });
+}
+
+// A full top 3: offer to swap the third pick for this one. Cancel keeps the list as it is.
+async function offerReplace(list, book) {
+  const third = state.books.find((b) => b.id === list[TOP - 1]);
+  if (!book || !third) return;
+  const ok = await confirmMove({
+    title: `Replace ${third.title}?`,
+    points: [`${book.title} becomes your number ${TOP}.`, `${third.title} goes back to the suggestions.`],
+    ok: "Replace",
+  });
+  if (!ok || myRanking()[TOP - 1] !== third.id) return;
+  setRanking([...myRanking().slice(0, TOP - 1), book.id], { announce: `${book.title} replaced ${third.title} as number ${TOP}` });
+  popRank(book.id);
 }
 
 function removeFromRanking(bookId) {
@@ -1636,8 +1649,7 @@ function renderRankSheet() {
           el("span", { class: "slot-author", text: [book.author, r ? readByText(r) : null].filter(Boolean).join(" · ") })),
         el("button", {
           class: "btn btn-sm pool-add", type: "button", "data-key": `add-${book.id}`,
-          "aria-disabled": full ? "true" : null,
-          "aria-label": full ? `Your top 3 is full. Remove one to add ${book.title}.` : `Add ${book.title} to your top 3`,
+          "aria-label": full ? `Your top 3 is full. Replace your number 3 with ${book.title}.` : `Add ${book.title} to your top 3`,
           onclick: () => addToRanking(book.id),
         }, "Add"));
     });
