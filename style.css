@@ -960,11 +960,24 @@ a.trio-label { width: fit-content; margin-inline: auto; text-decoration: underli
    in when it arrives instead of snapping. */
 .book-reading.tinted {
   --cover-ink: #f3ead6; --cover-ink-2: #c9c0ae; --cover-text: #e9e1cf; --cover-accent: #e2c88f;
-  background: var(--cover, #2b2a28); color: var(--cover-ink);
+  background: var(--cover, var(--cover-fallback, #2b2a28)); color: var(--cover-ink);
   border-color: transparent; box-shadow: 0 2px 6px rgb(40 30 20 / 0.08), 0 14px 32px rgb(40 30 20 / 0.14);
   transition: background-color 380ms cubic-bezier(0.33, 0, 0.2, 1), transform 160ms var(--ease-out), box-shadow 200ms ease;
 }
 [data-theme="editorial"] .book-reading.tinted { border-radius: 14px; padding: 20px; }
+/* In the dark looks the plain card (a cover with no colour, or no cover) takes
+   a lifted tone of the look itself, and every card gets a faint edge, so it
+   lifts off the page instead of sinking into it. */
+[data-theme="midnight"] .book-reading.tinted {
+  --cover-fallback: #343c50;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07), 0 2px 6px rgb(0 0 0 / 0.25), 0 14px 32px rgb(0 0 0 / 0.35);
+}
+@media (prefers-color-scheme: dark) {
+  [data-theme="paper"] .book-reading.tinted {
+    --cover-fallback: #463b30;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07), 0 2px 6px rgb(0 0 0 / 0.25), 0 14px 32px rgb(0 0 0 / 0.35);
+  }
+}
 .book-reading.tinted h3 { color: var(--cover-ink); }
 .book-reading.tinted .author { color: var(--cover-ink-2); }
 .book-reading.tinted .pitch { color: var(--cover-text); }
