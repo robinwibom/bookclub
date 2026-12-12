@@ -347,9 +347,11 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 
 .cover-wrap { position: relative; flex: none; pointer-events: none; }
 .book .cover-wrap .cover { width: 88px; height: 132px; font-size: 12px; }
-/* "Read by": a solid purple strip along the bottom of the cover. Just above it
-   the cover softens with a light blur that darkens gently toward the strip,
-   so the band sits on the cover without a glow.
+/* "Read by": a solid purple strip along the bottom of the cover. Above it the
+   cover softens into a long, gentle blur that darkens slightly toward the strip,
+   so the band sits on the cover without a glow. The blur is a blurred copy of
+   the cover, faded in by an eased mask over --fade, so it holds steady while
+   the sheet slides or fades around it.
    The purple is fixed, not themed, so it stays deep in dark mode too. */
 .read-band {
   position: absolute; left: 0; right: 0; bottom: 0; height: 20px;
@@ -361,22 +363,31 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 }
 .read-band svg { flex: none; }
 .read-fade {
-  position: absolute; left: 0; right: 0; bottom: 20px; height: 34px;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.18) 100%);
-  -webkit-backdrop-filter: blur(3px) saturate(1.15);
-  backdrop-filter: blur(3px) saturate(1.15);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 100%);
-  pointer-events: none;
+  --fade: 60px;
+  position: absolute; left: 0; right: 0; top: 0; bottom: 20px;
+  overflow: hidden; border-radius: 3px 6px 0 0; pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent calc(100% - var(--fade)), rgba(0, 0, 0, 0.12) calc(100% - var(--fade) * 0.75), rgba(0, 0, 0, 0.4) calc(100% - var(--fade) * 0.5), rgba(0, 0, 0, 0.78) calc(100% - var(--fade) * 0.25), #000 100%);
+  mask-image: linear-gradient(to bottom, transparent calc(100% - var(--fade)), rgba(0, 0, 0, 0.12) calc(100% - var(--fade) * 0.75), rgba(0, 0, 0, 0.4) calc(100% - var(--fade) * 0.5), rgba(0, 0, 0, 0.78) calc(100% - var(--fade) * 0.25), #000 100%);
+}
+.read-fade > .cover {
+  position: absolute; top: 0; left: 0; box-shadow: none;
+  filter: blur(4px) saturate(1.1);
+  /* A touch larger, so the blur's soft edge stays outside the cover. */
+  transform: scale(1.06); transform-origin: 50% calc(100% - var(--fade) / 2);
+}
+.read-fade::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(to bottom, transparent calc(100% - var(--fade)), rgba(0, 0, 0, 0.16) 100%);
 }
 .sheet-head .read-band { height: 24px; font-size: 12px; }
-.sheet-head .read-fade { bottom: 24px; height: 43px; -webkit-backdrop-filter: blur(3.5px) saturate(1.15); backdrop-filter: blur(3.5px) saturate(1.15); }
+.sheet-head .read-fade { --fade: 78px; bottom: 24px; }
 /* When the sheet opens, the band rises from the cover's bottom edge and the
    haze above it fades in, once the sheet has nearly settled. The curve starts
    softly and lands slowly, so the band glides into place instead of snapping;
    the haze leads by a moment and takes a little longer. The clip-path undoes
    the slide, so the band never shows below the cover. The blur itself stays
-   put; only its opacity moves, which keeps it cheap. The fill is backwards
+   put; only its opacity moves, which keeps it cheap. Flipping between books
+   in the sheet plays none of this. The fill is backwards
    only, so once settled the band drops the clip-path and keeps its edge. */
 .read-band.rise { animation: band-rise 380ms cubic-bezier(0.33, 0, 0.2, 1) 160ms backwards; }
 .read-fade.rise { animation: haze-in 500ms cubic-bezier(0.33, 0, 0.2, 1) 110ms backwards; }
@@ -385,7 +396,7 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
   from { transform: translateY(100%); clip-path: inset(0 0 100% 0); opacity: 0.5; }
   to { transform: none; clip-path: inset(0); opacity: 1; }
 }
-@keyframes haze-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes haze-in { from { opacity: 0; } }
 @media (min-width: 720px) {
   .read-band.rise { animation-delay: 110ms; }
   .read-fade.rise { animation-delay: 60ms; }
