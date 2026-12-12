@@ -1793,11 +1793,11 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
    scroll. It sticks 88 px up, so only its foot stays; --t (0 to 1, set from the
    scroll) swaps the big name for a small centred one. */
 .club-hero {
-  --t: 0;
+  --t: 0; --out: 0; --in: 0; --cut: 0px;
   position: sticky; top: -88px; z-index: 30; height: 156px; color: #fff; margin-bottom: 22px;
   /* Folded, the strip lifts off the edges and floats: 8 px from the top, 10 px
      from the sides, rounded, with a soft layered shadow and a thin light rim. */
-  --lift-top: calc(96px * var(--t));
+  --lift-top: calc(var(--cut) + 8px * var(--t));
   --lift-side: calc(var(--t) * max(10px, (100vw - 1180px) / 2 + 10px));
   --lift-round: calc(18px * var(--t));
 }
@@ -1822,7 +1822,10 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .club-hero-inner { position: absolute; inset: 0; max-width: 1180px; margin: 0 auto; pointer-events: none; }
 .club-title-big {
   position: absolute; left: 20px; right: 20px; bottom: 18px; display: flex; align-items: center; gap: 12px;
-  opacity: calc(1 - var(--t));
+  /* Leaves first: fades, drifts up and softens, before it reaches the buttons. */
+  opacity: calc(1 - var(--out)); transform-origin: left bottom;
+  transform: translateY(calc(-8px * var(--out))) scale(calc(1 - 0.04 * var(--out)));
+  filter: blur(calc(3px * var(--out)));
 }
 .club-title-big .club-badge { --size: 48px; box-shadow: 0 0 0 2px rgb(255 255 255 / 0.85); }
 .club-title-text { min-width: 0; }
@@ -1830,7 +1833,9 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .club-meta { margin: 3px 0 0; font-size: 14px; color: rgb(255 255 255 / 0.85); }
 .club-title-small {
   position: absolute; left: 64px; right: 64px; bottom: calc(14px - 4px * var(--t)); height: 40px;
-  display: flex; align-items: center; justify-content: center; opacity: var(--t);
+  display: flex; align-items: center; justify-content: center;
+  /* Arrives last, once the island has formed: rises 6 px as the blur clears. */
+  opacity: var(--in); transform: translateY(calc(6px * (1 - var(--in)))); filter: blur(calc(2px * (1 - var(--in))));
 }
 .club-title-small span { font-family: var(--serif); font-size: 19px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
