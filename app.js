@@ -2408,7 +2408,7 @@ function historyText(r) {
     started: ["started reading", book],
     finished: ["finished", book],
     moved_back: ["moved", book, d.to === "reading" ? "back to Reading now" : "back to the suggestions"],
-    top3: (d.books || []).length ? ["changed their top 3", null, d.books.map((t, i) => `${i + 1}. ${t}`).join("  ")] : ["emptied their top 3"],
+    top3: (d.books || []).length ? ["changed their top 3", null, d.books.map((t, i) => `${i + 1}. ${t}`).join(" · ")] : ["emptied their top 3"],
     rated: ["rated", d.score != null ? `${book} ${scoreText(Number(d.score))}` : book],
     rating_cleared: ["cleared their rating of", book],
     skipped: ["didn't read", book],
