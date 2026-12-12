@@ -3928,6 +3928,8 @@ const form = {
   hcUrl: null,
   linkSeq: 0,
   linkLen: 0,
+  // The title and author the last cover search used.
+  coverKey: null,
 };
 
 /* Once a pasted link has found the book, the link has done its job: the
@@ -3969,6 +3971,7 @@ function openForm(book = null) {
   form.description.value = book?.description || "";
   form.link.value = book?.link || "";
   form.cover = book?.cover_url || null;
+  form.coverKey = null;
   form.filled = { title: null, author: null, description: null };
   form.coverFromLink = !!form.cover?.startsWith("https://assets.hardcover.app/");
   form.hcUrl = null;
@@ -4010,27 +4013,44 @@ function closeForm() {
   if (wasAdding) document.querySelector('[data-key="add"]')?.focus({ preventScroll: true });
 }
 
-function showCover(status) {
+// The cover only changes when its picture does, and a new picture fades in
+// once it has loaded, so nothing pops while the title is being typed.
+function showCover(status, searching = false) {
   const preview = $("cover-preview");
   const url = form.cover;
-  const fresh = coverNode(url, url ? form.title.value || "Cover" : "No cover", "cover cover-lg");
-  fresh.id = "cover-preview";
-  preview.replaceWith(fresh);
+  if (preview.dataset.url !== String(url)) {
+    const fresh = coverNode(url, url ? form.title.value || "Cover" : "No cover", "cover cover-lg");
+    fresh.id = "cover-preview";
+    fresh.dataset.url = String(url);
+    const img = fresh.querySelector("img");
+    if (img) {
+      fresh.classList.add("fading");
+      const shown = () => fresh.classList.add("loaded");
+      if (img.complete && img.naturalWidth) requestAnimationFrame(shown);
+      else img.addEventListener("load", shown, { once: true });
+    }
+    preview.replaceWith(fresh);
+  }
+  $("cover-pick").classList.toggle("searching", searching);
   $("cover-status").textContent = status;
 }
 
+// Search once the typing has settled: a pause, or leaving the field.
 let lookupTimer;
-function queueCoverLookup() {
+function queueCoverLookup(now = false) {
   clearTimeout(lookupTimer);
   if (form.coverFromLink) return;
   const title = form.title.value.trim();
+  const author = form.author.value.trim();
   if (title.length < 3) return;
-  lookupTimer = setTimeout(() => lookupCover(title, form.author.value.trim()), 600);
+  const key = `${title}\n${author}`;
+  if (key === form.coverKey) return;
+  lookupTimer = setTimeout(() => { form.coverKey = key; lookupCover(title, author); }, now ? 0 : 1100);
 }
 
 async function lookupCover(title, author) {
   const seq = ++form.lookupSeq;
-  showCover("Looking for a cover…");
+  showCover("Finding a cover…", true);
   try {
     const params = new URLSearchParams({ title, limit: "5", fields: "cover_i" });
     if (author) params.set("author", author);
@@ -4043,6 +4063,7 @@ async function lookupCover(title, author) {
     showCover(hit ? "" : "No cover found. You can save without one.");
   } catch {
     if (seq !== form.lookupSeq) return;
+    form.coverKey = null;
     showCover("Couldn't reach Open Library. You can save without a cover.");
   }
 }
@@ -4204,7 +4225,9 @@ async function saveForm(event) {
 }
 
 form.title.addEventListener("input", () => { $("f-title-error").hidden = true; queueCoverLookup(); });
-form.author.addEventListener("input", queueCoverLookup);
+form.author.addEventListener("input", () => queueCoverLookup());
+form.title.addEventListener("change", () => queueCoverLookup(true));
+form.author.addEventListener("change", () => queueCoverLookup(true));
 form.link.addEventListener("input", onLinkInput);
 form.hcRating.addEventListener("input", () => { $("f-hc-error").hidden = true; });
 form.hcLink.addEventListener("input", () => { $("f-hc-link-error").hidden = true; });
