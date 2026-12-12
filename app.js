@@ -2614,8 +2614,6 @@ function renderHome() {
 
 /* The club's banner, folding into a slim strip as you scroll */
 
-const FOLD_START = 40;
-const FOLD_SPAN = 48;
 function renderClubHead() {
   const c = state.club;
   if (!c) return;
@@ -2627,12 +2625,67 @@ function renderClubHead() {
   byId("club-meta").textContent = memberLine(c.members || 0);
   document.title = c.name;
 }
+// The fold runs in three overlapping parts as you scroll, so nothing is ever
+// shown twice: the big name leaves first (gone before it reaches the back and
+// ··· buttons), the banner lifts into the floating island, then the small name
+// arrives. FOLD_END is where the banner sticks (it sticks 88 px up).
+const FOLD_END = 88;
+const range = (y, a, b) => Math.max(0, Math.min(1, (y - a) / (b - a)));
+// CALM as a function of x, for progress that follows the scroll.
+function calmAt(x) {
+  if (x <= 0 || x >= 1) return Math.max(0, Math.min(1, x));
+  const bx = (u) => 3 * 0.33 * u * (1 - u) ** 2 + 3 * 0.2 * u * u * (1 - u) + u ** 3;
+  const by = (u) => 3 * u * u * (1 - u) + u ** 3;
+  let lo = 0, hi = 1, u = x;
+  for (let i = 0; i < 20; i++) { u = (lo + hi) / 2; if (bx(u) < x) lo = u; else hi = u; }
+  return by(u);
+}
+const foldVars = {};
+function setFoldVar(name, value) {
+  if (foldVars[name] === value) return;
+  foldVars[name] = value;
+  clubHead.style.setProperty(name, value);
+}
+let foldFrame = 0;
 function fold() {
-  if (clubHead.hidden) return;
-  const t = Math.max(0, Math.min(1, (scrollY - FOLD_START) / FOLD_SPAN));
-  clubHead.style.setProperty("--t", t.toFixed(3));
+  if (foldFrame || clubHead.hidden) return;
+  foldFrame = requestAnimationFrame(() => {
+    foldFrame = 0;
+    const y = Math.max(0, scrollY);
+    setFoldVar("--out", calmAt(range(y, 8, 46)).toFixed(3));
+    setFoldVar("--t", calmAt(range(y, 20, FOLD_END)).toFixed(3));
+    setFoldVar("--in", calmAt(range(y, 50, 84)).toFixed(3));
+    setFoldVar("--cut", `${Math.min(y, FOLD_END).toFixed(1)}px`);
+  });
 }
 addEventListener("scroll", fold, { passive: true });
+
+// Stopping halfway leaves the banner half folded, so once the scroll settles
+// (and no finger is down) it glides to the nearer end, calmly. Any touch, wheel
+// or key takes over at once.
+let fingers = 0;
+let glide = 0;
+const stopGlide = () => { cancelAnimationFrame(glide); glide = 0; };
+addEventListener("touchstart", (e) => { fingers = e.touches.length; stopGlide(); }, { passive: true });
+addEventListener("touchend", (e) => { fingers = e.touches.length; }, { passive: true });
+addEventListener("touchcancel", (e) => { fingers = e.touches.length; }, { passive: true });
+for (const type of ["wheel", "keydown", "pointerdown"]) addEventListener(type, stopGlide, { passive: true });
+function settleFold() {
+  const y = scrollY;
+  if (glide || fingers || clubHead.hidden || y <= 0 || y >= FOLD_END) return;
+  const to = y < FOLD_END / 2 ? 0 : FOLD_END;
+  if (reduceMotion.matches) { scrollTo(0, to); return; }
+  const from = y, start = performance.now();
+  const step = (now) => {
+    const p = Math.min(1, (now - start) / 380);
+    scrollTo(0, from + (to - from) * calmAt(p));
+    glide = p < 1 ? requestAnimationFrame(step) : 0;
+  };
+  glide = requestAnimationFrame(step);
+}
+let settleTimer = 0;
+if ("onscrollend" in window) addEventListener("scrollend", () => { if (!glide) settleFold(); });
+else addEventListener("scroll", () => { clearTimeout(settleTimer); if (!glide) settleTimer = setTimeout(settleFold, 140); }, { passive: true });
 
 byId("club-home").append(svgIcon(ICONS.back, 22, 2));
 byId("club-menu-btn").append(Object.assign(dotsIcon(), { style: "width: 22px; height: 22px; fill: currentColor" }));
