@@ -212,8 +212,8 @@ function render() {
     ? [state.formOpen && state.editingId === now.id ? formCard : readingCard(now)]
     : [chooseCard()]);
 
-  // Suggestions, newest first. Rankings stay private, so they never set the order.
-  const sorted = suggestions().sort((a, b) => b.created_at.localeCompare(a.created_at));
+  // Suggestions in the order chosen above the board. Rankings stay private, so they never set the order.
+  const sorted = sortSuggestions(suggestions());
   const nodes = sorted.map((book) =>
     state.formOpen && state.editingId === book.id ? formCard : card(book, rankOf.get(book.id) || 0, readers.get(book.id) || 0));
   if (state.formOpen && !state.editingId) nodes.unshift(formCard);
@@ -2298,6 +2298,84 @@ $("cover-toggle").addEventListener("click", () => {
 $("book-form").addEventListener("submit", saveForm);
 $("cancel-form").addEventListener("click", closeForm);
 onKey("Escape", () => { if (state.formOpen) closeForm(); });
+
+/* ---------- sorting the suggestions ---------- */
+
+// Most recently added first unless this device chose otherwise. Never by votes: rankings stay private.
+const SORTS = [
+  { key: "newest", label: "Recently added" },
+  { key: "pages", label: "By pages" },
+  { key: "az", label: "A to Z" },
+];
+const SORT_KEY = "suggestion-sort";
+let sortBy = (() => {
+  try { const k = localStorage.getItem(SORT_KEY); return SORTS.some((s) => s.key === k) ? k : "newest"; } catch { return "newest"; }
+})();
+
+function sortSuggestions(list) {
+  const newest = (a, b) => b.created_at.localeCompare(a.created_at);
+  const by = {
+    newest,
+    // Shortest to longest. Books without a page count go last: we can't place them.
+    pages: (a, b) => (a.pages || Infinity) - (b.pages || Infinity) || newest(a, b),
+    az: (a, b) => a.title.localeCompare(b.title, "en", { sensitivity: "base", numeric: true }) || newest(a, b),
+  }[sortBy];
+  return list.sort(by);
+}
+
+const sortLabel = el("span", { class: "sort-label" });
+const sortBtn = el("button", {
+  class: "btn btn-quiet btn-sm sort-btn", type: "button", "aria-haspopup": "menu", "aria-expanded": "false",
+  onclick: () => (sortMenu.classList.contains("open") ? closeSortMenu() : openSortMenu()),
+}, sortLabel, el("span", { class: "sort-caret", "aria-hidden": "true" }));
+const sortMenu = el("div", { class: "sort-menu", role: "menu", "aria-label": "Sort suggestions" },
+  ...SORTS.map((s) => el("button", {
+    class: "sort-item", type: "button", role: "menuitemradio", "data-sort": s.key, tabindex: "-1",
+    onclick: () => chooseSort(s.key),
+  }, el("span", { text: s.label }), checkIcon())));
+const sortWrap = el("div", { class: "sort", hidden: true }, sortBtn, sortMenu);
+byId("board-tools").append(sortWrap);
+
+function syncSort() {
+  const current = SORTS.find((s) => s.key === sortBy);
+  sortLabel.textContent = current.label;
+  sortBtn.setAttribute("aria-label", `Sort suggestions: ${current.label}`);
+  for (const item of sortMenu.children) item.setAttribute("aria-checked", String(item.dataset.sort === sortBy));
+}
+syncSort();
+
+function openSortMenu() {
+  sortMenu.classList.add("open");
+  sortBtn.setAttribute("aria-expanded", "true");
+  sortMenu.querySelector('[aria-checked="true"]').focus({ preventScroll: true });
+}
+function closeSortMenu(refocus = true) {
+  if (!sortMenu.classList.contains("open")) return;
+  sortMenu.classList.remove("open");
+  sortBtn.setAttribute("aria-expanded", "false");
+  if (refocus && sortWrap.contains(document.activeElement)) sortBtn.focus({ preventScroll: true });
+}
+function chooseSort(key) {
+  closeSortMenu();
+  if (key === sortBy) return;
+  sortBy = key;
+  try { localStorage.setItem(SORT_KEY, key); } catch {}
+  syncSort();
+  // A plain re-render: the cards slide to their new places on their own.
+  if (!firstPaint) render();
+}
+
+sortMenu.addEventListener("keydown", (e) => {
+  const items = [...sortMenu.children];
+  const i = items.indexOf(document.activeElement);
+  const go = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key];
+  if (go != null) { e.preventDefault(); items[(go + items.length) % items.length].focus(); }
+  else if (e.key === "Tab") closeSortMenu(false);
+});
+document.addEventListener("pointerdown", (e) => { if (!sortWrap.contains(e.target)) closeSortMenu(false); });
+onKey("Escape", () => closeSortMenu());
+// Sorting one book is no sorting at all.
+afterRender.push(() => { sortWrap.hidden = suggestions().length < 2; });
 
 /* ---------- start ---------- */
 

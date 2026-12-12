@@ -1234,3 +1234,50 @@ html.theme-fade::view-transition-new(root) {
 @media (prefers-reduced-motion: reduce) {
   .browse-btn { transition: none; }
 }
+
+/* ---------- suggestion-sort: order the suggestions ---------- */
+
+.sort { position: relative; }
+.sort[hidden] { display: none; }
+.sort-btn { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); margin-right: -8px; }
+.sort-caret {
+  width: 6px; height: 6px; margin-top: -3px;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg); transition: transform 240ms cubic-bezier(0.33, 0, 0.2, 1), margin 240ms cubic-bezier(0.33, 0, 0.2, 1);
+}
+.sort-btn[aria-expanded="true"] { color: var(--ink); background: var(--line); }
+.sort-btn[aria-expanded="true"] .sort-caret { transform: rotate(225deg); margin-top: 3px; }
+
+/* Grows from the control it belongs to, and leaves a little faster than it came. */
+.sort-menu {
+  position: absolute; top: calc(100% + 6px); right: -8px; z-index: 30;
+  min-width: 184px; padding: 5px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+  transform-origin: top right;
+  opacity: 0; transform: translateY(-4px) scale(0.97); visibility: hidden;
+  transition: opacity 160ms ease, transform 160ms var(--ease-out), visibility 0s 160ms;
+}
+.sort-menu.open {
+  opacity: 1; transform: none; visibility: visible;
+  transition: opacity 240ms cubic-bezier(0.33, 0, 0.2, 1), transform 240ms cubic-bezier(0.33, 0, 0.2, 1), visibility 0s;
+}
+.sort-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%;
+  font: inherit; font-size: 14px; color: var(--ink-2); text-align: left;
+  background: none; border: 0; border-radius: 7px; padding: 7px 10px; cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.sort-item .check-icon { width: 14px; height: 14px; opacity: 0; color: var(--ink); }
+.sort-item[aria-checked="true"] { color: var(--ink); font-weight: 500; }
+.sort-item[aria-checked="true"] .check-icon { opacity: 1; }
+.sort-item:focus-visible { outline: none; background: var(--line); color: var(--ink); }
+@media (hover: hover) and (pointer: fine) {
+  .sort-item:hover { background: var(--line); color: var(--ink); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sort-menu, .sort-menu.open { transform: none; }
+  .sort-caret { transition: none; }
+}
+/* The longer labels stay on one line in the menu. */
+.sort-item { white-space: nowrap; }
