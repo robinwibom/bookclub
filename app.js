@@ -1892,11 +1892,8 @@ async function lookupHardcover(book) {
 function confirmMove({ title, points, ok, swap }) {
   const dialog = $("confirm");
   $("confirm-title").textContent = title;
-  // A swap shows both covers, the book going out and the book coming in.
-  $("confirm-swap").replaceChildren(...(swap ? [
-    swapCover(swap.out, "Goes back"), el("span", { class: "swap-arrow", "aria-hidden": "true" }, "→"),
-    swapCover(swap.in, `Number ${swap.number}`),
-  ] : []));
+  // A swap draws the result: the new book in slot 3, the old one back among the suggestions.
+  $("confirm-swap").replaceChildren(...(swap ? swapPicture(swap) : []));
   $("confirm-swap").hidden = !swap;
   $("confirm-list").replaceChildren(...points.map((p) => el("li", { text: p })));
   $("confirm-ok").textContent = ok;
@@ -1907,10 +1904,18 @@ function confirmMove({ title, points, ok, swap }) {
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true });
   });
 }
-function swapCover(book, label) {
-  return el("figure", { class: "swap-book" },
-    coverNode(book.cover_url, book.title, "cover cover-md"),
-    el("figcaption", { text: label }));
+function swapPicture({ keep, out, in: book, number }) {
+  const slot = (b, n, cls = "") => el("div", { class: "swap-slot " + cls },
+    coverNode(b.cover_url, b.title, "cover cover-md"), el("span", { class: "swap-num", text: String(n) }));
+  const label = (text, cls) => el("span", { class: "swap-label " + cls, text });
+  return [
+    label("Your top 3", "l-top"),
+    ...keep.map((b, i) => slot(b, i + 1, "kept")),
+    slot(book, number, "new"),
+    el("span", { class: "swap-arrow", "aria-hidden": "true" }, "↓"),
+    label("Suggestions", "l-pool"),
+    el("div", { class: "swap-slot out" }, coverNode(out.cover_url, out.title, "cover cover-md")),
+  ];
 }
 $("confirm").addEventListener("click", (e) => {
   // Clicking the backdrop cancels.
@@ -2140,7 +2145,7 @@ async function offerReplace(list, book) {
     title: `Replace ${third.title}?`,
     points: [`${book.title} becomes your number ${TOP}.`, `${third.title} goes back to the suggestions.`],
     ok: "Replace",
-    swap: { out: third, in: book, number: TOP },
+    swap: { keep: list.slice(0, TOP - 1).map((id) => state.books.find((b) => b.id === id)).filter(Boolean), out: third, in: book, number: TOP },
   });
   if (!ok || myRanking()[TOP - 1] !== third.id) return;
   if (rankSheet.open) {
