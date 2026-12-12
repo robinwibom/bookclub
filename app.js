@@ -1134,7 +1134,7 @@ async function skipRating(book, { close = true } = {}) {
 // Five stars: tap the left or right half of a star, drag across, or use the
 // arrow keys in steps of 0.5. Dragging to the left edge gives 0. onPick gets
 // each settled choice. The caption under the stars follows the score live;
-// `caption` replaces its text while nothing is picked, and `trailing` (the
+// `caption` replaces its text while nothing is picked (null leaves the line out), and `trailing` (the
 // Update button) sits at the end of that line.
 const RATE_WORDS = ["Didn't like it", "Didn't like it", "It was OK", "Liked it", "Really liked it", "Loved it"];
 function starControl(book, value, onPick, { caption = "", trailing = null } = {}) {
@@ -1195,7 +1195,7 @@ function starControl(book, value, onPick, { caption = "", trailing = null } = {}
 
   return el("div", { class: "rate-stars" },
     slider,
-    el("p", { class: "rate-caption" }, num, ...[trailing].flat()),
+    caption === null ? null : el("p", { class: "rate-caption" }, num, ...[trailing].flat()),
   );
 }
 
@@ -1235,9 +1235,11 @@ function renderReadSheet(book) {
   if (step === "off") body = [el("p", { class: "rate-note", text: "Rating is switched off right now." })];
   else if (step === "pick") {
     body = [
-      starControl(book, picked, pick),
+      // No caption line here: the picked score rides on the Vote button, so the
+      // heading and stars stay centred above it and nothing shifts on a pick.
+      starControl(book, picked, pick, { caption: null }),
       el("button", { class: "btn btn-primary rate-vote", type: "button", "data-key": "rate-confirm",
-        disabled: picked == null, onclick: confirm }, "Vote"),
+        disabled: picked == null, onclick: confirm }, picked == null ? "Vote" : `Vote ${scoreText(picked)}`),
     ];
   } else {
     // The caption line names your score and carries its one action: Update
