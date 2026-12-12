@@ -2294,8 +2294,14 @@ function animateSheetChange(before, travel, emptied) {
       }
       // Lands with a small pop on its number.
       if (inSlot) {
-        node.querySelector(".slot-num")?.animate([{ transform: "scale(0.6)" }, { transform: "none" }],
-          { duration: 260, delay: Math.max(0, travel - 120), easing: "cubic-bezier(0.23, 1, 0.32, 1)", fill: "backwards" });
+        // Grows in four soft steps and settles, rather than a quick jump from small to full size.
+        const ease = "cubic-bezier(0.33, 0, 0.2, 1)";
+        node.querySelector(".slot-num")?.animate([
+          { transform: "scale(0.55)", opacity: 0.3, easing: ease },
+          { transform: "scale(0.85)", opacity: 0.8, offset: 0.3, easing: ease },
+          { transform: "scale(1.1)", opacity: 1, offset: 0.65, easing: ease },
+          { transform: "scale(1)", opacity: 1 },
+        ], { duration: 480, delay: Math.max(0, travel - 200), fill: "backwards" });
       }
       continue;
     }
