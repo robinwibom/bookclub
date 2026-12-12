@@ -1842,8 +1842,8 @@ afterRender.push(() => {
   else if (!visitor && introEl && !introLeaving) introFold();
 
   // The bar: Welcome and Join for a visitor, Your top 3 once they have a name.
-  // "Pick your top 3" until the first pick, for visitors and new members alike.
-  if (visitor || myRanking().length === 0) $("topbar-sub").textContent = "Pick your top 3";
+  // "What should we read next?" until the first pick, for visitors and new members alike.
+  if (visitor || myRanking().length === 0) $("topbar-sub").textContent = "What should we read next?";
   if (invited === visitor) return;
   const first = invited === null;
   invited = visitor;

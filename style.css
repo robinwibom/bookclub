@@ -564,7 +564,7 @@ body.has-topbar { padding-bottom: 96px; }
 }
 .topbar-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .topbar-text strong { font-family: var(--serif); font-size: 16px; font-weight: var(--title-weight); }
-.topbar-sub { font-size: 13px; color: var(--ink-2); }
+.topbar-sub { font-size: 13px; line-height: 1.3; color: var(--ink-2); text-wrap: balance; }
 .topbar-cta { font-size: 14px; font-weight: 600; color: var(--star); }
 
 /* ---------- ranking sheet ---------- */
