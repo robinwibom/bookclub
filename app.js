@@ -1571,6 +1571,8 @@ function maybePromptRating() {
   if (sheet.open || rankSheet.open || byId("join").open || state.formOpen) return;
   const book = finished()[0];
   if (!book || state.myRatings.has(book.id) || saidLater(book.id)) return;
+  // A book the club finished before you joined isn't yours to rate.
+  if (state.member.joined_at && book.finished_at && book.finished_at < state.member.joined_at) return;
   promptedThisVisit = true;
   openSheet(book.id, { prompt: true });
 }
@@ -3256,7 +3258,7 @@ async function renderInvite() {
   const share = navigator.share ? el("button", { class: "btn", type: "button", "data-key": "invite-share", onclick: () => {
     navigator.share({ title: state.club.name, url }).catch(() => {});
   } }, "Share") : null;
-  const renew = isAdmin() ? el("button", { class: "btn btn-quiet btn-sm sheet-remove" + (inviteArmed ? " armed" : ""), type: "button", "data-key": "invite-renew", onclick: async () => {
+  const renew = isAdmin() ? el("button", { class: "btn btn-quiet btn-sm" + (inviteArmed ? " sheet-remove armed" : ""), type: "button", "data-key": "invite-renew", onclick: async () => {
     if (!inviteArmed) { inviteArmed = true; renderInvite(); return; }
     inviteArmed = false;
     const { error: err } = await db.rpc("renew_invite", { p_club: clubId() });

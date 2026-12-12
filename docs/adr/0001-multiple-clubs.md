@@ -13,10 +13,12 @@ banner, and Robin wants to store as little personal data as possible.
 
 ## Decision
 
-**Accounts.** One account per person. Today's `members` becomes `accounts`,
-and every account keeps its current member ID, so picks, ratings and history
-carry over. An account holds the hashed PIN and the lockout counters, nothing else.
-`member_devices` becomes `account_devices`.
+**Accounts.** One account per person. Today's `members` rows are the accounts:
+the table keeps its name (renaming it would touch every function for no gain),
+and every account keeps its current ID, so picks, ratings and history carry
+over. An account holds the hashed PIN and the lockout counters; the name and
+role that people see now live per club in `club_members`. `member_devices`
+still links a browser to an account.
 
 **Memberships.** `club_members(club_id, account_id, display_name, role, hidden, joined_at)`.
 The display name is per club and unique within the club. The roles from PR 19
@@ -58,7 +60,7 @@ instead. Photos are resized in the browser before upload.
 ## Migration order
 
 1. Roles (PR 19) and Next meeting (PR 20) go live first.
-2. Rename `members` to `accounts`, keeping every ID; add `clubs` and
+2. Keep `members` as the accounts, with every ID; add `clubs` and
    `club_members`. Today's club becomes Next Read, and every member joins it
    with their current name and role.
 3. Set `club_id` on `books` and `history` to Next Read, then make it required.

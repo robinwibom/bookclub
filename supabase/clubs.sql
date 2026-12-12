@@ -269,6 +269,7 @@ drop function public.whoami();
 create or replace function public.whoami(p_club uuid)
 returns json language sql stable security definer set search_path = '' as $$
   select json_build_object('id', m.member_id, 'name', m.display_name, 'role', m.role, 'is_admin', m.role = 'admin',
+    'joined_at', m.joined_at,
     'own_books', coalesce((select json_agg(b.id) from public.books b
       where b.club_id = p_club and b.deleted_at is null and public.owns_book(m.member_id, b.added_by)), '[]'::json))
   from public.club_members m where m.club_id = p_club and m.member_id = public.current_member();
