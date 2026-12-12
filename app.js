@@ -1481,6 +1481,12 @@ function addToRanking(bookId) {
     if (list.includes(bookId)) return;
     const book = state.books.find((b) => b.id === bookId);
     if (list.length >= TOP) return offerReplace(list, book);
+    // From the top 3 sheet the card and the bar are hidden behind it, so the
+    // book moves inside the sheet instead.
+    if (rankSheet.open) {
+      sheetMotion = { travel: 420 };
+      return setRanking([...list, bookId], { announce: `${book?.title} added as number ${list.length + 1}` });
+    }
     // Read the cover before render moves anything, so the copy starts where it really is.
     const from = document.querySelector(`#board article.book[data-id="${CSS.escape(bookId)}"] .cover`);
     const fromRect = from?.getBoundingClientRect();
@@ -1500,6 +1506,10 @@ async function offerReplace(list, book) {
     ok: "Replace",
   });
   if (!ok || myRanking()[TOP - 1] !== third.id) return;
+  if (rankSheet.open) {
+    sheetMotion = { travel: 380 };
+    return setRanking([...myRanking().slice(0, TOP - 1), book.id], { announce: `${book.title} replaced ${third.title} as number ${TOP}` });
+  }
   setRanking([...myRanking().slice(0, TOP - 1), book.id], { announce: `${book.title} replaced ${third.title} as number ${TOP}` });
   popRank(book.id);
 }
@@ -1601,8 +1611,76 @@ function gripIcon() {
   return svg;
 }
 
+/* Moving books inside the top 3 sheet. A change made in the sheet sets
+   sheetMotion; the next rebuild measures every book before and after and
+   slides each from where it was: a picked cover travels from its suggestion
+   row into its slot (and a replaced number 3 back down to its row), and the
+   suggestions below close the gap behind it. Measuring the old nodes as they
+   are drawn means a second tap mid-flight carries on from where things are. */
+let sheetMotion = null;
+
+function sheetPositions() {
+  const at = new Map();
+  for (const node of rankSheetEl.querySelectorAll("[data-book]")) {
+    at.set(node.dataset.book, {
+      inSlot: node.classList.contains("slot"),
+      row: node.getBoundingClientRect(),
+      cover: node.querySelector(".cover")?.getBoundingClientRect(),
+    });
+  }
+  return at;
+}
+
+const GLIDE = "cubic-bezier(0.33, 0, 0.2, 1)";
+
+function animateSheetChange(before, travel) {
+  for (const node of rankSheetEl.querySelectorAll("[data-book]")) {
+    const was = before.get(node.dataset.book);
+    if (!was) continue;
+    const inSlot = node.classList.contains("slot");
+    const parts = node.querySelectorAll(".slot-text, .slot-remove, .slot-handle, .pool-add");
+
+    if (inSlot !== was.inSlot) {
+      // Crossed between the suggestions and the slots: the cover travels, the rest fades in.
+      if (reduceMotion.matches) {
+        node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease" });
+        continue;
+      }
+      const cover = node.querySelector(".cover");
+      const now = cover?.getBoundingClientRect();
+      if (cover && now?.width && was.cover?.width) {
+        const dx = was.cover.left - now.left, dy = was.cover.top - now.top;
+        const k = was.cover.width / now.width;
+        cover.style.zIndex = "4"; // above the rows it passes over
+        const fly = cover.animate([
+          { transform: `translate(${dx}px, ${dy}px) scale(${k})` }, { transform: "none" },
+        ], { duration: travel, easing: GLIDE, fill: "backwards" });
+        fly.finished.then(() => { cover.style.zIndex = ""; }, () => {});
+      }
+      for (const p of parts) {
+        p.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 90, easing: "ease-out", fill: "backwards" });
+      }
+      // Lands with a small pop on its number.
+      if (inSlot) {
+        node.querySelector(".slot-num")?.animate([{ transform: "scale(0.6)" }, { transform: "none" }],
+          { duration: 260, delay: Math.max(0, travel - 120), easing: "cubic-bezier(0.23, 1, 0.32, 1)", fill: "backwards" });
+      }
+      continue;
+    }
+
+    // Stayed where it was but was pushed along: slide from the old spot, just behind the travelling cover.
+    const dy = was.row.top - node.getBoundingClientRect().top;
+    if (Math.abs(dy) < 1 || reduceMotion.matches) continue;
+    node.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }],
+      { duration: 300, delay: 60, easing: GLIDE, fill: "backwards" });
+  }
+}
+
 function renderRankSheet() {
   if (drag) return; // never rebuild under a finger
+  const motion = sheetMotion;
+  sheetMotion = null;
+  const before = motion ? sheetPositions() : null;
   const list = myRanking();
   const need = needed();
   const { readers } = tallies();
@@ -1642,7 +1720,7 @@ function renderRankSheet() {
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
     .map((book) => {
       const r = readers.get(book.id) || 0;
-      return el("li", { class: "pool-row" },
+      return el("li", { class: "pool-row", "data-book": book.id },
         coverNode(book.cover_url, book.title, "cover cover-sm"),
         el("span", { class: "slot-text" },
           el("span", { class: "slot-title", text: book.title }),
@@ -1656,6 +1734,7 @@ function renderRankSheet() {
   byId("rank-pool").replaceChildren(...(pool.length ? pool
     : [el("li", { class: "pool-empty", text: "Every suggestion is in your top 3." })]));
   if (focusKey) rankSheetEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+  if (before) animateSheetChange(before, motion.travel);
 }
 
 /* Dragging a slot. The row follows the finger one to one; the others slide
