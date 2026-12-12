@@ -1904,18 +1904,10 @@ function confirmMove({ title, points, ok, swap }) {
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true });
   });
 }
-function swapPicture({ keep, out, in: book, number }) {
-  const slot = (b, n, cls = "") => el("div", { class: "swap-slot " + cls },
-    coverNode(b.cover_url, b.title, "cover cover-md"), el("span", { class: "swap-num", text: String(n) }));
-  const label = (text, cls) => el("span", { class: "swap-label " + cls, text });
-  return [
-    label("Your top 3", "l-top"),
-    ...keep.map((b, i) => slot(b, i + 1, "kept")),
-    slot(book, number, "new"),
-    el("span", { class: "swap-arrow", "aria-hidden": "true" }, "↓"),
-    label("Suggestions", "l-pool"),
-    el("div", { class: "swap-slot out" }, coverNode(out.cover_url, out.title, "cover cover-md")),
-  ];
+function swapPicture({ out, in: book, number }) {
+  const slot = (b, cls) => el("div", { class: "swap-slot " + cls },
+    coverNode(b.cover_url, b.title, "cover cover-md"), el("span", { class: "swap-num", text: String(number) }));
+  return [slot(out, "out"), el("span", { class: "swap-arrow", "aria-hidden": "true" }, "→"), slot(book, "new")];
 }
 $("confirm").addEventListener("click", (e) => {
   // Clicking the backdrop cancels.
