@@ -1550,7 +1550,7 @@ byId("join-form").addEventListener("submit", async (e) => {
   }
   state.member = data.member;
   joinEl.close();
-  toast(joinMode === "new" ? `Welcome, ${data.member.name}` : `Welcome back, ${data.member.name}`);
+  // No hello toast: the name in the header and the bar turning into your list say it.
   await load().catch(() => {});
   const action = afterJoin;
   afterJoin = null;
@@ -1583,13 +1583,14 @@ afterRender.push(() => {
   else if (!visitor && introEl && !introLeaving) introFold();
 
   // The bar: Welcome and Join for a visitor, Your top 3 once they have a name.
-  if (invited === visitor) { if (visitor) $("topbar-sub").textContent = "Pick your top 3"; return; }
+  // "Pick your top 3" until the first pick, for visitors and new members alike.
+  if (visitor || myRanking().length === 0) $("topbar-sub").textContent = "Pick your top 3";
+  if (invited === visitor) return;
   const first = invited === null;
   invited = visitor;
   const apply = () => {
     topbarTitle.textContent = visitor ? "Welcome" : "Your top 3";
     topbarCta.textContent = visitor ? "Join" : "Open";
-    if (visitor) $("topbar-sub").textContent = "Pick your top 3";
     $("topbar-btn").classList.toggle("invite", visitor);
   };
   if (first || reduceMotion.matches) { apply(); return; }
