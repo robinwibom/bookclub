@@ -1584,12 +1584,82 @@ byId("join-form").addEventListener("submit", async (e) => {
   }
   state.member = data.member;
   joinEl.close();
-  toast(joinMode === "new" ? `Welcome, ${data.member.name}` : `Welcome back, ${data.member.name}`);
+  // No hello toast: the name in the header and the bar turning into your list say it.
   await load().catch(() => {});
   const action = afterJoin;
   afterJoin = null;
   action?.();
 });
+
+/* ---------- welcome for first-time visitors ---------- */
+
+// Until someone has a name on this device, a quiet line under the title says
+// how the club works, and the bar at the bottom says Welcome with Join. Once
+// they have a name the intro folds away and the bar becomes Your top 3.
+const CALM = "cubic-bezier(0.33, 0, 0.2, 1)";
+let introEl = null;
+let introLeaving = false;
+
+function welcomeIntro() {
+  return el("section", { class: "welcome", "aria-labelledby": "welcome-title" },
+    el("h2", { id: "welcome-title", class: "welcome-title", text: "Welcome to the club." }),
+    el("p", { class: "welcome-text",
+      text: "We each suggest books we’d like to read and pick our three favourites. The book most of us want is the one we read next." }));
+}
+
+const topbarTitle = document.querySelector(".topbar-text strong");
+const topbarCta = document.querySelector(".topbar-cta");
+let invited = null;
+
+afterRender.push(() => {
+  const visitor = state.canWrite && !state.member;
+  if (visitor && !introEl) $("intro-slot").append(introEl = welcomeIntro());
+  else if (!visitor && introEl && !introLeaving) introFold();
+
+  // The bar: Welcome and Join for a visitor, Your top 3 once they have a name.
+  // "Pick your top 3" until the first pick, for visitors and new members alike.
+  if (visitor || myRanking().length === 0) $("topbar-sub").textContent = "Pick your top 3";
+  if (invited === visitor) return;
+  const first = invited === null;
+  invited = visitor;
+  const apply = () => {
+    topbarTitle.textContent = visitor ? "Welcome" : "Your top 3";
+    topbarCta.textContent = visitor ? "Join" : "Open";
+    $("topbar-btn").classList.toggle("invite", visitor);
+  };
+  if (first || reduceMotion.matches) { apply(); return; }
+  barSwap(apply);
+});
+
+// The bar's words change in place: a short blur bridges old and new, so it
+// reads as one bar changing rather than two swapping.
+async function barSwap(apply) {
+  const parts = [document.querySelector(".topbar-text"), topbarCta];
+  const out = { opacity: [1, 0.2], filter: ["blur(0)", "blur(2px)"] };
+  await Promise.all(parts.map((n) => n.animate(out, { duration: 160, easing: CALM, fill: "forwards" }).finished));
+  apply();
+  for (const n of parts) n.animate({ opacity: [0.2, 1], filter: ["blur(2px)", "blur(0)"] }, { duration: 240, easing: CALM, fill: "forwards" });
+}
+
+// The intro fades a little ahead of its space closing, so the page glides up
+// into an empty gap instead of pushing text along.
+async function introFold() {
+  const node = introEl;
+  introLeaving = true;
+  if (reduceMotion.matches) {
+    await node.animate({ opacity: [1, 0] }, { duration: 200, easing: "ease-out", fill: "forwards" }).finished;
+  } else {
+    const cs = getComputedStyle(node);
+    node.animate({ opacity: [1, 0] }, { duration: 200, easing: CALM, fill: "forwards" });
+    await node.animate([
+      { height: `${node.offsetHeight}px`, marginBottom: cs.marginBottom },
+      { height: "0px", marginBottom: "0px" },
+    ], { duration: 380, delay: 120, easing: CALM, fill: "forwards" }).finished;
+  }
+  node.remove();
+  introEl = null;
+  introLeaving = false;
+}
 
 // "Not you?" Unlinks this browser; the list stays saved under the name.
 byId("account-btn").addEventListener("click", async () => {
