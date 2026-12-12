@@ -448,6 +448,42 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .sheet-corner-edit:active { transform: scale(0.96); }
 @media (hover: hover) and (pointer: fine) { .sheet-corner-edit:hover { color: var(--ink); background: var(--line); } }
 .sheet-corner-edit:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* Read sheet corner menu: Move back and Edit details, quiet until asked for. */
+.sheet-more { position: absolute; top: 10px; right: 12px; z-index: 2; }
+/* On desktop the close button holds the corner, so this sits just left of it. */
+@media (min-width: 720px) { .sheet-more { top: 12px; right: 60px; } }
+.sheet-more-btn {
+  display: grid; place-items: center; width: 40px; height: 36px;
+  color: var(--ink-3); background: transparent; border: 0; border-radius: 999px; cursor: pointer;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease;
+}
+.sheet-more-btn:active { transform: scale(0.96); }
+.sheet-more-btn[aria-expanded="true"] { color: var(--ink); background: var(--line); }
+@media (hover: hover) and (pointer: fine) { .sheet-more-btn:hover { color: var(--ink); background: var(--line); } }
+.sheet-more-btn:focus-visible, .sheet-menu-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sheet-more + .sheet-head { padding-top: 14px; }
+.move-back h2 { margin-bottom: 16px; }
+.dots-icon { width: 18px; height: 18px; fill: currentColor; }
+.sheet-menu {
+  position: absolute; top: calc(100% + 6px); right: 0; min-width: 168px; padding: 6px;
+  display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-md);
+  transform-origin: top right;
+}
+.sheet-menu.enter { animation: sheet-menu-in 180ms var(--ease-out); }
+@keyframes sheet-menu-in { from { opacity: 0; transform: scale(0.96) translateY(-4px); } }
+.sheet-menu-item {
+  text-align: left; min-height: 40px; padding: 0 12px; border: 0; border-radius: 8px;
+  font: inherit; font-size: 15px; color: var(--ink); background: transparent; cursor: pointer;
+  transition: background-color 150ms ease;
+}
+.sheet-menu-item:active { background: var(--line); }
+@media (hover: hover) and (pointer: fine) { .sheet-menu-item:hover { background: var(--line); } }
+@media (prefers-reduced-motion: reduce) {
+  .sheet-more-btn { transition: none; }
+  .sheet-menu.enter { animation: sheet-menu-fade 150ms ease; }
+  @keyframes sheet-menu-fade { from { opacity: 0; } }
+}
 .pencil-icon, .check-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
 .pencil-icon { stroke-width: 1.6; }
 .check-icon { stroke-width: 2; }
@@ -760,6 +796,10 @@ body.has-topbar { padding-bottom: 96px; }
 .sheet-head { display: flex; gap: 18px; align-items: flex-start; }
 /* Beats the small-screen .cover-lg size, so the glass label always fits. */
 .sheet-head .cover.sheet-cover { width: 112px; height: 168px; }
+/* A read book's cover only needs to be as tall as the lines beside it. */
+.read-head { align-items: center; }
+.read-head .cover.sheet-cover { width: 80px; height: 120px; }
+.read-head .sheet-meta { padding-top: 0; }
 .sheet-meta { flex: 1; min-width: 0; padding-top: 4px; display: flex; flex-direction: column; }
 .sheet-meta h2 { font-size: 24px; font-weight: var(--title-weight); line-height: 1.15; overflow-wrap: anywhere; }
 .sheet-meta .author { font-size: 15px; margin-top: 4px; }
@@ -841,6 +881,8 @@ body.has-topbar { padding-bottom: 96px; }
 .pick-title { font-family: var(--serif); font-size: 16px; font-weight: var(--title-weight); line-height: 1.25; overflow-wrap: anywhere; }
 .pick-author { font-size: 13px; color: var(--ink-2); }
 .pick .read-tag { margin: 4px 0 0; }
+.pick-off { cursor: default; color: var(--ink-3); }
+.pick-off .pick-title, .pick-off .pick-author { color: var(--ink-3); }
 .pick-stars { font-size: 14px; font-weight: 600; color: var(--star); white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (hover: hover) and (pointer: fine) {
   .pick:hover { border-color: var(--ink-3); }
@@ -903,6 +945,16 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
 /* ---------- ratings ---------- */
 
 .sheet-meta .finished { margin: 6px 0 0; font-size: 13px; color: var(--ink-3); }
+@media (max-width: 719px) { .read-about { display: none; } }
+.meta-skip {
+  font: inherit; color: var(--ink-2); background: none; border: 0; cursor: pointer;
+  padding: 12px 6px; margin: -12px -6px; border-radius: 6px;
+  text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px;
+  transition: color 150ms ease, text-decoration-color 150ms ease;
+}
+.meta-skip:active { color: var(--ink); }
+@media (hover: hover) and (pointer: fine) { .meta-skip:hover { color: var(--ink); text-decoration-color: currentColor; } }
+.meta-skip:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
 .rate { margin-top: 22px; padding: 22px 16px 18px; border-radius: 16px; background: var(--bg); text-align: center; }
 .rate-title { font-size: 18px; font-weight: 600; margin: 0 0 10px; }
 .rate-stars { display: flex; flex-direction: column; align-items: center; }
@@ -924,7 +976,7 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
 }
 @media (hover: hover) and (pointer: fine) { .rate-remove:hover { color: var(--ink); } }
 .rate-remove:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.rate-vote { display: block; width: 100%; margin-top: 10px; padding: 12px; font-weight: 600; }
+.rate-vote { display: block; width: 100%; margin-top: 16px; padding: 12px; font-weight: 600; }
 .rate-vote:disabled { opacity: 0.4; cursor: default; transform: none; }
 .rate-note { margin: 10px 0 0; font-size: 14px; color: var(--ink-2); }
 

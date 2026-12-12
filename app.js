@@ -507,6 +507,7 @@ const sheet = bottomSheet(byId("sheet"), "sheet-grip", "sheet-close", () => {
   state.sheetId = null;
   state.sheetPrompt = false;
   stopFinishHold();
+  readMenuOpen = false;
   finishDone = false;
   document.querySelector(`[data-key="open-${CSS.escape(id || "")}"]`)?.focus({ preventScroll: true });
 });
@@ -517,6 +518,7 @@ function openSheet(id, { prompt = false } = {}) {
   state.sheetId = id;
   state.sheetPrompt = prompt;
   sheetArmedRemove = false;
+  readMenuOpen = false;
   revealPending = null;
   readersReveal = "rise";
   renderSheet();
@@ -606,6 +608,13 @@ function renderSheet() {
 // The description, from Hardcover or typed in. A long one opens
 // with "Show more"; the choice holds while the sheet re-renders.
 let aboutOpenFor = null;
+// On a phone the read sheet is about rating, so its About the book is left out.
+function readAbout(book) {
+  const about = aboutBook(book);
+  about?.classList.add("read-about");
+  return about;
+}
+
 function aboutBook(book) {
   if (!book.description) return null;
   const long = book.description.length > 420;
@@ -1133,10 +1142,10 @@ async function skipRating(book, { close = true } = {}) {
 // Five stars: tap the left or right half of a star, drag across, or use the
 // arrow keys in steps of 0.5. Dragging to the left edge gives 0. onPick gets
 // each settled choice. The caption under the stars follows the score live;
-// `caption` replaces its text while nothing is picked, and `trailing` (the
+// `caption` replaces its text while nothing is picked (null leaves the line out), and `trailing` (the
 // Update button) sits at the end of that line.
 const RATE_WORDS = ["Didn't like it", "Didn't like it", "It was OK", "Liked it", "Really liked it", "Loved it"];
-function starControl(book, value, onPick, { caption = "Tap or drag the stars", trailing = null } = {}) {
+function starControl(book, value, onPick, { caption = "", trailing = null } = {}) {
   const stars = (cls) => el("span", { class: cls }, ...Array.from({ length: 5 }, () => starSvg(40)));
   const fill = stars("stars-fill");
   const num = el("span", { "aria-hidden": "true" });
@@ -1194,7 +1203,7 @@ function starControl(book, value, onPick, { caption = "Tap or drag the stars", t
 
   return el("div", { class: "rate-stars" },
     slider,
-    el("p", { class: "rate-caption" }, num, ...[trailing].flat()),
+    caption === null ? null : el("p", { class: "rate-caption" }, num, ...[trailing].flat()),
   );
 }
 
@@ -1213,7 +1222,6 @@ function renderReadSheet(book) {
   const prompt = state.sheetPrompt;
   const mine = state.myRatings.get(book.id);
   const club = state.scores.get(book.id);
-  const { readers } = tallies();
   const focusKey = sheetEl.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
 
   // Two steps. "pick": only the stars and Vote, nothing about other scores.
@@ -1234,9 +1242,11 @@ function renderReadSheet(book) {
   if (step === "off") body = [el("p", { class: "rate-note", text: "Rating is switched off right now." })];
   else if (step === "pick") {
     body = [
-      starControl(book, picked, pick),
+      // No caption line here: the picked score rides on the Vote button, so the
+      // heading and stars stay centred above it and nothing shifts on a pick.
+      starControl(book, picked, pick, { caption: null }),
       el("button", { class: "btn btn-primary rate-vote", type: "button", "data-key": "rate-confirm",
-        disabled: picked == null, onclick: confirm }, "Vote"),
+        disabled: picked == null, onclick: confirm }, picked == null ? "Vote" : `Vote ${scoreText(picked)}`),
     ];
   } else {
     // The caption line names your score and carries its one action: Update
@@ -1275,44 +1285,98 @@ function renderReadSheet(book) {
     trio,
   );
 
-  const actions = step === "pick"
-    ? el("div", { class: "rate-actions" },
-        el("button", { class: "btn btn-quiet", type: "button", "data-key": "rate-skip",
-          onclick: () => withMember(() => skipRating(book, { close: prompt })) }, "I didn't read it"),
-        el("span", { class: "spacer" }),
-        prompt
-          ? el("button", { class: "btn btn-quiet", type: "button", "data-key": "rate-later",
-              onclick: () => { rememberLater(book.id); closeSheet(); } }, "Later")
-          : null,
-      )
-    : step === "result" && prompt
+  // "I didn't read it" sits on the finish line under the title, so the rating
+  // box keeps only the stars and Vote.
+  const skip = step === "pick"
+    ? el("button", { class: "meta-skip", type: "button", "data-key": "rate-skip",
+        onclick: () => withMember(() => skipRating(book, { close: prompt })) }, "I didn't read it")
+    : null;
+  const finishedText = book.finished_at ? `Finished ${fmt(monthYear, book.finished_at)}` : null;
+  const finishedLine = finishedText || skip
+    ? el("p", { class: "finished" }, finishedText, finishedText && skip ? el("span", { "aria-hidden": "true", text: " · " }) : null, skip)
+    : null;
+
+  // No Later button: closing the prompt (a tap outside, a swipe, Escape) counts as later.
+  const actions = step === "result" && prompt
       ? el("div", { class: "rate-actions" },
           el("button", { class: "btn btn-primary", type: "button", "data-key": "rate-done", onclick: closeSheet }, "Done"))
       : null;
 
-  const manage = state.canWrite && !prompt
-    ? el("div", { class: "sheet-manage" },
-        el("button", { class: "btn btn-quiet", type: "button", "data-key": "sheet-edit",
-          onclick: () => { const b = book; closeSheet(); setTimeout(() => openForm(b), reduceMotion.matches ? 0 : 230); } }, "Edit"))
-    : null;
+  // Moving back and editing are rare fixes for the member who finishes books,
+  // so they sit behind a quiet corner button instead of on the sheet itself.
+  const more = state.canWrite && !prompt && state.member?.is_admin ? readMenu(book) : null;
 
   byId("sheet-body").replaceChildren(...[
-    el("div", { class: "sheet-head" },
-      coverWithReaders(book, readers.get(book.id) || 0, "cover cover-lg sheet-cover", takeReadersReveal()),
+    more,
+    el("div", { class: "sheet-head read-head" },
+      // "Read by" helps pick a book few have read, so a read book's cover goes without it.
+      coverNode(book.cover_url, book.title, "cover cover-lg sheet-cover"),
       el("div", { class: "sheet-meta" },
         prompt ? el("p", { class: "since", text: "Just finished" }) : null,
         el("h2", { id: "sheet-title", text: book.title }),
         authorLine(book),
-        book.finished_at ? el("p", { class: "finished", text: `Finished ${fmt(monthYear, book.finished_at)}` }) : null,
+        finishedLine,
       ),
     ),
     rate,
     actions,
-    prompt ? null : aboutBook(book),
-    manage,
+    prompt ? null : readAbout(book),
   ].filter(Boolean));
   if (focusKey) sheetEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
 }
+
+// The read sheet's corner menu: the rare fixes, for the member who finishes books.
+let readMenuOpen = false;
+let readMenuEnter = false;
+function setReadMenu(open) {
+  readMenuOpen = open;
+  readMenuEnter = open;
+  renderSheet();
+  sheetEl.querySelector(open ? '[data-key="menu-move-back"]' : '[data-key="sheet-more"]')?.focus({ preventScroll: true });
+}
+
+function readMenu(book) {
+  const leave = (fn) => { const b = book; readMenuOpen = false; closeSheet(); setTimeout(() => fn(b), reduceMotion.matches ? 0 : 230); };
+  // Only the render that opened the menu plays its entrance; live redraws show it settled.
+  const enter = readMenuEnter;
+  readMenuEnter = false;
+  return el("div", { class: "sheet-more" },
+    el("button", { class: "sheet-more-btn", type: "button", "data-key": "sheet-more",
+      "aria-label": "More", "aria-haspopup": "menu", "aria-expanded": String(readMenuOpen),
+      onclick: () => setReadMenu(!readMenuOpen) }, dotsIcon()),
+    readMenuOpen
+      ? el("div", { class: "sheet-menu" + (enter ? " enter" : ""), role: "menu" },
+          el("button", { class: "sheet-menu-item", type: "button", role: "menuitem", "data-key": "menu-move-back",
+            onclick: () => leave(openMoveBack) }, "Move back"),
+          el("button", { class: "sheet-menu-item", type: "button", role: "menuitem", "data-key": "menu-edit",
+            onclick: () => leave(openForm) }, "Edit details"))
+      : null,
+  );
+}
+
+function dotsIcon() {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "dots-icon");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  for (const cx of [3, 8, 13]) {
+    const c = document.createElementNS(SVG_NS, "circle");
+    c.setAttribute("cx", cx); c.setAttribute("cy", 8); c.setAttribute("r", 1.5);
+    svg.append(c);
+  }
+  return svg;
+}
+
+// Escape or a tap elsewhere closes the menu first, not the whole sheet.
+sheetEl.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !readMenuOpen) return;
+  e.preventDefault();
+  e.stopPropagation();
+  setReadMenu(false);
+}, true);
+sheetEl.addEventListener("pointerdown", (e) => {
+  if (readMenuOpen && !e.target.closest(".sheet-more")) setReadMenu(false);
+});
 
 // Admin only: ask the hardcover-rating Edge Function to look the book up.
 async function lookupHardcover(book) {
@@ -1447,6 +1511,59 @@ async function finishReading(book, { confirmed: held = false } = {}) {
   }
   toast(`“${book.title}” moved to Read. Looking up its other rating…`);
   toast(`“${book.title}” moved to Read. ${(await lookupHardcover(book)).message}`);
+}
+
+// A read book can go back if it was moved to Read by mistake: back as the
+// current read (when nothing else is) or back among the suggestions.
+function openMoveBack(book) {
+  const reading = current();
+  // Only one book can be read at a time, so Reading now is off while another is.
+  const options = [
+    { to: "reading", title: "Reading now", off: !!reading },
+    { to: "suggested", title: "Suggestions", off: false },
+  ];
+  const first = options.find((o) => !o.off);
+  $("move-back-title").textContent = `Move “${book.title}” back`;
+  $("move-back-list").replaceChildren(...options.map((o) =>
+    el("label", { class: "pick" + (o.off ? " pick-off" : "") },
+      el("input", { type: "radio", name: "move-to", value: o.to, checked: o === first, disabled: o.off }),
+      el("span", { class: "pick-title", text: o.title }),
+    )));
+  const dialog = $("move-back");
+  dialog.returnValue = "";
+  dialog.dataset.book = book.id;
+  dialog.showModal();
+  dialog.querySelector('input[name="move-to"]:checked')?.focus();
+}
+
+$("move-back-form").addEventListener("submit", (e) => {
+  if (e.submitter?.value !== "ok") return;
+  const to = $("move-back-form").querySelector('input[name="move-to"]:checked')?.value;
+  const book = state.books.find((b) => b.id === $("move-back").dataset.book);
+  if (book && to) queueMicrotask(() => moveBack(book, to));
+});
+$("move-back").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) e.currentTarget.close("cancel");
+});
+
+async function moveBack(book, to) {
+  if (!state.member?.is_admin || book.status !== "read") return;
+  if (to === "reading" && current()) return;
+  const snapshot = state.books;
+  const patch = to === "reading"
+    ? { status: "reading", started_at: book.started_at || new Date().toISOString(), finished_at: null }
+    : { status: "suggested", started_at: null, finished_at: null };
+  state.books = state.books.map((b) => (b.id === book.id ? { ...b, ...patch } : b));
+  render();
+  const { error } = await db.rpc("move_back", { p_book: book.id, p_to: to });
+  if (error) {
+    state.books = snapshot;
+    render();
+    toast(String(error.message).includes("ALREADY_READING") ? "Another book is being read now." : "Couldn't move the book. Try again.");
+    scheduleReload();
+    return;
+  }
+  toast(to === "reading" ? `“${book.title}” is back in Reading now.` : `“${book.title}” is back in the suggestions.`);
 }
 
 /* ---------- your top 3 ---------- */
