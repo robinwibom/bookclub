@@ -1762,7 +1762,7 @@ function setJoinMode(mode) {
   joinMode = mode;
   byId("join-new").setAttribute("aria-pressed", String(mode === "new"));
   byId("join-back").setAttribute("aria-pressed", String(mode === "back"));
-  byId("join-title").textContent = mode === "new" ? "Who's ranking?" : "Welcome back";
+  byId("join-title").textContent = mode === "new" ? "Welcome" : "Welcome back";
   byId("join-ok").textContent = mode === "new" ? "Continue" : "Sign in";
   joinMessage(JOIN_HINT);
 }
