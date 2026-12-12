@@ -4054,13 +4054,18 @@ function showMatch() {
   $("cover-match").hidden = !useful;
   $("cover-side").classList.toggle("matched", !!useful);
   if (!useful) return;
-  $("cover-match-info").textContent = [m.title, m.author, m.pages ? pagesText(m.pages) : null].filter(Boolean).join(" · ");
+  // The title was just typed: the cover and author are what tell books apart.
+  $("cover-match-info").textContent = [m.author, m.pages ? pagesText(m.pages) : null].filter(Boolean).join(" · ");
   const yes = $("cover-match-yes");
   yes.disabled = false;
   yes.textContent = "Yes, use it";
 }
 
 const plainTitle = (t) => (t || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").trim();
+// Only a book whose title is what was typed counts, with or without its
+// subtitle: "The" or "The Disp" never match a book that merely starts so.
+const sameTitle = (found, typed) => [found, (found || "").split(/[:;(]/)[0]]
+  .some((t) => plainTitle(t) === plainTitle(typed));
 
 // Open Library's blurb, without the source notes some of them end with.
 async function workDescription(key) {
@@ -4104,10 +4109,11 @@ function queueCoverLookup(now = false) {
   if (title.length < 3) return;
   const key = `${title}\n${author}`;
   if (key === form.coverKey) return;
-  lookupTimer = setTimeout(() => { form.coverKey = key; lookupCover(title, author); }, now ? 0 : 1100);
+  lookupTimer = setTimeout(() => { form.coverKey = key; lookupCover(title, author, now); }, now ? 0 : 1100);
 }
 
-async function lookupCover(title, author) {
+// settled: the person has left the field, so a miss can be said out loud.
+async function lookupCover(title, author, settled = false) {
   const seq = ++form.lookupSeq;
   form.match = null;
   showCover("Finding a cover…", true);
@@ -4118,14 +4124,14 @@ async function lookupCover(title, author) {
     if (!res.ok) throw new Error(String(res.status));
     const data = await res.json();
     if (seq !== form.lookupSeq) return;
-    // A book with the very title typed beats a looser hit.
+    // Only the very title typed: a looser hit is a guess, so it stays unasked.
     const docs = (data.docs || []).filter((d) => Number.isInteger(d.cover_i));
-    const hit = docs.find((d) => plainTitle(d.title) === plainTitle(title)) || docs[0];
+    const hit = docs.find((d) => sameTitle(d.title, title));
     form.cover = hit ? `https://covers.openlibrary.org/b/id/${hit.cover_i}-M.jpg` : null;
     form.match = hit ? { title: hit.title, author: hit.author_name?.[0] || null,
       pages: Number.isInteger(hit.number_of_pages_median) && hit.number_of_pages_median > 0 ? hit.number_of_pages_median : null,
       key: /^\/works\/OL\d+W$/.test(hit.key || "") ? hit.key : null } : null;
-    showCover(hit ? "" : "No cover found. You can save without one.");
+    showCover(hit || !settled ? "" : "No cover found. You can save without one.");
   } catch {
     if (seq !== form.lookupSeq) return;
     form.coverKey = null;
@@ -4289,7 +4295,12 @@ async function saveForm(event) {
   scheduleReload();
 }
 
-form.title.addEventListener("input", () => { $("f-title-error").hidden = true; queueCoverLookup(); });
+form.title.addEventListener("input", () => {
+  $("f-title-error").hidden = true;
+  // A changed title puts the question away until the next search answers.
+  if (form.match) { form.match = null; showMatch(); }
+  queueCoverLookup();
+});
 form.author.addEventListener("input", () => queueCoverLookup());
 form.title.addEventListener("change", () => queueCoverLookup(true));
 form.author.addEventListener("change", () => queueCoverLookup(true));
