@@ -213,7 +213,7 @@ function render() {
     : [chooseCard()]);
 
   // Suggestions in the order chosen above the board. Rankings stay private, so they never set the order.
-  const sorted = sortSuggestions(suggestions(), readers);
+  const sorted = sortSuggestions(suggestions());
   const nodes = sorted.map((book) =>
     state.formOpen && state.editingId === book.id ? formCard : card(book, rankOf.get(book.id) || 0, readers.get(book.id) || 0));
   if (state.formOpen && !state.editingId) nodes.unshift(formCard);
@@ -1964,8 +1964,7 @@ onKey("Escape", () => { if (state.formOpen) closeForm(); });
 // Most recently added first unless this device chose otherwise. Never by votes: rankings stay private.
 const SORTS = [
   { key: "newest", label: "Recently added" },
-  { key: "short", label: "Shortest first" },
-  { key: "read", label: "Most read in the group" },
+  { key: "pages", label: "By pages" },
   { key: "az", label: "A to Z" },
 ];
 const SORT_KEY = "suggestion-sort";
@@ -1973,13 +1972,12 @@ let sortBy = (() => {
   try { const k = localStorage.getItem(SORT_KEY); return SORTS.some((s) => s.key === k) ? k : "newest"; } catch { return "newest"; }
 })();
 
-function sortSuggestions(list, readers) {
+function sortSuggestions(list) {
   const newest = (a, b) => b.created_at.localeCompare(a.created_at);
   const by = {
     newest,
-    // Books without a page count go last: we can't say they're short.
-    short: (a, b) => (a.pages || Infinity) - (b.pages || Infinity) || newest(a, b),
-    read: (a, b) => (readers.get(b.id) || 0) - (readers.get(a.id) || 0) || newest(a, b),
+    // Shortest to longest. Books without a page count go last: we can't place them.
+    pages: (a, b) => (a.pages || Infinity) - (b.pages || Infinity) || newest(a, b),
     az: (a, b) => a.title.localeCompare(b.title, "en", { sensitivity: "base", numeric: true }) || newest(a, b),
   }[sortBy];
   return list.sort(by);
