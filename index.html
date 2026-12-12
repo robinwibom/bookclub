@@ -212,6 +212,7 @@
       <div class="member-field">
         <span class="member-label" id="member-role-label">Role</span>
         <div id="member-role" class="seg seg-3" role="group" aria-labelledby="member-role-label">
+          <span class="seg-thumb" aria-hidden="true"></span>
           <button type="button" data-role="reader" aria-pressed="false">Reader</button>
           <button type="button" data-role="moderator" aria-pressed="false">Moderator</button>
           <button type="button" data-role="admin" aria-pressed="false">Admin</button>
@@ -220,9 +221,9 @@
       <div class="member-field">
         <span class="member-label">PIN</span>
         <button id="member-pin-open" class="btn member-pin-open" type="button">Give a new PIN</button>
-        <div id="member-pin-row" class="member-pin" hidden>
+        <div id="member-pin-row" class="member-pin settle-in" hidden>
           <input id="member-pin" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="New PIN" aria-label="New PIN">
-          <button id="member-pin-ok" class="btn btn-primary" type="button" disabled>Save</button>
+          <button id="member-pin-ok" class="btn btn-primary is-idle" type="button" disabled>Save</button>
         </div>
       </div>
       <p id="member-msg" class="join-msg member-msg" aria-live="polite"></p>
