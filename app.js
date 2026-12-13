@@ -662,16 +662,16 @@ function renderSheet() {
   const iHaveRead = iRead.has(book.id);
   const focusKey = sheetEl.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
 
-  // Both are your own private status, so they are matching toggles: filled with
-  // a check when on, outlined when off.
+  // Your private status, as matching buttons: filled with a check when on,
+  // outlined when off. "I've read it" toggles. The top 3 button leads to the
+  // Top 3 screen, where the list is arranged and books are taken out.
   const actions = state.canWrite
     ? el("div", { class: "sheet-actions" },
         isMine(book) ? el("div", { class: "sheet-btn sheet-own" }, "Your suggestion") : el("button", {
-          class: "sheet-btn sheet-star", type: "button", "data-key": "sheet-rank",
-          "aria-pressed": String(!!rank),
-          "aria-label": rank ? `Number ${rank} in your top 3. Remove ${book.title} from your top 3.` : `Add ${book.title} to your top 3`,
-          onclick: () => (rank ? removeFromRanking(book.id) : addToRanking(book.id)),
-        }, rank ? checkIcon() : svgIcon(ICONS.plus, 16, 1.8), el("span", { text: rank ? `Your #${rank}` : "Add to top 3" })),
+          class: "sheet-btn sheet-star" + (rank ? " on" : ""), type: "button", "data-key": "sheet-rank",
+          "aria-label": rank ? `Number ${rank} in your top 3. Open your top 3.` : `Add ${book.title} to your top 3`,
+          onclick: () => goToTop3(book),
+        }, rank ? checkIcon() : svgIcon(ICONS.plus, 16, 1.8), el("span", { text: rank ? `Your #${rank}` : "Add to top 3" }), rank ? chevronIcon() : null),
         el("button", {
           class: "sheet-btn sheet-read", type: "button", "data-key": "sheet-read",
           "aria-pressed": String(iHaveRead),
@@ -2196,7 +2196,7 @@ function withMember(action) {
   openJoin(action);
 }
 
-function addToRanking(bookId) {
+function addToRanking(bookId, { quiet = false } = {}) {
   withMember(() => {
     const list = myRanking();
     if (list.includes(bookId)) return;
@@ -2209,12 +2209,25 @@ function addToRanking(bookId) {
       sheetMotion = { travel: 420 };
       return setRanking([...list, bookId], { announce: `${book?.title} added as number ${list.length + 1}` });
     }
+    // Going on to the Top 3 screen: the board is out of sight, so nothing flies to the bar.
+    if (quiet) return setRanking([...list, bookId], { announce: `${book?.title} added as number ${list.length + 1}` });
     // Read the cover before render moves anything, so the copy starts where it really is.
     const from = document.querySelector(`#board article.book[data-id="${CSS.escape(bookId)}"] .cover`);
     const fromRect = from?.getBoundingClientRect();
     setRanking([...list, bookId], { announce: `${book?.title} added as number ${list.length + 1}` });
     popRank(bookId);
     if (from) flyToSlot(bookId, from, fromRect);
+  });
+}
+
+// The details sheet's top 3 button: add the book if there is room, then show the
+// Top 3 screen. Taking a book out happens only there, and a full list just opens
+// it, where × frees a slot or Add swaps in for number 3.
+function goToTop3(book) {
+  withMember(() => {
+    if (!myRanking().includes(book.id) && myRanking().length < TOP) addToRanking(book.id, { quiet: true });
+    closeSheet();
+    setTimeout(openRankSheet, reduceMotion.matches ? 0 : 230);
   });
 }
 
