@@ -2628,3 +2628,43 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .pm-task-who b { font-family: var(--serif); font-size: 26px; font-weight: 600; color: var(--m-head); }
 .pm-task-text { margin: 14px 0 0; font-family: var(--serif); font-size: 21px; line-height: 1.35; color: var(--m-ink); }
 .pm-quotes { margin-top: 8px; }
+
+/* Your own quote, shown as it will be read */
+.oq { margin: 20px 16px 0; }
+.oq > .mt-label { padding: 0 4px 10px; }
+.oq-card { position: relative; margin: 0; padding: 22px 56px 20px 22px; border-radius: 20px; background: var(--m-paper); color: var(--m-paper-ink); box-shadow: var(--m-shadow); }
+.oq-mark { opacity: 1 !important; transform: none !important; color: var(--m-mark); }
+.oq-mark .meet-icon { width: 24px; height: 24px; }
+.oq-text { margin: 8px 0 0; font: 500 21px/1.35 var(--serif); white-space: pre-line; overflow-wrap: anywhere; }
+.oq-text.long { font-size: 18px; }
+.oq-skel { height: 56px; margin-top: 8px; border-radius: 8px; background: color-mix(in srgb, var(--m-paper-ink) 8%, transparent); }
+.oq-by { margin: 10px 0 0; font-size: 13px; color: var(--m-paper-ink-2); }
+.oq-card .mq-close { margin-right: -34px; }
+.oq-edit { position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 12px; background: none; color: var(--m-paper-ink-2); cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease; }
+.oq-edit:active { transform: scale(0.94); }
+@media (hover: hover) and (pointer: fine) { .oq-edit:hover { background: color-mix(in srgb, var(--m-paper-ink) 8%, transparent); color: var(--m-paper-ink); } }
+.oq-edit svg { width: 18px; height: 18px; }
+.mt-stackwrap .oq { margin: 24px 0 0; }
+
+/* The face-down fan */
+.fdwrap { text-align: center; }
+.fd { position: relative; height: 190px; margin-top: 8px; }
+.fd-card {
+  position: absolute; left: 50%; top: 10px; width: 116px; height: 160px; margin-left: -58px; border-radius: 14px;
+  display: grid; place-items: center; color: var(--m-mark);
+  background: var(--m-paper);
+  background-image: repeating-linear-gradient(45deg, color-mix(in srgb, var(--m-mark) 9%, transparent) 0 2px, transparent 2px 10px);
+  border: 6px solid var(--m-paper); outline: 1px solid color-mix(in srgb, var(--m-mark) 25%, transparent); outline-offset: -12px;
+  box-shadow: 0 8px 22px rgb(0 0 0 / 0.28);
+  transform: translateX(var(--x)) translateY(var(--y)) rotate(var(--r));
+  animation: fd-in 420ms var(--ease-out) both; animation-delay: var(--d);
+}
+.fd-card .meet-icon { width: 26px; height: 26px; stroke: currentColor; }
+.fd.empty .fd-card { opacity: 0.35; box-shadow: none; }
+@keyframes fd-in { from { opacity: 0; transform: translateY(14px) rotate(0deg) scale(0.96); } }
+.fd-cap { margin: 10px 0 0; font-family: var(--serif); font-size: 20px; font-weight: 600; color: var(--m-head); }
+.fdwrap .mt-reveal { margin-top: 18px; }
+.fdwrap .mt-hint { margin: 10px 0 0; }
+.fdwrap > .mt-btn.wide { margin-top: 18px; }
+.fdwrap .oq { text-align: left; }
+@media (prefers-reduced-motion: reduce) { .fd-card { animation: none; } }

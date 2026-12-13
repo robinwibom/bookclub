@@ -2282,12 +2282,30 @@ function askBlocks(m, today, past, plan) {
 const quoteMarks = (text) => el("p", { class: "mt-ask-title" }, quoteIcon(), el("span", { text }), quoteIcon(true));
 
 function bringCard(m) {
+  if (m.mine && state.member) return ownQuoteCard(m, "Your quote for the meeting");
   return el("section", { class: "mt-card mt-ask" },
     el("p", { class: "mt-label", text: "Everyone brings" }),
     quoteMarks("A quote"),
     el("p", { class: "mt-ask-text", text: "A line that stayed with you, to read out at the meeting." }),
-    state.member ? mtButton(m.mine ? "Edit your quote" : "Add your quote", { cls: m.mine ? "wide" : "pri", key: "meet-quote",
-      onclick: () => (m.mine ? editOwnQuote(m) : openMeetView({ kind: "quote", id: m.id })) }) : null);
+    state.member ? mtButton("Add your quote", { cls: "pri", key: "meet-quote", onclick: () => openMeetView({ kind: "quote", id: m.id }) }) : null);
+}
+
+// Your own quote, shown as it will be read out, with a pencil to change it.
+const ownQuotes = new Map();
+function ownQuoteCard(m, label) {
+  let q = ownQuotes.get(m.id);
+  if (q === undefined) {
+    ownQuotes.set(m.id, null);
+    db.rpc("session_quotes", { p_session: m.id }).then(({ data }) => { ownQuotes.set(m.id, (data || []).find((x) => x.mine) || null); renderMeeting(); });
+  }
+  const edit = el("button", { class: "oq-edit", type: "button", "data-key": "meet-quote", "aria-label": "Edit your quote", onclick: () => editOwnQuote(m) }, pencilIcon());
+  return el("section", { class: "oq", "aria-label": label },
+    el("p", { class: "mt-label", text: label }),
+    el("figure", { class: "oq-card" }, edit,
+      el("span", { class: "mq-open oq-mark" }, quoteIcon()),
+      q ? el("blockquote", { class: "oq-text" + (q.text.length > 140 ? " long" : ""), text: q.text }) : el("div", { class: "oq-skel" }),
+      el("span", { class: "mq-close oq-mark" }, quoteIcon(true)),
+      q?.page ? el("figcaption", { class: "oq-by", text: `p. ${q.page}` }) : null));
 }
 
 async function editOwnQuote(m) {
@@ -2299,22 +2317,27 @@ async function editOwnQuote(m) {
 function quoteStack(m, plan, past) {
   const n = m.quotes || 0;
   const armed = state.meetRevealArmed === m.id;
-  const front = el("div", { class: "mt-stack-front" },
-    el("p", { class: "mt-stack-n" }, quoteIcon(), el("span", { text: n === 0 ? "No quotes yet" : n === 1 ? "1 quote" : `${n} quotes` }), quoteIcon(true)),
-    state.member && n ? el("p", { class: "mt-stack-sub", text: m.mine ? "Yours is in" : "Yours isn't in" }) : null);
+  // Face-down cards, fanned out a little, one for each quote (five at most).
+  const k = Math.min(n, 5);
+  const fan = el("div", { class: "fd" + (n ? "" : " empty"), "aria-hidden": "true" },
+    ...Array.from({ length: Math.max(k, 1) }, (_, i) => {
+      const mid = (k - 1) / 2;
+      const off = k > 1 ? i - mid : 0;
+      return el("i", { class: "fd-card", style: `--r: ${off * 7}deg; --x: ${off * 34}px; --y: ${Math.abs(off) * 8}px; --d: ${i * 40}ms` }, quoteIcon());
+    }));
+  const cap = el("p", { class: "fd-cap", text: n === 0 ? "No quotes yet" : n === 1 ? "One quote, face down" : `${n} quotes, face down` });
   const reveal = !plan || !n ? null : armed
     ? el("div", { class: "mt-reveal" },
         el("p", { class: "mt-reveal-ask", text: "Show them to everyone?" }),
         el("div", { class: "mt-reveal-btns" },
           mtButton("Not yet", { key: "meet-reveal-no", onclick: () => { state.meetRevealArmed = null; renderMeeting(); } }),
           mtButton("Show them", { cls: "pri", key: "meet-reveal-go", onclick: () => showQuotes(m) })))
-    : el("div", { class: "mt-reveal" }, mtButton("Show the quotes", { cls: "pri", key: "meet-reveal", onclick: () => { state.meetRevealArmed = m.id; renderMeeting(); } }));
-  return el("section", { class: "mt-stackwrap", "aria-label": "Quotes" },
-    el("div", { class: "mt-stack" + (n ? "" : " empty") }, el("i"), el("i"), front),
+    : el("div", { class: "mt-reveal" }, mtButton("Turn them over", { cls: "pri", key: "meet-reveal", onclick: () => { state.meetRevealArmed = m.id; renderMeeting(); } }));
+  return el("section", { class: "mt-stackwrap fdwrap", "aria-label": "Quotes" },
+    fan, cap,
     reveal,
-    !plan && n ? el("p", { class: "mt-hint", text: "Hidden until a moderator shows them." }) : null,
-    state.member && !past ? mtButton(m.mine ? "Edit your quote" : "Add your quote", { cls: "wide", key: "meet-quote",
-      onclick: () => (m.mine ? editOwnQuote(m) : openMeetView({ kind: "quote", id: m.id })) }) : null);
+    !plan && n ? el("p", { class: "mt-hint", text: "A moderator turns them over at the meeting." }) : null,
+    state.member && !past ? (m.mine ? ownQuoteCard(m, "Yours") : mtButton("Add your quote", { cls: "wide", key: "meet-quote", onclick: () => openMeetView({ kind: "quote", id: m.id }) })) : null);
 }
 
 async function showQuotes(m) {
@@ -2824,6 +2847,7 @@ function renderQuoteSheet(book, view) {
         const text = (view.text || "").trim();
         if (!text) { view.error = "Write the quote first."; renderQuoteSheet(book, view); return; }
         const { error } = await db.rpc("set_quote", { p_session: m.id, p_text: text, p_page: parseInt(view.page, 10) || null });
+        ownQuotes.delete(m.id);
         if (error) { view.error = "Couldn't add it. Try again."; renderQuoteSheet(book, view); return; }
         await loadMeetings();
         slideSheetContent(1, () => {
