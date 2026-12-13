@@ -1545,7 +1545,7 @@ html.theme-fade::view-transition-new(root) {
 .club-body { min-height: 340px; }
 .club-wait { padding: 24px 0; }
 .profile-who { display: flex; align-items: center; gap: 14px; margin: 2px 0 22px; }
-.avatar-lg { width: 52px; height: 52px; font-size: 21px; }
+.avatar-lg { --ring: 3px; width: 52px; height: 52px; font-size: 21px; }
 .profile-name { font-family: var(--serif, inherit); font-size: 22px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .member-field { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
 .member-label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-3); }
@@ -1596,7 +1596,7 @@ html.theme-fade::view-transition-new(root) {
 }
 .profile-avatar:active { transform: scale(0.97); }
 .profile-avatar:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
-.avatar-xl { --ring: 3px; width: 96px; height: 96px; font-size: 38px; box-shadow: 0 0 0 1px var(--line), var(--shadow-xs); }
+.avatar-xl { --ring: 5px; width: 96px; height: 96px; font-size: 38px; box-shadow: 0 0 0 1px var(--line), var(--shadow-xs); }
 /* A ring turns around the photo while it uploads. */
 .profile-avatar-ring {
   position: absolute; inset: -5px; border-radius: 50%; pointer-events: none;
@@ -2061,7 +2061,7 @@ html.theme-fade::view-transition-new(root) {
 }
 .club-badge img { width: 100%; height: 100%; object-fit: cover; }
 /* A photo badge shows the club colour as a thin outline. No colour: no outline. */
-.club-badge.is-photo { --ring: clamp(2px, calc(var(--size, 44px) * 0.06), 3px); box-sizing: border-box; padding: var(--ring); }
+.club-badge.is-photo { --ring: clamp(2px, calc(var(--size, 44px) * 0.055), 6px); box-sizing: border-box; padding: var(--ring); }
 .club-badge.is-photo.no-colour { --ring: 0px; }
 .club-badge.is-photo img { border-radius: 50%; }
 .club-badge.ringed { box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.8); }
