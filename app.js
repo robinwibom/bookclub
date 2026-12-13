@@ -2724,14 +2724,16 @@ const ICONS = {
 
 const isPhotoUrl = (url) => typeof url === "string" && /^https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/club-photos\//.test(url);
 // A person: their photo, or the first letter of their name on their colour.
-// Until someone picks a colour they get one from the same palette, chosen from
-// their id, so it stays put between visits.
+// Until someone picks a colour they get one chosen from their id, out of this
+// fixed list. It must never change (not even when a club colour is added), or
+// everyone who hasn't chosen would change colour overnight.
+const DEFAULT_AVATAR_COLOURS = ["#7a3e22", "#22577a", "#3d5a40", "#6b3a5b", "#8a6a1f", "#2f4858", "#9b3d3d", "#4a4e69"];
 const isProfilePhoto = (url) => typeof url === "string" && /^(blob:|https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/profile-photos\/)/.test(url);
 function personColour(p) {
   if (/^#[0-9a-f]{6}$/.test(p?.colour || "")) return p.colour;
   let h = 0;
   for (const ch of String(p?.id || p?.name || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return CLUB_COLOURS[h % CLUB_COLOURS.length];
+  return DEFAULT_AVATAR_COLOURS[h % DEFAULT_AVATAR_COLOURS.length];
 }
 // The letter sits under the photo, so a slow photo fades in over it.
 function personAvatar(p, cls = "") {
