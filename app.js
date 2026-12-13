@@ -2807,7 +2807,7 @@ function renderReadSheet(book) {
       // heading and stars stay centred above it and nothing shifts on a pick.
       starControl(book, picked, pick, { caption: null }),
       el("button", { class: "btn btn-primary rate-vote", type: "button", "data-key": "rate-confirm",
-        disabled: picked == null, onclick: confirm }, picked == null ? "Vote" : `Vote ${scoreText(picked)}`),
+        disabled: picked == null, onclick: confirm }, picked == null ? "Vote" : `Vote ${scoreText(picked)} ${picked === 1 ? "star" : "stars"}`),
     ];
   } else {
     // The caption line names your score and carries its one action: Update
