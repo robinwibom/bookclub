@@ -784,8 +784,16 @@ body.has-topbar { padding-bottom: 96px; }
 /* ---------- join ---------- */
 
 .join { width: min(420px, calc(100vw - 32px)); }
-.join form { display: flex; flex-direction: column; gap: 14px; }
-.join .confirm-actions { margin-top: 4px; }
+.join form { display: flex; flex-direction: column; }
+.join form > * + * { margin-top: 14px; }
+.join .confirm-actions { margin-top: 18px; }
+/* The message line takes no room until it has something to say, then eases open, so a dialog
+   with nothing to report has no blank gap above its buttons. */
+.join form > .join-msg-wrap { margin-top: 0; display: grid; grid-template-rows: 0fr; transition: grid-template-rows 200ms var(--ease-out); }
+.join-msg-wrap:has(.join-msg:not(:empty)) { grid-template-rows: 1fr; }
+.join-msg-wrap.instant { transition: none; }
+.join-msg-wrap > div { min-height: 0; overflow: hidden; }
+.join-msg-wrap .join-msg { min-height: 0; margin-top: 14px; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 12px; background: var(--line); }
 .seg button {
   font: inherit; font-size: 14px; border: 0; border-radius: 9px; padding: 8px 6px; cursor: pointer;
@@ -793,7 +801,6 @@ body.has-topbar { padding-bottom: 96px; }
 }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: var(--shadow-xs); }
 #join-pin { letter-spacing: 0.4em; font-variant-numeric: tabular-nums; }
-/* Fixed height so an error never pushes the buttons down. */
 .join-msg { margin: 0; min-height: 40px; font-size: 13px; line-height: 20px; color: var(--ink-3); }
 .join-msg.error { color: #b3261e; }
 @media (prefers-color-scheme: dark) { [data-theme="paper"] .join-msg.error { color: #f0907e; } }
@@ -1029,6 +1036,7 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
   .btn, .rank-btn, .add-card, .form-card, .toast, .confirm, .topbar-btn, .account-btn { transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease; }
   .btn:active, .rank-btn:active, .add-card:active, .topbar-btn:active, .account-btn:active { transform: none; }
   .slot { transition: none; }
+  .join form > .join-msg-wrap { transition: none; }
   .book-fields { transition: opacity 150ms ease; }
   .cover-pick.searching .cover-lg { animation-duration: 2000ms; }
   .link-spinner { animation: link-breathe 800ms ease-in-out infinite alternate; animation-play-state: paused; }
