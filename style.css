@@ -912,15 +912,17 @@ body.has-topbar { padding-bottom: 96px; }
 }
 .sheet-btn:active { transform: scale(0.97); }
 @media (hover: hover) and (pointer: fine) {
-  .sheet-btn[aria-pressed="false"]:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+  .sheet-btn:not([aria-pressed="true"]):not(.on):not(.sheet-own):hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
 }
 .sheet-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .sheet-btn .check-icon { width: 18px; height: 18px; stroke-width: 2.2; }
 /* Your own suggestion: not a button, so no press. */
 .sheet-own { cursor: default; border-style: dashed; color: var(--ink-3); font-weight: 500; }
 .sheet-own:active { transform: none; }
-.sheet-star[aria-pressed="true"] { background: var(--star-soft); border-color: color-mix(in srgb, var(--star) 45%, transparent); }
-.sheet-star[aria-pressed="true"] .check-icon { color: color-mix(in srgb, var(--star) 80%, var(--ink)); }
+.sheet-star.on { background: var(--star-soft); border-color: color-mix(in srgb, var(--star) 45%, transparent); }
+.sheet-star.on .check-icon { color: color-mix(in srgb, var(--star) 80%, var(--ink)); }
+/* Your #N opens the Top 3 screen: a quiet chevron says it leads somewhere. */
+.sheet-star .card-chev { position: static; translate: none; width: 14px; height: 14px; margin-left: -2px; opacity: 0.55; stroke: currentColor; }
 .sheet-read[aria-pressed="true"] { background: var(--read-soft); border-color: color-mix(in srgb, var(--read-ink) 30%, transparent); color: var(--read-ink); }
 .sheet-remove { color: #a3392b; }
 @media (prefers-color-scheme: dark) { [data-theme="paper"] .sheet-remove { color: #f0907e; } [data-theme="paper"] .sheet-remove.armed { background: #4a2620; } }
