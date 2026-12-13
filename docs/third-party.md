@@ -4,8 +4,7 @@
 
 The club badge symbols are [Lucide](https://lucide.dev) icons, copied into
 `SYMBOLS` in `app.js` as path data. The stored key and the Lucide icon it comes from:
-book (`book-open`), moon, cup (`coffee`), leaf, star, wave (`waves`), key (`key-round`),
-mountain, bookmarked (`book-marked`), bookmark, glasses, feather, sparkles,
+book (`book-open`), moon, cup (`coffee`), leaf, star, bookmarked (`book-marked`), bookmark, glasses, feather, sparkles,
 wand (`wand-sparkles`), rocket, telescope, swords, crown, ghost, heart, puzzle.
 
 ISC License. Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022

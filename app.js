@@ -2689,10 +2689,6 @@ const SYMBOLS = {
   cup: "M10 2v2M14 2v2M6 2v2M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1",
   leaf: "M11 20a10 10 0 0 0 10-10 25.9 25.9 0 0 0-1.04-7.281 1 1 0 0 0-1.755-.325C15.833 5.5 13 5.5 9.8 6.1A7 7 0 0 0 11 20M2 21a5 5 0 0 1 2.911-4.544C7.613 15.212 8.351 15.24 11 13",
   star: "M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z",
-  wave: "M2 12q2.5 2 5 0t5 0 5 0 5 0M2 19q2.5 2 5 0t5 0 5 0 5 0M2 5q2.5 2 5 0t5 0 5 0 5 0",
-  key: "M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4zM16.5 7.5h.01",
-  mountain: "M9.895 2.553a1 1 0 0 0-1.777-.021l-.061.135-6 17A1 1 0 0 0 3 21h18a1 1 0 0 0 .942-1.336l-5-14a1 1 0 0 0-1.717-.296l-1.208 1.993a1 1 0 0 1-1.752-.067z",
-  // Added later (see supabase/badge_symbols.sql):
   bookmarked: "M10 2v7.751a.25.25 0 0 0 .407.195l2.28-1.834a.5.5 0 0 1 .627 0l2.28 1.834A.25.25 0 0 0 16 9.751V2M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20",
   bookmark: "M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z",
   glasses: "M2 15a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M14 15a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M14 15a2 2 0 0 0-2-2 2 2 0 0 0-2 2M2.5 13 5 7c.7-1.3 1.4-2 3-2M21.5 13 19 7c-.7-1.3-1.5-2-3-2",
@@ -2707,9 +2703,9 @@ const SYMBOLS = {
   puzzle: "M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z",
   heart: "M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5",
 };
-const SYMBOL_NAMES = { book: "Book", moon: "Moon", cup: "Cup", leaf: "Leaf", star: "Star", wave: "Wave", key: "Key", mountain: "Mountain", bookmarked: "Marked book", bookmark: "Bookmark", glasses: "Glasses", feather: "Feather", sparkles: "Sparkles", wand: "Wand", rocket: "Rocket", telescope: "Telescope", swords: "Swords", crown: "Crown", ghost: "Ghost", heart: "Heart", puzzle: "Puzzle" };
-// What the badge picker offers, in this order. Wave, key and mountain are no longer offered, but
-// clubs that already have them keep them (they still draw, and the picker shows a club's own).
+const SYMBOL_NAMES = { book: "Book", moon: "Moon", cup: "Cup", leaf: "Leaf", star: "Star", bookmarked: "Marked book", bookmark: "Bookmark", glasses: "Glasses", feather: "Feather", sparkles: "Sparkles", wand: "Wand", rocket: "Rocket", telescope: "Telescope", swords: "Swords", crown: "Crown", ghost: "Ghost", heart: "Heart", puzzle: "Puzzle" };
+// What the badge picker offers, in this order. Wave, key and mountain were dropped and
+// supabase/badge_symbols.sql moves clubs off them; an unknown symbol draws as the book.
 const PICKER_SYMBOLS = ["book", "bookmarked", "bookmark", "glasses", "feather", "moon", "star", "sparkles", "wand", "rocket", "telescope", "swords", "puzzle", "crown", "ghost", "heart", "cup", "leaf"];
 
 function svgIcon(d, size, stroke = 1.5, cls = "", grid = 16) {
@@ -3046,7 +3042,7 @@ function colourPicker(selected, onPick) {
 }
 function symbolPicker(selected, colour, onPick) {
   return el("div", { class: "symbols", role: "radiogroup", "aria-label": "Badge" },
-    ...(PICKER_SYMBOLS.includes(selected) || !SYMBOLS[selected] ? PICKER_SYMBOLS : [selected, ...PICKER_SYMBOLS]).map((s) => el("button", { type: "button", class: "symbol-pick", role: "radio",
+    ...PICKER_SYMBOLS.map((s) => el("button", { type: "button", class: "symbol-pick", role: "radio",
       "aria-checked": String(s === selected), "aria-label": SYMBOL_NAMES[s], style: `--club: ${colour}`, onclick: (e) => {
         for (const b of e.currentTarget.parentNode.children) b.setAttribute("aria-checked", String(b === e.currentTarget));
         onPick(s);
