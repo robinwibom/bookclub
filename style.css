@@ -2064,3 +2064,31 @@ html.club-link #club-main[hidden] { display: block !important; }
 .banner-art canvas.banner-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .crop-foot { justify-content: space-between; }
 .crop-foot .btn-quiet { margin-left: -10px; }
+
+/* Plan a meeting, Repeat: the stepper and the list of meetings it makes. */
+.meet-run-slot:empty { display: none; }
+.meet-run { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.meet-how { display: flex; align-items: center; justify-content: space-between; }
+.meet-stepper { display: flex; align-items: center; gap: 2px; }
+.meet-stepper .meet-count { min-width: 28px; text-align: center; font-size: 16px; font-weight: 600; color: var(--ink); }
+.meet-step-btn {
+  width: 44px; height: 44px; padding: 0; font: inherit; font-size: 20px; line-height: 1; cursor: pointer;
+  color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 50%;
+  transition: transform 160ms var(--ease-out), opacity 150ms ease, background-color 150ms ease;
+}
+.meet-step-btn:active { transform: scale(0.94); }
+.meet-step-btn[aria-disabled="true"] { opacity: 0.35; cursor: default; }
+.meet-step-btn[aria-disabled="true"]:active { transform: none; }
+.meet-step-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.meet-run-head, .meet-run-note { margin: 0; font-size: 13px; color: var(--ink-2); }
+.meet-run-note[hidden] { display: none; }
+.meet-run-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); }
+.meet-run-list:empty { display: none; }
+.meet-run-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 14px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.meet-run-row + .meet-run-row { border-top: 1px solid var(--line); }
+.meet-run-when { color: var(--ink); }
+.meet-run-range { color: var(--ink-2); text-align: right; }
+@media (prefers-reduced-motion: reduce) {
+  .meet-step-btn { transition: none; }
+  .meet-step-btn:active { transform: none; }
+}
