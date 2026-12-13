@@ -1,0 +1,7 @@
+# Database dumps hold usernames and hashed PINs. They never belong in this public repo.
+/backups/
+/roles.sql
+/schema.sql
+/data.sql
+*.sql.gpg
+*.tar.gz.gpg

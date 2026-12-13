@@ -30,6 +30,52 @@ The site name, theme and Supabase project are in `config.js`. The publishable ke
 
 - Connect Hardcover (once a year, as its tokens expire): sign in at hardcover.app, copy the API token from Settings, then in the Supabase dashboard open Edge Functions, Secrets, and save it as `HARDCOVER_TOKEN`. Until then, books move to Read without a Hardcover rating, and it can be typed in with Edit. Pasted links can't be imported either, so type the title and add the details manually.
 
+## Backups
+
+The free Supabase plan takes no backups of its own, and Supabase recommends exporting free projects by hand and keeping the copies elsewhere ([Database Backups](https://supabase.com/docs/guides/platform/backups)). So once a month, on the 1st, take a dump yourself. Put a repeating reminder in your calendar; nothing else will remind you.
+
+**Where the copy may go.** A dump holds every username and every hashed PIN, which is personal data. So it never goes in this repo (it is public), never in a GitHub Actions artifact, never in chat or email. Keep it encrypted, in a place only you can open: an encrypted disk or folder, or your password manager's file attachments. Keep the last three monthly copies and delete older ones: a person who deletes their account is gone from the live database at once, but stays in the copies until they age out, and the privacy text at launch has to say that (up to three months). The repo's `.gitignore` already keeps `backups/` and the dump files out of a commit by mistake.
+
+**Take a dump.** You need the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) (it runs `pg_dump` in Docker, so Docker has to be running) and the project's connection string: in the dashboard click **Connect**, copy the **Session pooler** string (the direct one needs IPv6) and put your database password in it. If you have forgotten the password, reset it under Database, Settings. Then, in a folder outside the repo:
+
+```
+mkdir -p ~/next-read-backups/$(date +%F) && cd ~/next-read-backups/$(date +%F)
+read -rs DB_URL        # in bash: paste the connection string, press Enter (it is not shown or saved)
+supabase db dump --db-url "$DB_URL" -f roles.sql --role-only
+supabase db dump --db-url "$DB_URL" -f schema.sql
+supabase db dump --db-url "$DB_URL" -f data.sql --use-copy --data-only
+unset DB_URL
+tar czf - roles.sql schema.sql data.sql | gpg --symmetric --cipher-algo AES256 -o ../next-read-$(date +%F).tar.gz.gpg
+cd .. && rm -r "$(date +%F)"      # the plain files go; only the encrypted one stays
+```
+
+The passphrase for `gpg` goes in your password manager, not on the same disk as the file. Before you delete the plain files, look at their sizes (`ls -l`): `data.sql` should not be empty, and it should grow a little from month to month.
+
+**What the dump does not hold.** Keep these separately, and note where:
+
+- **The PIN pepper** (Supabase Vault, name `pin_pepper`). Without it every peppered PIN stops working after a restore and everyone needs a temporary PIN from Admin. It is already in your password manager (see "PIN pepper, lockouts and rate limits" below). To put it back: `select vault.create_secret('<the saved value>', 'pin_pepper');` in the SQL editor. Never in the repo or in chat.
+- **Storage files**: club badges and banners (`club-photos`) and profile photos (`profile-photos`). The database only holds links to them. Download them from the dashboard under Storage if you want them; they can also be uploaded again by the people who own them.
+- **Edge Function code** is in this repo (`supabase/functions/`); **their secret** `HARDCOVER_TOKEN` is not. Keep a note of how to get a new one (Admin, Connect Hardcover).
+- **Auth settings**: Allow anonymous sign-ins must be on in a new project (Authentication, Sign In / Providers), or nobody can open the app.
+- **Scheduled jobs**: the nightly clean-up lives in the `cron` schema, which a dump leaves out. After a restore, turn on `pg_cron` and run the last `do $$ ... cron.schedule(...) $$` block of `supabase/leave_delete.sql` again.
+- The site's `config.js` names the project (its URL and publishable key). A restore into a new project means changing it.
+
+**Test one restore, once** (and again after any big change to the database), so the first time you need it is not the first time you try. The safe way is a throwaway copy on your own machine, never the live project:
+
+```
+supabase init            # in an empty folder, once
+supabase start           # a local Supabase in Docker
+gpg -d ~/next-read-backups/next-read-YYYY-MM-DD.tar.gz.gpg | tar xzf -     # gives roles.sql schema.sql data.sql
+psql --single-transaction --variable ON_ERROR_STOP=1 \
+  --file roles.sql --file schema.sql \
+  --command 'SET session_replication_role = replica' --file data.sql \
+  --dbname postgresql://postgres:postgres@127.0.0.1:54322/postgres
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -c "select (select count(*) from public.members) as accounts, (select count(*) from public.clubs) as clubs, (select count(*) from public.books) as books"
+supabase stop --no-backup        # throws the copy away
+```
+
+The numbers should match the live database (Table Editor shows them). If `psql` stops with an error, read it before trying again; Supabase's [restore guide](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore) lists the usual ones (a missing extension, an Auth version that differs). Restoring into the live project is a different, rarer job: do it only after a disaster, into a new project, following that guide, and then the list above.
+
 ## Publishing a change
 
 Deploy an Edge Function together with `supabase/functions/_shared/`, which both functions import.
