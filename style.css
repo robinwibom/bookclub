@@ -1516,6 +1516,8 @@ html.theme-fade::view-transition-new(root) {
 .member-pin-open { align-self: flex-start; }
 .profile-msg { min-height: 0; margin-top: -2px; }
 .profile-msg:empty { display: none; }
+.profile-username { font-size: 17px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; min-height: 1.4em; }
+.profile-note { margin: 0; min-height: 0; }
 .club-navs { display: flex; flex-direction: column; margin: 6px 0 0; border-top: 1px solid var(--line); }
 .club-nav {
   display: flex; align-items: center; justify-content: space-between; width: 100%;
