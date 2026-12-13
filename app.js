@@ -2378,11 +2378,11 @@ function quoteStack(m, plan, past) {
         el("div", { class: "mt-reveal-btns" },
           mtButton("Not yet", { key: "meet-reveal-no", onclick: () => { state.meetRevealArmed = null; renderMeeting(); } }),
           mtButton("Show them", { cls: "pri", key: "meet-reveal-go", onclick: () => showQuotes(m) })))
-    : el("div", { class: "mt-reveal" }, mtButton("Turn them over", { cls: "pri", key: "meet-reveal", onclick: () => { state.meetRevealArmed = m.id; renderMeeting(); } }));
+    : el("div", { class: "mt-reveal" }, mtButton("Show quotes", { cls: "pri", key: "meet-reveal", onclick: () => { state.meetRevealArmed = m.id; renderMeeting(); } }));
   return el("section", { class: "mt-stackwrap fdwrap", "aria-label": "Quotes" },
     fan, cap,
     reveal,
-    !plan && n ? el("p", { class: "mt-hint", text: "A moderator turns them over at the meeting." }) : null,
+    !plan && n ? el("p", { class: "mt-hint", text: "A moderator shows them at the meeting." }) : null,
     state.member && !past ? (m.mine ? ownQuoteCard(m, "Yours") : mtButton("Add your quote", { cls: "wide", key: "meet-quote", onclick: () => openMeetView({ kind: "quote", id: m.id }) })) : null);
 }
 
