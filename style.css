@@ -2107,7 +2107,7 @@ html.club-link #club-main[hidden] { display: block !important; }
   position: absolute; inset: 0; transform-origin: 50% 0; /* stretches from its top edge at the top of the page */
   clip-path: inset(var(--lift-top) var(--lift-side) 0 round var(--lift-round));
 }
-/* Inside a club the stretch below replaces the browser's own bounce and pull-to-refresh. */
+/* Inside a club the stretch replaces the browser's own bounce and pull-to-refresh. */
 html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .club-hero::before, .club-hero::after {
   content: ""; position: absolute; top: var(--lift-top); left: var(--lift-side); right: var(--lift-side); bottom: 0;
