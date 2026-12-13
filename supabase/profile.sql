@@ -1,6 +1,6 @@
 -- ---------- Profile: a colour and a photo for each person ----------
 -- Needs clubs.sql and organiser.sql first (it calls is_organiser), and limits_reports.sql (my_clubs reports suspended clubs). Run it once in the Supabase SQL editor; safe to run again.
--- Not yet applied to the live database.
+-- Applied to the live database on 2026-12-13.
 --
 -- The colour and the photo belong to the account, so they follow a person into
 -- every club. No colour chosen yet (null) means the app picks one from the id.
