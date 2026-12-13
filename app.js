@@ -3856,9 +3856,10 @@ async function renderInvite() {
 /* Club settings: name, colour, badge and banner (people who manage the club) */
 
 let clubDraft = null;
+const clubPhotoPath = (url) => (isPhotoUrl(url) ? decodeURIComponent(url.split("/club-photos/")[1].split("?")[0]) : null);
 function renderSettings() {
   const c = state.club;
-  if (!clubDraft || clubDraft.id !== c.id) clubDraft = { id: c.id, name: c.name, colour: hasColour(c) ? c.colour : null, badge: c.badge, symbol: c.symbol, badge_url: c.badge_url, banner: c.banner, banner_url: c.banner_url };
+  if (!clubDraft || clubDraft.id !== c.id) clubDraft = { id: c.id, name: c.name, colour: hasColour(c) ? c.colour : null, badge: c.badge, symbol: c.symbol, badge_url: c.badge_url, banner: c.banner, banner_url: c.banner_url, uploaded: [] };
   const d = clubDraft;
   const preview = el("div", { class: "settings-preview" });
   const paint = () => preview.replaceChildren(clubTile({ ...c, ...d, covers: c.covers }));
@@ -3878,8 +3879,21 @@ function renderSettings() {
     } }, label)));
 
   const symbols = symbolPicker(d.symbol, d.colour, (s) => { d.symbol = s; d.badge = "symbol"; sync(); });
-  const photoBtn = (key) => el("button", { class: "btn btn-sm", type: "button", "data-key": `${key}-upload`, onclick: () => pickPhoto(key) },
-    d[`${key}_url`] ? "Choose another photo" : "Choose a photo");
+  // The photo tab shows the photo in use, with what you can do about it beside it.
+  // Removing falls back to the other tab (Symbol, Covers); the file itself goes when you save.
+  const photoPanel = (key) => {
+    const url = d[`${key}_url`];
+    const fallback = key === "badge" ? "symbol" : "covers";
+    const remove = () => {
+      d[`${key}_url`] = null; d[key] = fallback; renderSettings();
+      byId("club-body").querySelector(`[data-key="${key}-${fallback}"]`)?.focus({ preventScroll: true });
+    };
+    return el("div", { class: `photo-current is-${key}` },
+      url ? el("span", { class: "photo-thumb" }, el("img", { src: url, alt: `Current ${key} photo`, decoding: "async" })) : null,
+      el("div", { class: "photo-actions" },
+        el("button", { class: "btn btn-sm", type: "button", "data-key": `${key}-upload`, onclick: () => pickPhoto(key) }, url ? "Choose another photo" : "Choose a photo"),
+        url ? el("button", { class: "btn btn-quiet btn-sm sheet-remove", type: "button", "data-key": `${key}-remove`, onclick: remove }, "Remove photo") : null));
+  };
 
   save.disabled = true;
   save.addEventListener("click", async () => {
@@ -3887,6 +3901,11 @@ function renderSettings() {
     const { data, error } = await db.rpc("update_club", { p_club: c.id, p_name: d.name, p_colour: d.colour, p_badge: d.badge,
       p_symbol: d.symbol, p_badge_url: d.badge_url || null, p_banner: d.banner, p_banner_url: d.banner_url || null });
     if (error || !data?.ok) { save.disabled = false; say(msg, data?.error === "BAD_NAME" ? "Club names can be up to 40 characters." : "Couldn't save. Try again.", true); return; }
+    // Photos no longer in use (replaced, removed, or uploaded and never kept) leave storage; nothing waits on it.
+    const kept = [d.badge_url, d.banner_url].map(clubPhotoPath);
+    const stale = [...new Set([c.badge_url, c.banner_url].map(clubPhotoPath).concat(d.uploaded))].filter((x) => x && !kept.includes(x));
+    if (stale.length) db.storage.from("club-photos").remove(stale);
+    d.uploaded = [];
     Object.assign(state.club, { name: d.name.trim(), colour: d.colour, badge: d.badge, symbol: d.symbol, badge_url: d.badge_url, banner: d.banner, banner_url: d.banner_url });
     renderClubHead();
     setClubTab("settings");
@@ -3901,10 +3920,10 @@ function renderSettings() {
       colourPicker(d.colour, (col) => { d.colour = col; symbols.querySelectorAll(".symbol-pick").forEach((b) => b.style.setProperty("--club", col || NO_COLOUR)); sync(); }, { none: true })),
     el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Badge" }),
       seg("badge", [["symbol", "Symbol"], ["photo", "Photo"]]),
-      d.badge === "photo" ? photoBtn("badge") : symbols),
+      d.badge === "photo" ? photoPanel("badge") : symbols),
     el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Banner" }),
       seg("banner", [["covers", "Covers"], ["photo", "Photo"]]),
-      d.banner === "photo" ? photoBtn("banner") : null),
+      d.banner === "photo" ? photoPanel("banner") : null),
     el("div", { class: "settings-foot" }, msg, save),
   );
   sync();
@@ -4127,6 +4146,7 @@ function renderCrop() {
       if (error) throw error;
       if (crop !== k) return;
       const { data } = db.storage.from("club-photos").getPublicUrl(path);
+      clubDraft.uploaded.push(path);
       clubDraft[`${key}_url`] = data.publicUrl;
       clubDraft[key] = "photo";
       leaveCrop(true);
