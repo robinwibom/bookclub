@@ -112,6 +112,81 @@ const afterRender = [];
 // Everything in this app belongs to one club: the one open now.
 const clubId = () => state.club?.id || null;
 
+/* ---------- last-seen copy ---------- */
+
+// The clubs and the open club's books are kept on this device, so a return visit paints
+// at once from the last copy while the fresh one is fetched, instead of waiting on four
+// calls in a row. The fresh answer replaces it, and the screen only changes if it differs.
+// Kept per signed-in browser; Log out clears it. The database still decides what you can do.
+const CACHE_KEY = "nr-last-seen";
+const CACHE_VERSION = 1;
+const CACHE_CLUBS = 4; // clubs whose books are kept, most recent first
+let cacheBox = null;
+let cacheTimer = 0;
+
+function lastSeen() {
+  if (cacheBox && cacheBox.user === state.me) return cacheBox;
+  cacheBox = null;
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE_KEY));
+    if (c && c.v === CACHE_VERSION && c.user === state.me && state.me) cacheBox = c;
+  } catch { /* nothing stored, or not readable: start fresh */ }
+  return cacheBox || (cacheBox = { v: CACHE_VERSION, user: state.me, clubs: null, byClub: {}, recent: [] });
+}
+function saveLastSeen() {
+  if (!state.me) return;
+  clearTimeout(cacheTimer);
+  cacheTimer = setTimeout(() => {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(lastSeen())); } catch { /* full or private mode: just no copy */ }
+  }, 400);
+}
+function forgetLastSeen() {
+  clearTimeout(cacheTimer);
+  cacheBox = null;
+  try { localStorage.removeItem(CACHE_KEY); } catch { /* nothing to clear */ }
+}
+function rememberClubs(data) {
+  if (!state.me) return;
+  lastSeen().clubs = data;
+  saveLastSeen();
+}
+// The open club as drawn now.
+function rememberClub() {
+  const id = clubId();
+  if (!id || !state.me) return;
+  const box = lastSeen();
+  box.byClub[id] = {
+    books: state.books, marks: state.marks, member: state.member, ranking: state.ranking,
+    scores: [...state.scores], myRatings: [...state.myRatings], meetings: state.meetings, memberCount: state.memberCount,
+  };
+  box.recent = [id, ...box.recent.filter((x) => x !== id)];
+  for (const old of box.recent.splice(CACHE_CLUBS)) delete box.byClub[old];
+  saveLastSeen();
+}
+function forgetClub(id) {
+  const box = lastSeen();
+  delete box.byClub[id];
+  box.recent = box.recent.filter((x) => x !== id);
+  saveLastSeen();
+}
+// Put the last copy of the open club on screen. False if there isn't one.
+function showLastSeenClub() {
+  const c = lastSeen().byClub[clubId()];
+  if (!c || !Array.isArray(c.books)) return false;
+  state.books = c.books;
+  state.marks = c.marks || [];
+  state.member = c.member || null;
+  state.ranking = c.ranking || [];
+  state.scores = new Map(c.scores || []);
+  state.myRatings = new Map(c.myRatings || []);
+  state.meetings = c.meetings || [];
+  state.memberCount = c.memberCount || 0;
+  warmCovers();
+  render();
+  return true;
+}
+
+
 async function load() {
   if (!state.club) { await loadClubs(); return; }
   const club = clubId();
@@ -140,6 +215,8 @@ async function load() {
   // No longer in this club (someone removed you): back to Your clubs.
   if (state.canWrite && !whoRes.error && !state.member) {
     toast(`You're no longer in ${state.club.name}`);
+    forgetClub(club);
+    state.clubs = state.clubs.filter((c) => c.id !== club);
     goHome();
     return;
   }
@@ -160,10 +237,13 @@ async function load() {
   // The echo of your own change, a tab coming back to the front, a reload with
   // nothing new: the screen already shows this, so leave it alone. Rebuilding
   // it would restart covers and cut animations off halfway.
-  if (stateSig() === renderedSig) return;
-  render();
-  maybePromptRating();
+  const changed = stateSig() !== renderedSig;
+  if (changed) render();
+  // The rating prompt waits for the fresh answer, so it never rests on the last copy.
+  if (changed || !freshSeen) maybePromptRating();
+  freshSeen = true;
 }
+let freshSeen = false; // this club's fresh data has arrived at least once
 
 // What the screen is drawn from, to tell a reload that changes nothing from one that does.
 let renderedSig = null;
@@ -325,6 +405,7 @@ function render() {
   if (rankSheet.open) renderRankSheet();
   for (const fn of afterRender) fn();
   renderedSig = stateSig();
+  rememberClub();
   pruneCovers();
 }
 
@@ -2886,9 +2967,18 @@ const homeEl = byId("home");
 const clubHead = byId("club-head");
 const clubMain = byId("club-main");
 
+// When the clubs were last asked for, so arriving on Your clubs right after the page
+// started doesn't ask a second time.
+let clubsAskedAt = 0;
 async function loadClubs() {
+  clubsAskedAt = Date.now();
   const { data, error } = await db.rpc("my_clubs");
   if (error) throw error;
+  rememberClubs(data);
+  applyClubs(data);
+}
+
+function applyClubs(data) {
   state.account = data?.account || null;
   state.profile = data?.profile || { colour: null, photo: null };
   state.clubs = data?.clubs || [];
@@ -2898,6 +2988,15 @@ async function loadClubs() {
     if (fresh) { state.club = fresh; renderClubHead(); }
   }
   if (!state.club) renderHome();
+}
+
+// The clubs fetched behind the last copy: if you've since left the open club, leave it too.
+function afterFreshClubs() {
+  if (state.club && !state.clubs.some((c) => c.id === state.club.id)) {
+    forgetClub(state.club.id);
+    toast(`You're no longer in ${state.club.name}`);
+    goHome();
+  }
 }
 
 function clubTile(c) {
@@ -3037,6 +3136,7 @@ let firstView = true;
 
 function clearClub() {
   renderedSig = null;
+  freshSeen = false;
   coverKeep.clear();
   state.books = [];
   state.marks = [];
@@ -3075,11 +3175,15 @@ async function enterClub(c, { push = true } = {}) {
   $("topbar").hidden = true;
   settleIn([clubHead, clubMain], 24);
   subscribe();
+  const shown = state.canWrite && showLastSeenClub();
   try {
     await load();
   } catch {
-    $("loading").hidden = false;
-    $("loading").textContent = "Couldn't load the club. Try again in a minute.";
+    if (shown) notice("Couldn't refresh the list. Reload the page to try again.");
+    else {
+      $("loading").hidden = false;
+      $("loading").textContent = "Couldn't load the club. Try again in a minute.";
+    }
   }
 }
 
@@ -3097,7 +3201,7 @@ function goHome({ push = true } = {}) {
   scrollTo(0, 0);
   settleIn([homeEl], 0);
   subscribe();
-  loadClubs().catch(() => {});
+  if (Date.now() - clubsAskedAt > 3000) loadClubs().catch(() => {});
 }
 
 // The address says where you are: ?club=<name> for a club, ?join=<code> for an invite.
@@ -3835,6 +3939,7 @@ byId("account-btn").addEventListener("click", () => {
 async function logOut() {
   const { error } = await db.rpc("forget_device");
   if (error) { toast("Couldn't log out. Try again."); return; }
+  forgetLastSeen();
   clubSheet.close();
   state.account = null;
   state.profile = { colour: null, photo: null };
@@ -5312,13 +5417,22 @@ async function start() {
     notice("You can look, but adding and ranking books is switched off right now.");
   }
 
-  try {
-    await loadClubs();
-  } catch {
-    endClubLink();
-    homeEl.hidden = false;
-    byId("club-list").replaceChildren(el("p", { class: "rank-note", text: "Couldn't load your clubs. The database may be asleep. Try again in a minute." }));
-    return;
+  // A return visit paints from the last copy at once; the clubs are fetched in parallel.
+  // Not for a link into a club the copy doesn't know: that may be one joined on another device.
+  const last = state.canWrite ? lastSeen().clubs : null;
+  const slug = new URLSearchParams(location.search).get("club");
+  if (last?.account && (!slug || last.clubs?.some((c) => c.slug === slug))) {
+    applyClubs(last);
+    loadClubs().then(afterFreshClubs).catch(() => {});
+  } else {
+    try {
+      await loadClubs();
+    } catch {
+      endClubLink();
+      homeEl.hidden = false;
+      byId("club-list").replaceChildren(el("p", { class: "rank-note", text: "Couldn't load your clubs. The database may be asleep. Try again in a minute." }));
+      return;
+    }
   }
   await route();
   subscribe();
