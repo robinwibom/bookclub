@@ -3793,7 +3793,7 @@ let helloSeen = false;
 function welcomeHello() {
   const hello = el("section", { class: "hello" + (helloSeen ? " seen" : ""), "aria-labelledby": "hello-title" },
     el("h2", { id: "hello-title", class: "hello-title", text: "Pick your next book, together." }),
-    el("p", { class: "hello-text", text: "A place for you and your friends to gather, swap book ideas and discover your next favourite read." }));
+    el("p", { class: "hello-text", text: "A place for you and your friends to gather, swap book ideas and explore new stories, authors and worlds." }));
   helloSeen = true;
   return hello;
 }
