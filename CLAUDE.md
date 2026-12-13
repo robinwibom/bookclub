@@ -13,3 +13,12 @@ The five default labels: needs-triage, needs-info, ready-for-agent, ready-for-hu
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Branch and worktree cleanup
+
+Once a pull request is merged, clean up after it as standard practice:
+
+- Delete its branch on GitHub (the repo's "Automatically delete head branches" setting should do this) and the local copy.
+- Remove any worktree made for it (`git worktree remove <path>`, then `git worktree prune`).
+- Before deleting, confirm the branch tip matches the merged PR head or is an ancestor of `main`. Anything unmerged stays until the owner decides.
+- Run `git fetch --prune` so stale remote-tracking branches disappear.
