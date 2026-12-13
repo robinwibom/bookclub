@@ -4337,6 +4337,57 @@ function savedFlash(btn) {
 const navRow = (tab, label, icon, onclick) => el("button", { class: "club-nav", type: "button", "data-key": `nav-${tab}`, onclick: onclick || (() => goTo(tab)) },
   el("span", { class: "club-nav-icon" }, svgIcon(icon, 16, 1.5)), el("span", { class: "club-nav-text", text: label }), chevronIcon());
 
+// Storage files can only be removed through the Storage API, and only while you're still allowed to,
+// so a club that is about to be deleted has its photos cleared first.
+async function removeClubPhotos(id) {
+  try {
+    const bucket = db.storage.from("club-photos");
+    const { data } = await bucket.list(id, { limit: 100 });
+    if (data?.length) await bucket.remove(data.map((f) => `${id}/${f.name}`));
+  } catch { /* a stray file is not worth blocking the leave */ }
+}
+
+// Leave this club: asks what it would do, says so, and needs a second tap.
+function leaveBlock() {
+  const club = state.club;
+  const panel = el("div", { class: "danger-panel settle-in", hidden: true });
+  const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  const open = el("button", { class: "btn btn-quiet danger", type: "button", "data-key": "leave-club" }, "Leave this club");
+  open.addEventListener("click", async () => {
+    open.disabled = true;
+    const { data } = await db.rpc("leave_info", { p_club: club.id });
+    open.disabled = false;
+    if (!data?.ok) { say(msg, "Couldn't check. Try again.", true); return; }
+    if (data.blocking.length) { say(msg, "You're the only organiser here. Make someone else an organiser under Members first.", true); return; }
+    const solo = data.solo.length > 0;
+    const cancel = el("button", { class: "btn btn-quiet", type: "button", onclick: () => { panel.hidden = true; open.hidden = false; } }, "Cancel");
+    const go = el("button", { class: "btn danger-fill", type: "button", "data-key": "leave-club-go" }, solo ? "Delete club" : "Leave club");
+    go.addEventListener("click", async () => {
+      go.disabled = true;
+      if (solo) await removeClubPhotos(club.id);
+      const { data: res, error } = await db.rpc("leave_club", { p_club: club.id });
+      if (error || !res?.ok) {
+        go.disabled = false;
+        say(msg, res?.error === "LAST_ORGANISER" ? "You're the only organiser here. Make someone else an organiser under Members first." : "Couldn't leave. Try again.", true);
+        return;
+      }
+      clubSheet.close();
+      forgetClub(club.id);
+      goHome();
+      loadClubs().catch(() => {});
+      toast(res.club_deleted ? `${club.name} was deleted` : `You left ${club.name}`);
+    });
+    open.hidden = true;
+    panel.hidden = false;
+    panel.replaceChildren(
+      el("p", { class: "join-msg danger-text", text: solo
+        ? `You're the only member, so leaving deletes ${club.name} and its books.`
+        : `Leaving deletes your top 3, ratings and quotes in ${club.name}. Books you suggested stay. Your name in its History becomes "Former member".` }),
+      el("div", { class: "pin-request-actions" }, cancel, go));
+  });
+  return el("div", { class: "member-field leave-field" }, open, panel, msg);
+}
+
 function renderClubMenu() {
   const m = state.member;
   if (!m) return;
@@ -4374,6 +4425,7 @@ function renderClubMenu() {
     el("div", { class: "member-field club-name-field" },
       el("label", { class: "member-label", for: "profile-name", text: "Your name here" }),
       el("div", { class: "field-inline" }, nameField, nameSave), nameMsg),
+    leaveBlock(),
   ]);
 }
 
@@ -4381,6 +4433,8 @@ function renderClubMenu() {
 // so it follows you into every club. Each part is its own section below the
 // hero; more (a username, Leave this club, Delete my account) slot in as sections.
 let pinOpen = false;
+let deleteOpen = false;
+let deleteInfo = null; // what deleting would do, from leave_info
 function renderProfile() {
   if (!state.account) return;
   const pinField = (id, label) => el("input", { id, inputmode: "numeric", pattern: "[0-9]*", maxlength: "4", autocomplete: "off",
@@ -4434,10 +4488,62 @@ function renderProfile() {
       pinOpen ? el("div", { class: "member-pin settle-in" }, oldPin, newPin, pinSave) : pinOpenBtn,
       pinOpen ? pinMsg : null),
     state.isAdmin ? el("div", { class: "club-navs" }, navRow("admin", "Admin", ICONS.person)) : null,
+    deleteSection(),
     el("div", { class: "club-foot" },
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "log-out", onclick: logOut }, "Log out")),
   ].filter(Boolean));
   paintProfileHero();
+}
+
+// Delete my account: says what goes, asks for the PIN, then removes everything.
+function deleteSection() {
+  const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  if (!deleteOpen) {
+    return el("div", { class: "member-field leave-field" },
+      el("button", { class: "btn btn-quiet danger", type: "button", "data-key": "delete-open", onclick: async () => {
+        deleteOpen = true;
+        deleteInfo = null;
+        renderProfile();
+        const { data } = await db.rpc("leave_info");
+        deleteInfo = data?.ok ? data : { blocking: [], solo: [] };
+        if (deleteOpen) renderProfile();
+      } }, "Delete my account"));
+  }
+  const cancel = el("button", { class: "btn btn-quiet", type: "button", onclick: () => { deleteOpen = false; renderProfile(); } }, "Cancel");
+  if (!deleteInfo) return el("div", { class: "member-field leave-field" }, el("p", { class: "join-msg", text: "Checking…" }));
+  if (deleteInfo.blocking.length) {
+    return el("div", { class: "member-field leave-field" },
+      el("p", { class: "join-msg danger-text", text: `You're the only organiser of ${deleteInfo.blocking.join(", ")}, and others are in ${deleteInfo.blocking.length === 1 ? "it" : "them"}. Make someone else an organiser (under Members) first.` }),
+      el("div", { class: "pin-request-actions" }, cancel));
+  }
+  const pin = el("input", { id: "delete-pin", inputmode: "numeric", pattern: "[0-9]*", maxlength: "4", autocomplete: "off", placeholder: "Your PIN", "aria-label": "Your PIN", class: "pin-input" });
+  pin.addEventListener("input", () => { pin.value = pin.value.replace(/\D/g, "").slice(0, 4); });
+  const go = el("button", { class: "btn danger-fill", type: "button", "data-key": "delete-go" }, "Delete everything");
+  go.addEventListener("click", async () => {
+    if (!/^\d{4}$/.test(pin.value)) { say(msg, "Enter your 4-digit PIN.", true); return; }
+    go.disabled = true;
+    const { data: chk } = await db.rpc("delete_check", { p_pin: pin.value });
+    if (!chk?.ok) {
+      go.disabled = false;
+      say(msg, chk?.error === "WRONG_PIN" ? "That's not your PIN." : chk?.error === "LOCKED" ? lockedText(chk.minutes)
+        : chk?.error === "IS_ADMIN" ? "The admin account can't be deleted here." : "Couldn't check. Try again.", true);
+      return;
+    }
+    if (chk.blocking.length) { deleteInfo = chk; renderProfile(); return; }
+    for (const c of chk.solo) await removeClubPhotos(c.id);
+    try { await db.storage.from("profile-photos").remove([photoPath()]); } catch { /* no photo, or no such bucket yet */ }
+    const { data, error } = await db.rpc("delete_account", { p_pin: pin.value });
+    if (error || !data?.ok) { go.disabled = false; say(msg, "Couldn't delete the account. Try again.", true); return; }
+    try { await db.auth.signOut({ scope: "local" }); } catch { /* the sign-in is gone already */ }
+    forgetLastSeen();
+    location.replace(location.pathname);
+  });
+  const solo = deleteInfo.solo.map((c) => c.name);
+  return el("div", { class: "member-field leave-field danger-panel settle-in" },
+    el("p", { class: "join-msg danger-text", text: "This deletes your account, and your top 3, ratings and quotes in every club. Books you suggested stay. Your name in History becomes \"Former member\". It can't be undone." }),
+    solo.length ? el("p", { class: "join-msg danger-text", text: `${solo.join(", ")} will be deleted too, because you're the only member.` }) : null,
+    pin, msg,
+    el("div", { class: "pin-request-actions" }, cancel, go));
 }
 
 /* Your photo and colour. Colour saves the moment you tap it; a photo is cut to
@@ -4595,6 +4701,7 @@ async function logOut() {
   state.account = null;
   state.username = undefined;
   state.isAdmin = undefined;
+  deleteOpen = false;
   state.adminUntil = 0;
   state.pinChecked = false;
   state.profile = { colour: null, photo: null };
@@ -4716,7 +4823,16 @@ async function renderAdmin() {
         ? el("ul", { class: "admin-list" }, ...a.clubs.map((c) => el("li", { class: "admin-club" },
             el("span", { text: c.club }), el("span", { class: "admin-sub", text: `${c.name} · ${ROLE_NAMES[c.role] || c.role}` }))))
         : el("p", { class: "join-msg profile-note", text: "Not in any club." }),
-      armButton("New PIN", "Sure?", () => reset(a.username), "admin-reset-found"),
+      el("div", { class: "pin-request-actions" },
+        armButton("New PIN", "Sure?", () => reset(a.username), "admin-reset-found"),
+        armButton("Delete account", "Delete for good?", async () => {
+          const { data } = await adminCall("admin_delete_account", { p_username: a.username });
+          if (!data?.ok) { say(msg, data?.error === "IS_ADMIN" ? "The admin account can't be deleted." : "Couldn't delete that account. Try again.", true); return; }
+          adminFound = null;
+          adminRequests = [];
+          await renderAdmin();
+          say(byId("admin-msg"), `${a.username} is deleted. If they had a profile photo, remove it in Storage (profile-photos) by hand.`);
+        }, "admin-delete-found")),
       el("div", { class: "field-inline" }, rename, renameBtn), renameMsg));
   }
   parts.push(msg);
@@ -5365,6 +5481,7 @@ function historyText(r) {
     pin_changed: ["changed their PIN"],
     pin_reset: ["reset the PIN for", d.member],
     member_removed: ["removed", d.member],
+    left: ["left the club"],
     picks_cleared: ["cleared everyone's top 3"],
     session_planned: ["planned a meeting for", book, meetDetail(d)],
     session_changed: ["changed a meeting for", book, meetDetail(d)],
