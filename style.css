@@ -1604,19 +1604,20 @@ html.theme-fade::view-transition-new(root) {
 }
 .sheet-remove { transition: transform 160ms var(--ease-out), background-color 180ms ease, color 150ms ease; }
 /* Role: one thumb slides under the chosen option instead of three buttons swapping colours. */
-.seg-3 { position: relative; isolation: isolate; }
-.seg-3 .seg-thumb {
-  position: absolute; z-index: -1; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 3);
+.seg-3, .seg-slide { position: relative; isolation: isolate; }
+.seg-slide { grid-template-columns: repeat(var(--n, 2), 1fr); }
+.seg-3 .seg-thumb, .seg-slide .seg-thumb {
+  position: absolute; z-index: -1; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / var(--n, 3));
   border-radius: 9px; background: var(--surface); box-shadow: var(--shadow-xs);
   transform: translateX(calc(100% * var(--i, 0)));
   transition: transform 260ms var(--calm);
 }
-.seg-3 button[aria-pressed="true"] { background: transparent; box-shadow: none; }
-.seg-3 button { transition: color 200ms ease; }
+.seg-3 button[aria-pressed="true"], .seg-slide button[aria-pressed="true"] { background: transparent; box-shadow: none; }
+.seg-3 button, .seg-slide button { transition: color 200ms ease; }
 @media (prefers-reduced-motion: reduce) {
   .club-nav:active, .club-person:active, .club-back:active { transform: none; }
   .settle-in { transform: none; @starting-style { opacity: 0; transform: none; } }
-  .seg-3 .seg-thumb { transition: none; }
+  .seg-3 .seg-thumb, .seg-slide .seg-thumb { transition: none; }
 }
 /* Name: Save sits inside the field's right end and fades in once the name changes. */
 .field-inline { position: relative; display: flex; }
@@ -1683,12 +1684,13 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .meet-btn { min-height: 44px; }
 .meet-add { margin: 6px 0 0 -8px; }
 .meet-plan {
-  display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px;
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 56px;
   font: inherit; font-size: 15px; font-weight: 500; color: var(--ink-2); cursor: pointer;
   background: transparent; border: 1.5px dashed var(--line); border-radius: 14px;
-  transition: color 150ms ease, border-color 150ms ease;
+  transition: transform 160ms var(--ease-out), color 150ms ease, border-color 150ms ease, background-color 150ms ease;
 }
-@media (hover: hover) and (pointer: fine) { .meet-plan:hover { color: var(--ink); border-color: var(--ink-3); } }
+.meet-plan:active { transform: scale(0.98); }
+@media (hover: hover) and (pointer: fine) { .meet-plan:hover { color: var(--ink); border-color: var(--ink-3); background: var(--star-soft); } }
 .meet-plan:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .finish-act.after-meet { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
 
@@ -1700,6 +1702,8 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .meet-nums { display: flex; gap: 12px; }
 .meet-num { flex: 0 0 120px; }
 .meet-someone { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+.meet-someone-slot:empty { display: none; }
+.meet-form h2:focus { outline: none; }
 .meet-people { display: flex; flex-wrap: wrap; gap: 8px; min-height: 40px; }
 .meet-person {
   min-height: 40px; padding: 0 14px; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer;
@@ -1726,7 +1730,10 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .quote.mine { background: var(--star-soft); border-color: transparent; }
 .quote blockquote { margin: 0 0 8px; font-family: var(--serif); font-size: 16px; line-height: 1.45; color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
 .quote-by { margin: 0; font-size: 13px; color: var(--ink-2); }
-@media (prefers-reduced-motion: reduce) { .meet-person, button.meet-row-head, .meet-plan { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .meet-person, button.meet-row-head, .meet-plan { transition: none; }
+  .meet-plan:active, .meet-person:active { transform: none; }
+}
 
 /* The sheet's path: each piece a button, tall enough to tap. */
 .meet-label-row { display: flex; justify-content: space-between; align-items: baseline; }

@@ -803,18 +803,20 @@ function syncBrowse(book) {
 
 const canBrowse = () => sheet.open && !sheetEl.classList.contains("closing") && !browseNav.hidden;
 
+// Swaps what the sheet shows and moves between the two: the old content leaves
+// as a copy on top, the new one comes in, and the sheet grows or shrinks to
+// fit. dir 1 moves forward (the content goes left), -1 back (it goes right).
 // fromX: where the content already is, when a swipe hands over mid-drag.
-function browseTo(dir, fromX = 0) {
-  if (!canBrowse()) return false;
-  const order = boardOrder();
-  const next = order[order.indexOf(state.sheetId) + dir];
-  if (!next) return false;
+// Returns false, and shows nothing moving, when the change drew nothing new.
+function slideSheetContent(dir, change, fromX = 0) {
   const body = byId("sheet-body");
-
   // Stop anything still moving, so quick presses never stack.
   sheetEl.querySelector(".browse-ghost")?.remove();
+  sheetResize?.cancel();
+  if (!sheet.open || sheetEl.classList.contains("closing")) { change(); return true; }
   for (const a of [...body.getAnimations(), ...sheetEl.getAnimations()]) a.cancel();
   const fromH = sheetEl.offsetHeight;
+  const first = body.firstElementChild;
 
   // The old content stays on top as a copy and leaves while the new one comes in.
   let ghost = null;
@@ -830,11 +832,8 @@ function browseTo(dir, fromX = 0) {
     ghost.scrollTop = body.scrollTop;
   }
 
-  state.sheetId = next;
-  sheetArmedRemove = false;
-  sheetMenuOpen = false;
-  readersReveal = null;
-  renderSheet();
+  change();
+  if (body.firstElementChild === first) { ghost?.remove(); return false; }
   body.scrollTop = 0;
 
   if (reduceMotion.matches) {
@@ -843,7 +842,6 @@ function browseTo(dir, fromX = 0) {
   }
   const toH = sheetEl.offsetHeight;
   const timing = { duration: 360, easing: BROWSE_EASE };
-  // Forward moves the content left, back moves it right, like the keys.
   const shift = 28 * dir;
   // The old view is mostly gone before the new one is mostly there, so two
   // full sheets never sit on top of each other for long.
@@ -859,6 +857,32 @@ function browseTo(dir, fromX = 0) {
   ], { ...timing, delay: 60, fill: "backwards" });
   if (Math.abs(toH - fromH) > 1) sheetEl.animate({ height: [`${fromH}px`, `${toH}px`] }, timing);
   return true;
+}
+
+// A change inside one view (a section opening or closing): the sheet eases to
+// its new height instead of jumping.
+let sheetResize = null;
+function resizeSheet(change) {
+  sheetResize?.cancel();
+  const from = sheetEl.offsetHeight;
+  change();
+  const to = sheetEl.offsetHeight;
+  if (!sheet.open || reduceMotion.matches || Math.abs(to - from) < 2) return;
+  sheetResize = sheetEl.animate({ height: [`${from}px`, `${to}px`] }, { duration: 240, easing: BROWSE_EASE });
+}
+
+function browseTo(dir, fromX = 0) {
+  if (!canBrowse()) return false;
+  const order = boardOrder();
+  const next = order[order.indexOf(state.sheetId) + dir];
+  if (!next) return false;
+  return slideSheetContent(dir, () => {
+    state.sheetId = next;
+    sheetArmedRemove = false;
+    sheetMenuOpen = false;
+    readersReveal = null;
+    renderSheet();
+  }, fromX);
 }
 
 onKey("ArrowLeft", (e) => browseKey(e, -1));
@@ -1223,7 +1247,7 @@ function meetingsSection(book) {
   const add = plan
     ? el("button", { class: list.length ? "btn btn-quiet meet-add" : "meet-plan", type: "button", "data-key": "meet-add",
         onclick: () => showMeetView({ kind: "plan", id: null }) },
-        list.length ? "+ Plan a meeting" : "Plan the next meeting")
+        ...(list.length ? ["+ Plan a meeting"] : [svgIcon(ICONS.plus, 16, 1.8), el("span", { text: "Plan the next meeting" })]))
     : null;
   if (!list.length) {
     return el("section", { class: "meet-list", "aria-labelledby": "meet-label" },
@@ -1318,14 +1342,19 @@ function swipeMeetings(node) {
   node.addEventListener("pointercancel", () => { x0 = null; });
 }
 
+// Opening a plan or quote screen moves forward from the details, and leaving it
+// moves back, so the sheet reads as one place with screens in it.
 function showMeetView(view) {
-  state.meetView = view;
-  renderSheet();
-  sheetEl.querySelector("#sheet-body input, #sheet-body textarea, #sheet-body .btn-primary")?.focus({ preventScroll: true });
+  slideSheetContent(1, () => { state.meetView = view; renderSheet(); });
+  // The plan screen's date is already filled in, so focus waits on its title:
+  // a field lit up on arrival would be noise. Writing a quote starts typing.
+  const first = view.kind === "plan"
+    ? sheetEl.querySelector("#sheet-title")
+    : sheetEl.querySelector("#sheet-body input, #sheet-body textarea, #sheet-body .btn-primary");
+  first?.focus({ preventScroll: true });
 }
 function backToMeetings() {
-  state.meetView = null;
-  renderSheet();
+  slideSheetContent(-1, () => { state.meetView = null; renderSheet(); });
 }
 
 // "2026-12-18T19:00" for a datetime-local field, in local time.
@@ -1369,25 +1398,46 @@ function renderPlanSheet(book, view) {
   const d = view.draft;
   view.typing = true;
   const msg = el("p", { class: "field-error meet-msg", role: "status", text: view.error || "" });
-  const seg = (opts, key, cls = "") => el("div", { class: "seg " + cls, role: "group" },
-    ...opts.map(([value, label]) => el("button", { type: "button", "aria-pressed": String(d[key] === value),
-      onclick: () => { d[key] = value; renderPlanSheet(book, view); } }, label)));
+  // One pill slides under the chosen option. Picking changes the draft and the
+  // buttons in place (no redraw), so the pill can travel and focus stays put.
+  const seg = (opts, key, onPick) => {
+    const at = Math.max(0, opts.findIndex(([value]) => value === d[key]));
+    const group = el("div", { class: "seg seg-slide", role: "group", style: `--i: ${at}; --n: ${opts.length}` },
+      el("span", { class: "seg-thumb", "aria-hidden": "true" }),
+      ...opts.map(([value, label], i) => el("button", { type: "button", "aria-pressed": String(d[key] === value),
+        onclick: (e) => {
+          d[key] = value;
+          group.style.setProperty("--i", i);
+          for (const b of group.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === e.currentTarget));
+          onPick?.();
+        } }, label)));
+    return group;
+  };
   const num = (key, label) => el("label", { class: "meet-num" }, label,
     el("input", { type: "number", inputmode: "numeric", min: "1", value: String(d[key] ?? ""),
       oninput: (e) => { d[key] = e.target.value; } }));
 
-  let someone = null;
-  if (d.ask === "task") {
+  // Who has the task: only there when Ask is Someone, and it eases in and out.
+  const someoneSlot = el("div", { class: "meet-someone-slot" });
+  const buildSomeone = (enter) => {
     const people = el("div", { class: "meet-people", role: "group", "aria-label": "Who" });
     const fill = (members) => people.replaceChildren(...members.map((p) => el("button", {
       type: "button", class: "meet-person", "aria-pressed": String(d.member === p.id),
-      onclick: () => { d.member = p.id; renderPlanSheet(book, view); } }, p.name)));
+      onclick: (e) => {
+        d.member = p.id;
+        for (const b of people.children) b.setAttribute("aria-pressed", String(b === e.currentTarget));
+      } }, p.name)));
     if (meetMembers) fill(meetMembers);
     else loadMeetMembers().then((m) => { if (state.meetView === view) fill(m); });
-    someone = el("div", { class: "meet-someone" }, people,
+    return el("div", { class: "meet-someone" + (enter ? " settle-in" : "") }, people,
       el("label", {}, "To do", el("input", { type: "text", maxlength: "80", value: d.text, placeholder: "Lead the talk",
         oninput: (e) => { d.text = e.target.value; } })));
-  }
+  };
+  const showSomeone = () => resizeSheet(() => {
+    someoneSlot.replaceChildren(...(d.ask === "task" ? [buildSomeone(true)] : []));
+  });
+  // Drawn with the screen when it's already chosen; it only eases in when picked.
+  if (d.ask === "task") someoneSlot.append(buildSomeone(false));
 
   let removing = view.removing;
   const remove = editing ? el("button", { class: "btn btn-quiet meet-remove", type: "button", "data-key": "meet-remove",
@@ -1398,14 +1448,14 @@ function renderPlanSheet(book, view) {
 
   byId("sheet-body").replaceChildren(
     el("form", { class: "meet-form", onsubmit: (e) => { e.preventDefault(); saveMeeting(book, editing, view); } },
-      el("h2", { id: "sheet-title", text: editing ? "Meeting" : "Next meeting" }),
+      el("h2", { id: "sheet-title", tabindex: "-1", text: editing ? "Meeting" : "Next meeting" }),
       el("label", {}, "When", el("input", { type: "datetime-local", required: true, value: d.when,
         oninput: (e) => { d.when = e.target.value; } })),
       el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Read" }),
         seg([["pages", "Pages"], ["chapters", "Chapters"]], "unit"),
         el("div", { class: "meet-nums" }, num("from", "From"), num("to", "To"))),
       el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Ask" }),
-        seg([["none", "Nothing"], ["quote", "A quote"], ["task", "Someone"]], "ask", "seg-3"), someone),
+        seg([["none", "Nothing"], ["quote", "A quote"], ["task", "Someone"]], "ask", showSomeone), someoneSlot),
       msg,
       el("div", { class: "form-actions meet-actions" }, remove,
         el("button", { class: "btn btn-quiet", type: "button", onclick: backToMeetings }, "Cancel"),
@@ -1435,18 +1485,14 @@ async function saveMeeting(book, editing, view) {
   view.saving = false;
   if (error) return fail(String(error.message).includes("NOT_ALLOWED") ? "Only moderators can plan meetings." : "Couldn't save. Try again.");
   await loadMeetings();
-  state.meetView = null;
-  render();
-  renderSheet();
+  slideSheetContent(-1, () => { state.meetView = null; render(); renderSheet(); });
 }
 
 async function removeMeeting(book, m, view) {
   const { error } = await db.rpc("remove_session", { p_session: m.id });
   if (error) { view.error = "Couldn't remove it. Try again."; view.removing = false; renderPlanSheet(book, view); return; }
   await loadMeetings();
-  state.meetView = null;
-  render();
-  renderSheet();
+  slideSheetContent(-1, () => { state.meetView = null; render(); renderSheet(); });
 }
 
 // Bring a quote: write yours, and only then read everyone else's.
@@ -1479,8 +1525,10 @@ function renderQuoteSheet(book, view) {
         el("div", { class: "form-actions meet-actions" },
           m.shown ? null : el("button", { class: "btn btn-quiet", type: "button", onclick: () => {
             const own = (view.quotes || []).find((q) => q.mine);
-            Object.assign(view, { editing: true, text: own?.text || "", page: own?.page ?? "" });
-            renderQuoteSheet(book, view);
+            slideSheetContent(1, () => {
+              Object.assign(view, { editing: true, text: own?.text || "", page: own?.page ?? "" });
+              renderQuoteSheet(book, view);
+            });
           } }, "Change yours"),
           el("button", { class: "btn", type: "button", onclick: backToMeetings }, "Done")),
       ),
@@ -1497,9 +1545,11 @@ function renderQuoteSheet(book, view) {
         const { error } = await db.rpc("set_quote", { p_session: m.id, p_text: text, p_page: parseInt(view.page, 10) || null });
         if (error) { view.error = "Couldn't add it. Try again."; renderQuoteSheet(book, view); return; }
         await loadMeetings();
-        Object.assign(view, { editing: false, quotes: null, error: "", typing: false });
-        render();
-        renderSheet();
+        slideSheetContent(1, () => {
+          Object.assign(view, { editing: false, quotes: null, error: "", typing: false });
+          render();
+          renderSheet();
+        });
       } },
       el("h2", { id: "sheet-title", text: "Your quote" }),
       el("label", { class: "quote-field" }, el("span", { class: "sr-only", text: "Quote" }),
@@ -1513,7 +1563,8 @@ function renderQuoteSheet(book, view) {
       msg,
       el("div", { class: "form-actions meet-actions" },
         el("button", { class: "btn btn-quiet", type: "button", onclick: () => {
-          if (m.mine) { view.editing = false; renderQuoteSheet(book, view); } else backToMeetings();
+          if (m.mine) slideSheetContent(-1, () => { view.editing = false; renderQuoteSheet(book, view); });
+          else backToMeetings();
         } }, "Cancel"),
         el("button", { class: "btn btn-primary", type: "submit" }, m.mine ? "Save" : "Add quote")),
     ),
