@@ -1534,7 +1534,6 @@ async function answerRsvp(m, next, sync) {
     // The card behind the screen shows the count too.
     const list = state.meetings;
     if (list[nextMeetingIndex()] === m) document.querySelectorAll(".meet-strip-sub").forEach((n) => { n.textContent = meetStripSub(m, list.indexOf(m), list); });
-    document.querySelectorAll(".mt-counts").forEach((n) => { n.textContent = rsvpCounts(m); });
   };
   apply(prev, next);
   const { error } = await db.rpc("set_rsvp", { p_session: m.id, p_going: next });
@@ -1880,11 +1879,11 @@ function renderMeeting() {
   const hero = el("div", { class: "mt-hero" },
     el("p", { class: "mt-label mt-gold", text: label }),
     el("h1", { id: "meeting-title", class: "mt-date", text: today ? book.title : meetDate.format(when) }),
-    !today ? el("p", { class: "mt-time", text: meetTime.format(when) }) : el("button", { class: "mt-booklink", type: "button", "data-key": "meet-book", onclick: () => swapScreens("book") }, el("span", { text: "About the book" }), chevronIcon()),
-    today && hasRsvp(m) && (m.going || m.cant) ? el("p", { class: "mt-counts", text: rsvpCounts(m) }) : null);
+    !today ? el("p", { class: "mt-time", text: `${meetTime.format(when)} · ${meetRange(m, sel, list)}` }) : el("button", { class: "mt-booklink", type: "button", "data-key": "meet-book", onclick: () => swapScreens("book") }, el("span", { text: "About the book" }), chevronIcon()),
+  );
   const bookLine = today ? null : el("button", { class: "mt-bookline", type: "button", "data-key": "meet-book", "aria-haspopup": "dialog", "aria-label": `${book.title}: open the book`, onclick: () => swapScreens("book") },
     coverNode(book.cover_url, book.title, "cover mt-cover"),
-    el("div", { class: "mt-bookline-text" }, el("p", { class: "mt-label", text: `Meeting ${sel + 1} of ${list.length}` }), el("p", { class: "mt-book", text: book.title })),
+    el("p", { class: "mt-book mt-bookline-text", text: book.title }),
     chevronIcon());
 
   // Pages: where this meeting sits in the book. Each piece is a meeting you can tap.
@@ -1896,7 +1895,8 @@ function renderMeeting() {
       style: `flex-grow: ${Math.max(1, x.to_n - meetFrom(x, i, list) + 1)}`, onclick: () => pickMeeting(i),
     }, el("span", { class: "mt-seg-bar" }),
     el("span", { class: "mt-seg-label" }, ...(few ? [`Meeting ${i + 1}`, el("br"), shortRange(x, i, list)] : [String(i + 1)])))));
-  const pages = el("div", { class: "mt-pages" }, el("p", { class: "mt-range", text: meetRange(m, sel, list) }), track);
+  const pages = el("div", { class: "mt-pages" }, track,
+    el("p", { class: "mt-track-cap" }, `Meeting ${sel + 1} of ${list.length}`, today ? ` · ${meetRange(m, sel, list)}` : null));
 
   const extras = meetDetailExtras.map((extra) => extra(m, sel)).filter(Boolean);
 
@@ -2026,15 +2026,12 @@ function quoteDeck(m) {
   const prev = el("button", { class: "mdeck-arrow", type: "button", "aria-label": "Previous quote", onclick: () => set(ix - 1) }, svgIcon(ICONS.back, 18, 1.8));
   const next = el("button", { class: "mdeck-arrow pri", type: "button", "aria-label": "Next quote", onclick: () => set(ix + 1) }, svgIcon("M6 3.5L10.5 8 6 12.5", 18, 1.8));
   const count = el("span", { class: "mt-count", "aria-hidden": "true" });
-  const rowsEls = quotes.map((q, k) => el("button", { class: "mq-row", type: "button", onclick: () => { set(k); stage.scrollIntoView({ block: "nearest", behavior: reduceMotion.matches ? "auto" : "smooth" }); } },
-    el("b", { text: q.mine ? "You" : q.name }), el("span", { class: "mq-row-text", text: `“${q.text}”` }), el("span", { class: "mq-row-page", text: q.page ? `p. ${q.page}` : "" })));
 
   function set(k) {
     ix = Math.min(Math.max(k, 0), n - 1);
     state.quoteIx = ix;
     cards.forEach((c, j) => { c.classList.toggle("on", j === ix); c.classList.toggle("past", j < ix); c.setAttribute("aria-hidden", String(j !== ix)); });
     dots.forEach((d, j) => d.classList.toggle("on", j === ix));
-    rowsEls.forEach((r, j) => r.classList.toggle("on", j === ix));
     prev.disabled = ix === 0;
     next.disabled = ix === n - 1;
     count.textContent = `${ix + 1} of ${n}`;
@@ -2053,10 +2050,9 @@ function quoteDeck(m) {
   if (enter) { prev.disabled = next.disabled = true; requestAnimationFrame(() => requestAnimationFrame(() => set(ix))); } else set(ix);
   return [
     el("section", { class: "mdeck", "aria-label": "Quotes" },
-      el("div", { class: "mdeck-head" }, el("h2", { class: "mt-label", text: "The quotes" }), count),
+      el("div", { class: "mdeck-head" }, el("h2", { class: "mt-label", text: n === 1 ? "The quote" : "The quotes" }), n > 1 ? count : null),
       stage,
-      el("div", { class: "mdeck-nav" }, prev, el("div", { class: "mdeck-dots" }, ...dots), next)),
-    el("section", { class: "mt-card mq-rows", "aria-label": `All ${n} quotes` }, ...rowsEls),
+      n > 1 ? el("div", { class: "mdeck-nav" }, prev, el("div", { class: "mdeck-dots" }, ...dots), next) : null),
   ];
 }
 
