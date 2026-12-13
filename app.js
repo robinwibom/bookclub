@@ -1559,6 +1559,40 @@ function planDefaults(book, editing) {
   };
 }
 
+// Repeat: plan a run of meetings in one go. Nothing is stored about the
+// repeat; each meeting is saved as an ordinary one. [value, label, days apart]
+const REPEATS = [["once", "Once", 0], ["weekly", "Weekly", 7], ["every2", "2 weeks", 14], ["every4", "4 weeks", 28]];
+const REPEAT_SAID = { weekly: "Weekly", every2: "Every other week", every4: "Every 4 weeks" };
+const REPEAT_LONG = { weekly: "Every week", every2: "Every other week", every4: "Every 4 weeks" };
+
+// The meetings a draft asks for: From and To describe the first, each later
+// one reads the same amount right after the one before. With the page count
+// known, the last one ends on the book's last page. Returns { rows, count,
+// max } or { hint } when the draft can't be spread out yet.
+function planRun(book, d) {
+  const days = REPEATS.find(([v]) => v === d.repeat)?.[2];
+  const when = d.when ? new Date(d.when) : null;
+  const last = state.meetings[state.meetings.length - 1];
+  const from = parseInt(d.from, 10) || (last && last.unit === d.unit ? last.to_n + 1 : 1);
+  const to = parseInt(d.to, 10);
+  if (!days || !when || Number.isNaN(+when)) return { hint: "Pick a day and time to see the dates." };
+  if (!to || to < from) return { hint: `Say which ${d.unit === "chapters" ? "chapter" : "page"} to read to.` };
+  const size = to - from + 1;
+  const known = d.unit === "pages" && book.pages > 0 ? book.pages : 0;
+  const fit = known ? Math.ceil((known - from + 1) / size) : 12;
+  if (known && fit < 2) return { hint: "That already reaches the end of the book." };
+  const max = Math.min(12, fit);
+  const count = Math.min(max, Math.max(2, d.count || (known ? fit : 4)));
+  // Whole days on the local date, so 19:00 stays 19:00 across a clock change.
+  const rows = Array.from({ length: count }, (_, i) => {
+    const start = from + i * size;
+    const end = known && i === count - 1 ? known : start + size - 1;
+    return { at: new Date(when.getFullYear(), when.getMonth(), when.getDate() + i * days, when.getHours(), when.getMinutes()),
+      unit: d.unit, from_n: start, to_n: end, end: Boolean(known) && i === count - 1 };
+  });
+  return { rows, count, max };
+}
+
 // Plan a meeting, or change one.
 function renderPlanSheet(book, view) {
   const list = state.meetings;
@@ -1566,6 +1600,7 @@ function renderPlanSheet(book, view) {
   if (view.id && !editing) { backToMeetings(); return; }
   if (!view.draft) view.draft = planDefaults(book, editing);
   const d = view.draft;
+  if (!editing) d.repeat ||= "once";
   view.typing = true;
   const msg = el("p", { class: "field-error meet-msg", role: "status", text: view.error || "" });
   // One pill slides under the chosen option. Picking changes the draft and the
@@ -1609,8 +1644,9 @@ function renderPlanSheet(book, view) {
         say("");
         if (key === "from" && planFollow(d, book)) nums.to.value = d.to;
         bounds();
+        showRun();
       },
-      onchange: key === "to" ? () => { say(planSettleTo(d, book)); nums.to.value = d.to; } : null,
+      onchange: key === "to" ? () => { say(planSettleTo(d, book)); nums.to.value = d.to; showRun(); } : null,
       onfocus: key === "to" ? (e) => { e.target.select(); fresh = true; } : null,
       onmouseup: key === "to" ? (e) => { if (fresh) e.preventDefault(); fresh = false; } : null }));
   // Pages and chapters count differently: a new meeting starts over in the new unit.
@@ -1626,6 +1662,72 @@ function renderPlanSheet(book, view) {
     }
     bounds();
   };
+  // Repeat: the dates and pages of every meeting, worked out from the draft.
+  // Typing only rewrites the text in the rows; rows ease in when you pick
+  // Repeat or change How many, never on a keystroke.
+  const runSlot = el("div", { class: "meet-run-slot" });
+  const saveBtn = el("button", { class: "btn btn-primary", type: "submit", disabled: view.saving || null }, "Save");
+  let run = null;
+  const buildRun = (enter) => {
+    const head = el("p", { class: "meet-run-head", "aria-live": "polite" });
+    const shown = el("span", { class: "meet-count" });
+    const step = (by, label, sign) => el("button", { type: "button", class: "meet-step-btn", "aria-label": label, text: sign,
+      onclick: () => {
+        const now = planRun(book, d);
+        if (!now.rows) return;
+        const to = now.count + by;
+        if (to < 2 || to > now.max) return;
+        d.count = to;
+        showRun(true);
+      } });
+    const less = step(-1, "Fewer meetings", "\u2212"), more = step(1, "More meetings", "+");
+    const list = el("ol", { class: "meet-run-list" });
+    const note = el("p", { class: "meet-run-note", text: "The task is for the first meeting." });
+    run = { head, shown, less, more, list, note,
+      node: el("div", { class: "meet-run" + (enter ? " settle-in" : "") },
+        el("div", { class: "meet-how" }, el("span", { class: "meet-field-label", text: "How many" }),
+          el("div", { class: "meet-stepper" }, less, shown, more)),
+        head, list, note) };
+    return run.node;
+  };
+  const showRun = (enter = false, inside = false) => {
+    if (!run) return;
+    const plan = planRun(book, d);
+    const rows = plan.rows || [];
+    const fill = () => {
+      run.head.textContent = plan.rows ? `${REPEAT_SAID[d.repeat]}, ${plan.count} meetings` : plan.hint;
+      run.shown.textContent = plan.rows ? String(plan.count) : "\u2013";
+      run.less.setAttribute("aria-disabled", String(!plan.rows || plan.count <= 2));
+      run.more.setAttribute("aria-disabled", String(!plan.rows || plan.count >= plan.max));
+      run.note.hidden = !(plan.rows && d.ask === "task");
+      saveBtn.textContent = plan.rows ? `Plan ${plan.count} meetings` : "Save";
+      while (run.list.children.length > rows.length) run.list.lastChild.remove();
+      rows.forEach((r, i) => {
+        let li = run.list.children[i];
+        if (!li) {
+          li = el("li", { class: "meet-run-row" + (enter ? " settle-in" : "") }, el("span", { class: "meet-run-when" }), el("span", { class: "meet-run-range" }));
+          run.list.append(li);
+        }
+        const when = `${meetDate.format(r.at)} \u00b7 ${meetTime.format(r.at)}`;
+        const range = meetRange(r, 0, [r]) + (r.end ? " \u00b7 the end" : "");
+        if (li.firstChild.textContent !== when) li.firstChild.textContent = when;
+        if (li.lastChild.textContent !== range) li.lastChild.textContent = range;
+      });
+    };
+    if (inside || run.list.children.length === rows.length) fill(); else resizeSheet(fill);
+  };
+  // Choosing Repeat opens the stepper and list; Once closes them again.
+  const pickRepeat = () => resizeSheet(() => {
+    if (d.repeat === "once") { run = null; saveBtn.textContent = "Save"; runSlot.replaceChildren(); return; }
+    // An empty To is filled in (about a quarter of the book), so there is something to spread out.
+    if (!parseInt(d.to, 10) && d.unit === "pages" && book.pages > 0) {
+      const from = parseInt(d.from, 10) || 1;
+      d.to = String(Math.min(book.pages, from - 1 + Math.ceil(book.pages / 4)));
+      nums.to.value = d.to;
+    }
+    if (!run) runSlot.replaceChildren(buildRun(true));
+    showRun(true, true);
+  });
 
   // Who has the task: only there when Ask is Someone, and it eases in and out.
   const someoneSlot = el("div", { class: "meet-someone-slot" });
@@ -1649,6 +1751,10 @@ function renderPlanSheet(book, view) {
   // Drawn with the screen when it's already chosen; it only eases in when picked.
   if (d.ask === "task") someoneSlot.append(buildSomeone(false));
 
+  // The short labels fit four across; the buttons say the whole thing to a screen reader.
+  const repeatSeg = seg(REPEATS.map(([v, label]) => [v, label]), "repeat", pickRepeat);
+  repeatSeg.querySelectorAll("button").forEach((b, i) => { if (i) b.setAttribute("aria-label", REPEAT_LONG[REPEATS[i][0]]); });
+
   let removing = view.removing;
   const remove = editing ? el("button", { class: "btn btn-quiet meet-remove", type: "button", "data-key": "meet-remove",
     onclick: () => {
@@ -1660,19 +1766,22 @@ function renderPlanSheet(book, view) {
     el("form", { class: "meet-form", onsubmit: (e) => { e.preventDefault(); saveMeeting(book, editing, view); } },
       el("h2", { id: "sheet-title", tabindex: "-1", text: editing ? "Meeting" : "Next meeting" }),
       el("label", {}, "When", el("input", { type: "datetime-local", required: true, value: d.when,
-        oninput: (e) => { d.when = e.target.value; } })),
+        oninput: (e) => { d.when = e.target.value; showRun(); } })),
+      editing ? null : el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Repeat" }), repeatSeg),
       el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Read" }),
-        seg([["pages", "Pages"], ["chapters", "Chapters"]], "unit", unitPicked),
-        el("div", { class: "meet-nums" }, num("from", "From"), num("to", "To")), hint),
+        seg([["pages", "Pages"], ["chapters", "Chapters"]], "unit", () => { unitPicked(); showRun(); }),
+        el("div", { class: "meet-nums" }, num("from", "From"), num("to", "To")), hint, runSlot),
       el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Ask" }),
-        seg([["none", "Nothing"], ["quote", "A quote"], ["task", "Someone"]], "ask", showSomeone), someoneSlot),
+        seg([["none", "Nothing"], ["quote", "A quote"], ["task", "Someone"]], "ask", () => { showSomeone(); showRun(); }), someoneSlot),
       msg,
       el("div", { class: "form-actions meet-actions" }, remove,
         el("button", { class: "btn btn-quiet", type: "button", onclick: backToMeetings }, "Cancel"),
-        el("button", { class: "btn btn-primary", type: "submit", disabled: view.saving || null }, "Save")),
+        saveBtn),
     ),
   );
   bounds();
+  // Drawn with the screen when Repeat is already chosen (after a failed save).
+  if (!editing && d.repeat !== "once") { runSlot.append(buildRun(false)); showRun(); }
 }
 
 async function saveMeeting(book, editing, view) {
@@ -1688,14 +1797,36 @@ async function saveMeeting(book, editing, view) {
   view.error = "";
   view.saving = true;
   renderPlanSheet(book, view);
-  const { error } = await db.rpc("save_session", {
-    p_session: editing?.id ?? null, p_book: book.id, p_meets_at: when.toISOString(), p_unit: d.unit,
-    p_from: from, p_to: to, p_ask: d.ask, p_ask_member: d.ask === "task" ? d.member : null,
-    p_ask_text: d.ask === "task" ? d.text.trim() || null : null,
+  const save = (row, first) => db.rpc("save_session", {
+    p_session: editing?.id ?? null, p_book: book.id, p_meets_at: row.at.toISOString(), p_unit: d.unit,
+    p_from: row.from, p_to: row.to, p_ask: first ? d.ask : d.ask === "quote" ? "quote" : "none",
+    p_ask_member: first && d.ask === "task" ? d.member : null,
+    p_ask_text: first && d.ask === "task" ? d.text.trim() || null : null,
   });
+  const run = !editing && d.repeat !== "once" ? planRun(book, d) : null;
+  // A run goes one meeting at a time through the same rpc. If one fails, the
+  // meetings that did save are on the list, so a retry only plans the missing ones.
+  const rows = run?.rows || [{ at: when, from, to }];
+  const have = (r) => state.meetings.some((m) => +new Date(m.meets_at) === +r.at && m.unit === d.unit && m.to_n === r.to_n);
+  let error = null, done = 0;
+  for (const [i, r] of rows.entries()) {
+    if (run && have(r)) { done++; continue; }
+    ({ error } = await save(run ? { at: r.at, from: r.from_n, to: r.to_n } : r, i === 0));
+    if (error) break;
+    done++;
+  }
   view.saving = false;
-  if (error) return fail(String(error.message).includes("NOT_ALLOWED") ? "Only moderators can plan meetings." : "Couldn't save. Try again.");
+  if (error) {
+    if (run) { await loadMeetings(); done = rows.filter(have).length; }
+    if (run && done) return fail(`Planned ${done} of ${rows.length}. Try again to plan the rest.`);
+    return fail(String(error.message).includes("NOT_ALLOWED") ? "Only moderators can plan meetings." : "Couldn't save. Try again.");
+  }
   await loadMeetings();
+  if (run) {
+    const first = state.meetings.findIndex((m) => +new Date(m.meets_at) === +rows[0].at);
+    if (first >= 0) state.meetSel = first;
+    toast(`Planned ${rows.length} meetings`);
+  }
   slideSheetContent(-1, () => { state.meetView = null; render(); renderSheet(); });
 }
 
