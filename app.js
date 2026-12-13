@@ -4317,7 +4317,19 @@ const joinEl = byId("join");
 let flow = null; // { mode: "code" | "invite" | "profile" | "create" | "signin", code, preview, colour, symbol }
 let afterJoin = null;
 
-function joinMessage(text, isError = false) {
+// A field that caused an error gets a red outline that fades in and then out.
+function flagField(...ids) {
+  for (const id of ids.flat()) {
+    const i = byId(id);
+    if (!i) continue;
+    i.classList.remove("flag");
+    void i.offsetWidth;
+    i.classList.add("flag");
+    i.addEventListener("animationend", () => i.classList.remove("flag"), { once: true });
+  }
+}
+function joinMessage(text, isError = false, ...fields) {
+  if (isError) flagField(...fields);
   const m = byId("join-msg");
   const wrap = m.closest(".join-msg-wrap");
   // Hints and a change of step settle at once; only an error eases open.
@@ -4377,31 +4389,27 @@ function renderFlow() {
     body.replaceChildren(field("Invite code", el("input", { id: "join-code", maxlength: "60", autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "k7m2xq9p", value: f.code || "" })));
     joinMessage("Ask your friends for an invite code.");
   } else if (f.mode === "invite") {
+    // Two steps for someone without an account: username and PIN (a new username makes an account,
+    // an existing one signs in), then the name they go by in this club.
     const p = f.preview;
-    title.textContent = p.member ? p.name : `Join ${p.name}`;
-    ok.textContent = p.member ? "Open" : "Join";
+    const first = !p.member && !signedIn;
+    title.textContent = p.member ? p.name : first ? `Join ${p.name}` : "What do your friends call you?";
+    ok.textContent = p.member ? "Open" : first ? "Continue" : "Join";
     body.replaceChildren(...[
       el("div", { class: "invite-tile", style: `--club: ${clubColour(p)}` }, bannerArt(p, 48),
         el("span", { class: "club-tile-text" }, clubBadge(p, 40, "club-badge ringed"),
           el("span", { class: "club-tile-words" },
             el("span", { class: "club-tile-name", text: p.name }),
             el("span", { class: "club-tile-sub", text: clubSub(p) })))),
-      p.member || signedIn ? null : field("Username", usernameInput("join-username")),
-      p.member || signedIn ? null : field("4-digit PIN", pinInput("join-pin")),
-      p.member ? null : field("Your name here", nameInput("join-name", signedIn ? p.my_name || "" : "")),
-      // A username that already exists signs in with its PIN and joins; a new one makes an account.
-      p.member || signedIn ? null : el("button", { class: "btn btn-quiet", type: "button", "data-key": "join-forgot", onclick: () => {
+      first ? field("Username", usernameInput("join-username")) : null,
+      first ? field("4-digit PIN", pinInput("join-pin")) : null,
+      !p.member && !first ? field("Your name", nameInput("join-name", p.my_name || "")) : null,
+      first ? el("button", { class: "btn btn-quiet", type: "button", "data-key": "join-forgot", onclick: () => {
         flow = { mode: "forgot" };
         renderFlow();
         joinEl.querySelector("input")?.focus();
-      } }, "Forgot PIN?"),
+      } }, "Forgot PIN?") : null,
     ].filter(Boolean));
-    if (!p.member && !signedIn) {
-      // The name you go by here follows the username until you type your own.
-      const u = byId("join-username"), n = byId("join-name");
-      u.addEventListener("input", () => { if (!n.dataset.touched) n.value = u.value; });
-      n.addEventListener("input", () => { n.dataset.touched = "1"; });
-    }
   } else if (f.mode === "profile") {
     // Step one of starting a club: who you are. The club comes next.
     title.textContent = "Create your profile";
@@ -4454,7 +4462,7 @@ async function openJoinFlow(mode, { code = "" } = {}) {
   flow = { mode, code, colour: CLUB_COLOURS[1], symbol: "book", myName: mode === "myname" ? state.clubs[0]?.name_here || "" : "" };
   if (mode === "invite") {
     const ok = await loadPreview(code);
-    if (!ok) { flow.mode = "code"; renderFlow(); joinMessage(previewLimited ? FLOW_ERRORS.RATE_LIMITED : "That invite doesn't work anymore. Ask for a new link.", true); }
+    if (!ok) { flow.mode = "code"; renderFlow(); joinMessage(previewLimited ? FLOW_ERRORS.RATE_LIMITED : "That invite doesn't work anymore. Ask for a new link.", true, "join-code"); }
   } else renderFlow();
   if (!joinEl.open) joinEl.showModal();
   joinEl.querySelector("input")?.focus();
@@ -4486,6 +4494,11 @@ const lockedText = (min) => {
   const t = !min ? "a while" : min >= 1440 ? "24 hours" : min > 60 ? `${Math.ceil(min / 60)} hours` : min === 60 ? "1 hour" : `${min} minutes`;
   return `Too many wrong PINs. Wait ${t} and try again.`;
 };
+const ERROR_FIELDS = {
+  NAME_TAKEN: "join-name", BAD_YOUR_NAME: "join-name", BAD_NAME: "create-name",
+  USERNAME_TAKEN: "join-username", BAD_USERNAME: "join-username", BAD_PIN: "join-pin",
+  WRONG_USERNAME_OR_PIN: ["join-username", "join-pin"], LOCKED: ["join-username", "join-pin"], BAD_CODE: "join-code",
+};
 const FLOW_ERRORS = {
   NAME_TAKEN: "Unfortunately, that name is taken.",
   WRONG_USERNAME_OR_PIN: "That username and PIN don't match. Check both and try again.",
@@ -4500,6 +4513,13 @@ const FLOW_ERRORS = {
   TOO_MANY_CLUBS: "You can be in up to 3 clubs. Leave one first.",
 };
 
+// A new username makes an account; one that exists signs in with its PIN.
+async function signInOrUp(username, pin) {
+  const made = await db.rpc("create_account", { p_username: username, p_pin: pin });
+  if (made.data?.error !== "USERNAME_TAKEN") return made;
+  return db.rpc("claim_member", { p_username: username, p_pin: pin });
+}
+
 byId("join-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = flow;
@@ -4512,17 +4532,17 @@ byId("join-form").addEventListener("submit", async (e) => {
     // A pasted link works as well as the code itself.
     const raw = val("join-code");
     const code = (raw.match(/[?&]join=([a-z0-9]+)/i)?.[1] || raw).toLowerCase();
-    if (!code) { joinMessage("Add the code first.", true); return; }
+    if (!code) { joinMessage("Add the code first.", true, "join-code"); return; }
     btn.disabled = true;
     const ok = await loadPreview(code);
     btn.disabled = false;
-    if (!ok) joinMessage(previewLimited ? FLOW_ERRORS.RATE_LIMITED : FLOW_ERRORS.BAD_CODE, true);
+    if (!ok) previewLimited ? joinMessage(FLOW_ERRORS.RATE_LIMITED, true) : joinMessage(FLOW_ERRORS.BAD_CODE, true, "join-code");
     else joinEl.querySelector("input")?.focus();
     return;
   }
   if (f.mode === "invite" && f.preview.member) { joinEl.close(); await openClubBySlug(f.preview.slug); return; }
   if (f.mode === "forgot") {
-    if (!USERNAME_RE.test(username)) { joinMessage(FLOW_ERRORS.BAD_USERNAME, true); byId("join-username").focus(); return; }
+    if (!USERNAME_RE.test(username)) { joinMessage(FLOW_ERRORS.BAD_USERNAME, true, "join-username"); byId("join-username").focus(); return; }
     btn.disabled = true;
     const { data, error } = await db.rpc("request_pin_reset", { p_username: username });
     btn.disabled = false;
@@ -4534,34 +4554,36 @@ byId("join-form").addEventListener("submit", async (e) => {
   if (f.mode === "forgot-sent") { afterJoin = null; joinEl.close(); return; }
   if (f.mode === "myname") {
     const name = val("join-name");
-    if (!name) { joinMessage("Add your name first.", true); byId("join-name").focus(); return; }
+    if (!name) { joinMessage("Add your name first.", true, "join-name"); byId("join-name").focus(); return; }
     flow = { mode: "create", myName: name, colour: CLUB_COLOURS[1], symbol: "book" };
     renderFlow();
     joinEl.querySelector("input")?.focus();
     return;
   }
-  if (f.mode === "create" && !val("create-name")) { joinMessage("Give the club a name first.", true); byId("create-name").focus(); return; }
-  if (needPin && !USERNAME_RE.test(username)) { joinMessage(FLOW_ERRORS.BAD_USERNAME, true); byId("join-username").focus(); return; }
-  if (needPin && !/^\d{4}$/.test(val("join-pin"))) { joinMessage(FLOW_ERRORS.BAD_PIN, true); byId("join-pin").focus(); return; }
+  if (f.mode === "create" && !val("create-name")) { joinMessage("Give the club a name first.", true, "create-name"); byId("create-name").focus(); return; }
+  if (needPin && !USERNAME_RE.test(username)) { joinMessage(FLOW_ERRORS.BAD_USERNAME, true, "join-username"); byId("join-username").focus(); return; }
+  if (needPin && !/^\d{4}$/.test(val("join-pin"))) { joinMessage(FLOW_ERRORS.BAD_PIN, true, "join-pin"); byId("join-pin").focus(); return; }
+  if (f.mode === "invite" && !needPin && !f.preview.member && !val("join-name")) { joinMessage("Add your name first.", true, "join-name"); byId("join-name").focus(); return; }
 
   btn.disabled = true;
   const pin = needPin ? val("join-pin") : null;
   const { data, error } =
     f.mode === "profile" ? await db.rpc("create_account", { p_username: username, p_pin: pin })
-    : f.mode === "invite" ? await db.rpc("join_or_sign_in", { p_code: f.code, p_name: val("join-name") || null, p_pin: pin, p_username: needPin ? username : null })
+    : f.mode === "invite" ? (needPin ? await signInOrUp(username, pin) : await db.rpc("join_club", { p_code: f.code, p_name: val("join-name"), p_pin: null, p_username: null }))
     : f.mode === "create" ? await db.rpc("create_club", { p_name: val("create-name"), p_colour: f.colour, p_symbol: f.symbol, p_display_name: f.myName || null, p_pin: pin, p_username: needPin ? username : null })
     : await db.rpc("claim_member", { p_username: username, p_pin: pin });
   btn.disabled = false;
   if (error || !data) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
   if (!data.ok) {
     const why = data.error === "LOCKED" ? lockedText(data.minutes) : FLOW_ERRORS[data.error] || "Something went wrong. Try again.";
-    if (data.signed_in) {
-      // The PIN opened an existing account but the club said no (name taken, three clubs already).
-      // This phone is signed in now, so show the rest of the form as for someone signed in.
-      await loadClubs().catch(() => {});
-      await loadPreview(f.code);
-    }
-    joinMessage(why, true);
+    joinMessage(why, true, ERROR_FIELDS[data.error] || []);
+    return;
+  }
+  if (f.mode === "invite" && needPin) {
+    // Signed in or signed up. On to your name in this club.
+    await loadClubs().catch(() => {});
+    if (!(await loadPreview(f.code))) { flow = { mode: "code" }; renderFlow(); joinMessage("That invite doesn't work anymore. Ask for a new link.", true, "join-code"); return; }
+    joinEl.querySelector("input")?.focus();
     return;
   }
   if (f.mode === "profile") {

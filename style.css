@@ -795,6 +795,13 @@ body.has-topbar { padding-bottom: 96px; }
 .join { width: min(420px, calc(100vw - 32px)); }
 .join form { display: flex; flex-direction: column; }
 .join form > * + * { margin-top: 14px; }
+/* A field that caused an error: a red outline fades in, then out. */
+.join input { --flag-base: transparent; }
+.join input:focus { --flag-base: var(--focus); }
+.join input.flag { outline: 2px solid var(--flag-base); outline-offset: 0; animation: field-flag 1100ms var(--ease-out); }
+@keyframes field-flag { 0% { outline-color: var(--flag-base); } 14% { outline-color: #b3261e; } 100% { outline-color: var(--flag-base); } }
+@media (prefers-color-scheme: dark) { [data-theme="paper"] .join input.flag { animation-name: field-flag-dark; } }
+@keyframes field-flag-dark { 0% { outline-color: var(--flag-base); } 14% { outline-color: #f0907e; } 100% { outline-color: var(--flag-base); } }
 .join .confirm-actions { margin-top: 18px; }
 /* The message line takes no room until it has something to say, then eases open, so a dialog
    with nothing to report has no blank gap above its buttons. */
