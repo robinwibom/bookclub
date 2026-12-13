@@ -2064,3 +2064,20 @@ html.club-link #club-main[hidden] { display: block !important; }
 .banner-art canvas.banner-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .crop-foot { justify-content: space-between; }
 .crop-foot .btn-quiet { margin-left: -10px; }
+
+/* Forgot PIN requests, Admin */
+.pin-requests { margin: 0 0 18px; }
+.pin-request { display: flex; flex-direction: column; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.pin-request-text { margin: 0; font-size: 14px; line-height: 20px; color: var(--ink-2); }
+.pin-request-text strong { color: var(--ink); }
+.pin-request-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.forgot-sent { min-height: 0; font-size: 15px; line-height: 22px; color: var(--ink-2); }
+.admin-card { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px; margin: 0 0 18px; border: 1px solid var(--line); border-radius: 14px; }
+.admin-card .field-inline { align-self: stretch; }
+.admin-name { font-size: 17px; color: var(--ink); overflow-wrap: anywhere; }
+.admin-temp { font-size: 34px; font-weight: 600; letter-spacing: 0.3em; font-variant-numeric: tabular-nums; color: var(--ink); user-select: all; }
+.admin-list { list-style: none; margin: 0; padding: 0; align-self: stretch; }
+.admin-row, .admin-club { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.admin-row-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.admin-club { flex-direction: column; align-items: flex-start; gap: 2px; }
+.btn.armed { background: #f7e1dc; color: #b3261e; }

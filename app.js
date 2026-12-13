@@ -18,6 +18,9 @@ const skeletons = Object.fromEntries(["reading", "board"].map((id) => [id, [...b
 const state = {
   me: null,          // this browser's anonymous user id
   account: null,     // this browser's account id, once it has joined or started a club
+  isAdmin: undefined,  // whether this account is the service admin, asked once for Profile
+  adminUntil: 0,       // until when the Admin screen stays open after the PIN was re-entered (ms)
+  pinChecked: false,   // whether a temporary PIN has been looked for since this account appeared
   username: undefined, // your own username, loaded once for Profile (null: none yet)
   profile: { colour: null, photo: null }, // your own avatar: a chosen colour (null: picked from your id) and a photo URL
   clubs: [],         // every club this account is in (my_clubs), with your name and role there
@@ -2979,6 +2982,11 @@ async function loadClubs() {
   if (error) throw error;
   rememberClubs(data);
   applyClubs(data);
+  // A temporary PIN from the admin has to be replaced, also when the page is reopened later.
+  if (state.account && !state.pinChecked) {
+    state.pinChecked = true;
+    db.rpc("must_change_pin").then(({ data: must }) => { if (must === true) openForcedPin(); });
+  }
 }
 
 function applyClubs(data) {
@@ -3298,6 +3306,7 @@ function renderFlow() {
   const ok = byId("join-ok");
   joinMessage("");
   byId("join-cancel").textContent = "Cancel";
+  byId("join-cancel").hidden = false;
   if (f.mode === "code") {
     title.textContent = "Join a club";
     ok.textContent = "Continue";
@@ -3354,10 +3363,25 @@ function renderFlow() {
     ok.textContent = "Done";
     byId("join-cancel").textContent = "Skip";
     body.replaceChildren(field(`What should ${f.clubName} call you?`, nameInput("join-name", f.myName || "")));
+  } else if (f.mode === "forgot") {
+    title.textContent = "Forgot your PIN?";
+    ok.textContent = "Ask my organisers";
+    body.replaceChildren(field("Username", usernameInput("join-username")));
+    joinMessage("We ask the organisers of your clubs to check it's you. Once one confirms, the admin sends you a temporary PIN.");
+  } else if (f.mode === "forgot-sent") {
+    title.textContent = "Forgot your PIN?";
+    ok.textContent = "Done";
+    byId("join-cancel").hidden = true;
+    body.replaceChildren(el("p", { class: "join-msg forgot-sent", text: "If that account exists, its organisers have been asked. Once one confirms it's you, the admin sends you a temporary PIN, and you choose your own when you sign in." }));
   } else {
     title.textContent = "Welcome back";
     ok.textContent = "Sign in";
-    body.replaceChildren(field("Username", usernameInput("join-username")), field("4-digit PIN", pinInput("join-pin")));
+    body.replaceChildren(field("Username", usernameInput("join-username")), field("4-digit PIN", pinInput("join-pin")),
+      el("button", { class: "btn btn-quiet", type: "button", "data-key": "join-forgot", onclick: () => {
+        flow = { mode: "forgot" };
+        renderFlow();
+        joinEl.querySelector("input")?.focus();
+      } }, "Forgot PIN?"));
     joinMessage("Your username, not the name you go by in a club. It's in Profile on a phone you're already signed in on.");
   }
 }
@@ -3432,6 +3456,17 @@ byId("join-form").addEventListener("submit", async (e) => {
     return;
   }
   if (f.mode === "invite" && f.preview.member) { joinEl.close(); await openClubBySlug(f.preview.slug); return; }
+  if (f.mode === "forgot") {
+    if (!USERNAME_RE.test(username)) { joinMessage(FLOW_ERRORS.BAD_USERNAME, true); byId("join-username").focus(); return; }
+    btn.disabled = true;
+    const { data, error } = await db.rpc("request_pin_reset", { p_username: username });
+    btn.disabled = false;
+    if (error || !data?.ok) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
+    flow = { mode: "forgot-sent" };
+    renderFlow();
+    return;
+  }
+  if (f.mode === "forgot-sent") { afterJoin = null; joinEl.close(); return; }
   if (f.mode === "yourname") {
     const name = val("join-name");
     if (!name) { joinMessage("Add your name first.", true); byId("join-name").focus(); return; }
@@ -3470,6 +3505,7 @@ byId("join-form").addEventListener("submit", async (e) => {
   joinEl.close();
   flow = null;
   await loadClubs().catch(() => {});
+  if (data.must_change_pin) { state.pinChecked = true; openForcedPin(); }
   if (data.slug) await openClubBySlug(data.slug);
   else if (state.club) await load().catch(() => {});
   const action = afterJoin;
@@ -3658,7 +3694,7 @@ const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   return false;
 });
 const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", organiser: "Organiser" };
-const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", invite: "menu", crop: "settings" };
+const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", invite: "menu", crop: "settings", admin: "profile" };
 let clubTab = "profile";
 let crop = null; // the photo being framed in Club settings, see openCrop
 let clubMembers = [];
@@ -3670,7 +3706,7 @@ function setClubTab(tab) {
   if (tab !== "crop" && crop) { crop.done(); crop = null; }
   clubTab = tab;
   byId("club-title").textContent = {
-    profile: "Profile", menu: state.club?.name || "", members: "Members", history: "History", settings: "Club settings", invite: "Invite",
+    profile: "Profile", admin: "Admin", menu: state.club?.name || "", members: "Members", history: "History", settings: "Club settings", invite: "Invite",
     crop: crop?.key === "badge" ? "Badge photo" : "Banner photo",
   }[tab];
   byId("club-back").hidden = !TAB_PARENT[tab];
@@ -3705,6 +3741,7 @@ function goTo(tab) {
     byId("club-body").replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
     (tab === "members" ? loadMembers() : loadHistory());
   } else if (tab === "invite") renderInvite();
+  else if (tab === "admin") renderAdmin();
   else if (tab === "settings") { clubDraft = null; renderSettings(); }
   byId("club-back").focus({ preventScroll: true });
 }
@@ -3832,6 +3869,11 @@ function renderProfile() {
     db.rpc("my_username").then(({ data }) => { state.username = data || null; usernameText.textContent = state.username || ""; });
   }
 
+  if (state.isAdmin === undefined) {
+    state.isAdmin = false;
+    db.rpc("is_admin").then(({ data }) => { if (data === true) { state.isAdmin = true; if (clubTab === "profile" && !state.club) renderProfile(); } });
+  }
+
   byId("club-body").replaceChildren(...[
     el("div", { class: "profile-hero" }),
     el("div", { class: "member-field" },
@@ -3845,6 +3887,7 @@ function renderProfile() {
       el("span", { class: "member-label", text: "PIN" }),
       pinOpen ? el("div", { class: "member-pin settle-in" }, oldPin, newPin, pinSave) : pinOpenBtn,
       pinOpen ? pinMsg : null),
+    state.isAdmin ? el("div", { class: "club-navs" }, navRow("admin", "Admin", ICONS.person)) : null,
     el("div", { class: "club-foot" },
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "log-out", onclick: logOut }, "Log out")),
   ].filter(Boolean));
@@ -4005,11 +4048,195 @@ async function logOut() {
   clubSheet.close();
   state.account = null;
   state.username = undefined;
+  state.isAdmin = undefined;
+  state.adminUntil = 0;
+  state.pinChecked = false;
   state.profile = { colour: null, photo: null };
   state.clubs = [];
   goHome();
   toast("Logged out");
 }
+
+/* Admin: the service owner's own screen. It asks for the PIN again and then stays open for
+   15 minutes; the database checks that too, so this screen is only a view. It never shows PINs,
+   picks or ratings. A new PIN is shown once and the person has to replace it when they sign in. */
+const ADMIN_OPEN_MS = 14 * 60 * 1000;
+let adminRequests = [];
+let adminFound = null; // { username, created_at, clubs } for the account just looked up
+let adminTemp = null;  // { username, pin }: a reset PIN, shown once
+const dayShort = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+// Two taps for anything that can't be taken back: the first only asks.
+function armButton(label, sure, action, key) {
+  const b = el("button", { class: "btn", type: "button", "data-key": key }, label);
+  let timer = 0;
+  b.addEventListener("click", async () => {
+    if (!b.classList.contains("armed")) {
+      b.classList.add("armed");
+      b.textContent = sure;
+      timer = setTimeout(() => { b.classList.remove("armed"); b.textContent = label; }, 4000);
+      return;
+    }
+    clearTimeout(timer);
+    b.disabled = true;
+    await action();
+    b.disabled = false;
+  });
+  return b;
+}
+
+async function adminCall(name, args) {
+  const { data, error } = await db.rpc(name, args);
+  if (error) {
+    if (/NOT_UNLOCKED/.test(error.message || "")) { state.adminUntil = 0; renderAdmin(); }
+    return { data: null, error };
+  }
+  return { data, error: null };
+}
+
+async function renderAdmin() {
+  if (clubTab !== "admin") return;
+  if (Date.now() >= state.adminUntil) { renderAdminLock(); return; }
+  if (!adminRequests.loaded) {
+    byId("club-body").replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
+    const { data } = await adminCall("admin_requests");
+    if (clubTab !== "admin" || Date.now() >= state.adminUntil) return;
+    adminRequests = Object.assign(data || [], { loaded: true });
+  }
+  const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  const reset = async (username) => {
+    const { data } = await adminCall("admin_reset_pin", { p_username: username });
+    if (!data?.ok) { say(msg, "Couldn't reset that PIN. Try again.", true); return; }
+    adminTemp = { username, pin: data.pin };
+    adminRequests = Object.assign(adminRequests.filter((r) => r.username !== username), { loaded: true });
+    renderAdmin();
+  };
+  const find = el("input", { id: "admin-find", maxlength: "20", autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "username", "aria-label": "Username" });
+  find.addEventListener("input", () => { find.value = find.value.toLowerCase().replace(/[^a-z0-9._-]/g, ""); });
+  const findBtn = el("button", { class: "btn btn-primary", type: "button", "data-key": "admin-find-go" }, "Find");
+  const doFind = async () => {
+    if (!find.value) return;
+    findBtn.disabled = true;
+    const { data } = await adminCall("admin_find", { p_username: find.value });
+    findBtn.disabled = false;
+    if (!data) { say(msg, "Couldn't look that up. Try again.", true); return; }
+    if (!data.ok) { adminFound = null; await renderAdmin(); say(byId("admin-msg"), "No account has that username.", true); return; }
+    adminFound = data;
+    renderAdmin();
+  };
+  findBtn.addEventListener("click", doFind);
+  find.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doFind(); } });
+
+  const parts = [];
+  if (adminTemp) {
+    parts.push(el("div", { class: "admin-card admin-temp-card settle-in" },
+      el("span", { class: "member-label", text: `New PIN for ${adminTemp.username}` }),
+      el("span", { class: "admin-temp", text: adminTemp.pin }),
+      el("p", { class: "join-msg profile-note", text: "Shown once. Tell them this PIN. They choose their own when they sign in." }),
+      el("button", { class: "btn btn-primary", type: "button", "data-key": "admin-temp-done", onclick: () => { adminTemp = null; renderAdmin(); } }, "Done")));
+  }
+  parts.push(el("div", { class: "member-field" },
+    el("span", { class: "member-label", text: "Asked for a new PIN" }),
+    adminRequests.length
+      ? el("ul", { class: "admin-list" }, ...adminRequests.map((r) => el("li", { class: "admin-row" },
+          el("span", { class: "admin-row-text" }, el("strong", { text: r.username }),
+            el("span", { class: "club-tile-sub", text: `${r.status === "confirmed" ? "An organiser confirmed" : "No organiser can confirm"} · ${dayShort.format(new Date(r.at))}` })),
+          armButton("New PIN", "Sure?", () => reset(r.username), `admin-reset-${r.username}`))))
+      : el("p", { class: "join-msg profile-note", text: "No one is waiting." })));
+  parts.push(el("div", { class: "member-field" },
+    el("span", { class: "member-label", text: "Find an account" }),
+    el("div", { class: "field-inline" }, find, findBtn),
+    el("p", { id: "admin-msg", class: "join-msg profile-msg", "aria-live": "polite" })));
+  if (adminFound) {
+    const a = adminFound;
+    const rename = el("input", { maxlength: "20", autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "new username", "aria-label": "New username" });
+    rename.addEventListener("input", () => { rename.value = rename.value.toLowerCase().replace(/[^a-z0-9._-]/g, ""); });
+    const renameBtn = el("button", { class: "btn", type: "button", "data-key": "admin-rename" }, "Rename");
+    const renameMsg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+    renameBtn.addEventListener("click", async () => {
+      if (!USERNAME_RE.test(rename.value)) { say(renameMsg, FLOW_ERRORS.BAD_USERNAME, true); return; }
+      renameBtn.disabled = true;
+      const { data } = await adminCall("admin_rename_username", { p_username: a.username, p_new: rename.value });
+      renameBtn.disabled = false;
+      if (!data?.ok) { say(renameMsg, data?.error === "USERNAME_TAKEN" ? FLOW_ERRORS.USERNAME_TAKEN : data?.error === "BAD_USERNAME" ? FLOW_ERRORS.BAD_USERNAME : "Couldn't rename. Try again.", true); return; }
+      adminFound = { ...a, username: data.username };
+      adminRequests = [];
+      renderAdmin();
+    });
+    parts.push(el("div", { class: "admin-card" },
+      el("strong", { class: "admin-name", text: a.username }),
+      el("span", { class: "club-tile-sub", text: `Joined ${dayShort.format(new Date(a.created_at))}` }),
+      a.clubs.length
+        ? el("ul", { class: "admin-list" }, ...a.clubs.map((c) => el("li", { class: "admin-club" },
+            el("span", { text: c.club }), el("span", { class: "club-tile-sub", text: `${c.name} · ${ROLE_NAMES[c.role] || c.role}` }))))
+        : el("p", { class: "join-msg profile-note", text: "Not in any club." }),
+      armButton("New PIN", "Sure?", () => reset(a.username), "admin-reset-found"),
+      el("div", { class: "field-inline" }, rename, renameBtn), renameMsg));
+  }
+  parts.push(msg);
+  parts.push(el("div", { class: "club-foot" },
+    el("button", { class: "btn btn-quiet", type: "button", "data-key": "admin-lock", onclick: () => { state.adminUntil = 0; adminFound = null; adminTemp = null; adminRequests = []; renderAdmin(); } }, "Lock")));
+  byId("club-body").replaceChildren(...parts);
+}
+
+function renderAdminLock() {
+  const pin = el("input", { id: "admin-pin", inputmode: "numeric", pattern: "[0-9]*", maxlength: "4", autocomplete: "off", placeholder: "••••", "aria-label": "Your PIN", class: "pin-input" });
+  pin.addEventListener("input", () => { pin.value = pin.value.replace(/\D/g, "").slice(0, 4); });
+  const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  const go = el("button", { class: "btn btn-primary", type: "button", "data-key": "admin-open" }, "Open");
+  const open = async () => {
+    if (!/^\d{4}$/.test(pin.value)) { say(msg, "Your PIN has 4 digits.", true); return; }
+    go.disabled = true;
+    const { data, error } = await db.rpc("admin_unlock", { p_pin: pin.value });
+    go.disabled = false;
+    if (error || !data?.ok) {
+      say(msg, data?.error === "WRONG_PIN" ? "That's not your PIN." : data?.error === "LOCKED" ? "Too many wrong PINs. Wait 15 minutes and try again." : "Couldn't open Admin.", true);
+      return;
+    }
+    state.adminUntil = Date.now() + ADMIN_OPEN_MS;
+    adminRequests = [];
+    renderAdmin();
+  };
+  go.addEventListener("click", open);
+  pin.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); open(); } });
+  byId("club-body").replaceChildren(el("div", { class: "member-field" },
+    el("span", { class: "member-label", text: "Enter your PIN to open Admin" }),
+    el("div", { class: "field-inline" }, pin, go), msg));
+  pin.focus({ preventScroll: true });
+}
+
+/* A temporary PIN has to be replaced before anything else. The only ways out are a new PIN or logging out. */
+const forcePinEl = byId("force-pin");
+function openForcedPin() {
+  if (forcePinEl.open) return;
+  for (const id of ["force-pin-old", "force-pin-new"]) byId(id).value = "";
+  byId("force-pin-msg").textContent = "";
+  forcePinEl.showModal();
+  byId("force-pin-old").focus();
+}
+for (const id of ["force-pin-old", "force-pin-new"]) {
+  byId(id).addEventListener("input", (e) => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); });
+}
+forcePinEl.addEventListener("cancel", (e) => e.preventDefault());
+byId("force-pin-out").addEventListener("click", () => { forcePinEl.close(); logOut(); });
+byId("force-pin-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const old = byId("force-pin-old").value, next = byId("force-pin-new").value;
+  const msg = byId("force-pin-msg");
+  if (!/^\d{4}$/.test(old) || !/^\d{4}$/.test(next)) { say(msg, "Both PINs need exactly 4 digits.", true); return; }
+  if (old === next) { say(msg, "Pick a PIN that's different from the temporary one.", true); return; }
+  byId("force-pin-ok").disabled = true;
+  const { data, error } = await db.rpc("change_pin", { p_old: old, p_new: next });
+  byId("force-pin-ok").disabled = false;
+  if (error || !data?.ok) {
+    say(msg, data?.error === "WRONG_PIN" ? "That's not the temporary PIN."
+      : data?.error === "LOCKED" ? "Too many wrong PINs. Wait 15 minutes and try again."
+      : data?.error === "SAME_PIN" ? "Pick a PIN that's different from the temporary one." : "Couldn't save. Try again.", true);
+    return;
+  }
+  forcePinEl.close();
+  toast("New PIN saved");
+});
 
 /* Invite: a link anyone in the club can share */
 
@@ -4432,16 +4659,43 @@ function renderCrop() {
   img.animate({ opacity: [0, 1] }, { duration: 240, easing: CALM });
 }
 
+// People who forgot their PIN and asked: an organiser says whether it's really them.
+let pinRequests = [];
 async function loadMembers() {
-  const { data, error } = await db.rpc("list_members", { p_club: clubId() });
+  const [{ data, error }, asked] = await Promise.all([
+    db.rpc("list_members", { p_club: clubId() }),
+    db.rpc("list_pin_requests", { p_club: clubId() }),
+  ]);
   if (clubTab !== "members") return;
   if (error) { byId("club-body").replaceChildren(el("p", { class: "rank-note", text: "Couldn't load the members." })); return; }
   clubMembers = data || [];
+  pinRequests = asked.data || [];
   renderMembers();
 }
 
+async function decidePinRequest(r, confirm) {
+  const { data, error } = await db.rpc("decide_pin_request", { p_club: clubId(), p_request: r.id, p_confirm: confirm });
+  if (error) { toast("Couldn't save that. Try again."); return; }
+  pinRequests = pinRequests.filter((x) => x.id !== r.id);
+  renderMembers();
+  toast(!data?.ok ? "That request is already closed"
+    : confirm ? `Confirmed. The admin will send ${r.name} a temporary PIN.` : "Declined");
+}
+
 function renderMembers() {
-  byId("club-body").replaceChildren(el("ul", { class: "lb-people club-list" }, ...clubMembers.map((m) =>
+  byId("club-body").replaceChildren(...[
+    pinRequests.length ? el("div", { class: "pin-requests" },
+      el("h3", { class: "rank-pool-title", text: "Forgot their PIN" }),
+      ...pinRequests.map((r) => el("div", { class: "pin-request" },
+        el("p", { class: "pin-request-text" }, el("strong", { text: r.name }), " asked for a new PIN. Is it really them?"),
+        el("div", { class: "pin-request-actions" },
+          el("button", { class: "btn btn-quiet", type: "button", "data-key": `pin-no-${r.id}`, onclick: () => decidePinRequest(r, false) }, "Not them"),
+          el("button", { class: "btn btn-primary", type: "button", "data-key": `pin-yes-${r.id}`, onclick: () => decidePinRequest(r, true) }, "It's them"))))) : null,
+    membersList()].filter(Boolean));
+}
+
+function membersList() {
+  return (el("ul", { class: "lb-people club-list" }, ...clubMembers.map((m) =>
     el("li", {},
       el("button", { class: "lb-person club-person", type: "button", "data-key": `member-${m.id}`,
         disabled: m.me, onclick: () => openMember(m) },
@@ -4453,7 +4707,7 @@ function renderMembers() {
       )))));
 }
 
-// One member: role, a new PIN, or remove. Changes save as they're made.
+// One member: role, or remove. Changes save as they're made.
 const memberEl = byId("member");
 let memberOpen = null;
 let memberArmed = false;
@@ -4462,11 +4716,6 @@ function openMember(m) {
   memberArmed = false;
   byId("member-title").textContent = m.name;
   syncMemberRole();
-  byId("member-pin").value = "";
-  byId("member-pin-ok").disabled = true;
-  byId("member-pin-ok").classList.add("is-idle");
-  byId("member-pin-open").hidden = false;
-  byId("member-pin-row").hidden = true;
   byId("member-msg").textContent = "";
   byId("member-msg").classList.remove("error");
   syncMemberRemove();
@@ -4503,34 +4752,6 @@ byId("member-role").addEventListener("click", async (e) => {
     return;
   }
   if (memberOpen === m) memberMessage("");
-});
-byId("member-pin-open").addEventListener("click", () => {
-  byId("member-pin-open").hidden = true;
-  byId("member-pin-row").hidden = false;
-  byId("member-pin").focus();
-});
-byId("member-pin").addEventListener("input", (e) => {
-  e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
-  byId("member-pin-ok").disabled = e.target.value.length !== 4;
-  byId("member-pin-ok").classList.toggle("is-idle", e.target.value.length !== 4);
-});
-byId("member-pin-ok").addEventListener("click", async () => {
-  const m = memberOpen;
-  const pin = byId("member-pin").value;
-  if (!m || !/^\d{4}$/.test(pin)) return;
-  byId("member-pin-ok").disabled = true;
-  const { error } = await db.rpc("reset_member_pin", { p_club: clubId(), p_member: m.id, p_pin: pin });
-  if (error) {
-    byId("member-pin-ok").disabled = false;
-    // Their PIN opens every club they're in, so only someone who runs all of them may reset it.
-    memberMessage(/OTHER_CLUBS/.test(error.message || "") ? `${m.name} is in other clubs too, so they change their PIN themselves.` : "Couldn't reset the PIN. Try again.", true);
-    return;
-  }
-  byId("member-pin").value = "";
-  byId("member-pin-ok").classList.add("is-idle");
-  m.locked = false;
-  renderMembers();
-  memberMessage(`Saved. Tell ${m.name} their new PIN.`);
 });
 byId("member-remove").addEventListener("click", async () => {
   const m = memberOpen;
