@@ -18,3 +18,4 @@
 - **Your clubs**: the first screen, listing your clubs.
 - **Invite link**: `?join=code`. It opens the club's invite page.
 - **Next meeting**: a session; what to read before the next meeting (PR 20).
+- **Meeting screen**: the full-screen dark page behind the date strip on the Reading now card. It shows one meeting at a time (the next one first) with its date, pages, quote or task, "Can you come?" and calendar buttons, every meeting of the book, and planning.
