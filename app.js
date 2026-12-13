@@ -3968,12 +3968,12 @@ function joinMessage(text, isError = false) {
   m.classList.toggle("error", isError);
 }
 const field = (label, input) => el("label", {}, label, input);
-const nameInput = (id, value = "") => el("input", { id, maxlength: "30", autocomplete: "nickname", placeholder: "Robin", value });
+const nameInput = (id, value = "") => el("input", { id, maxlength: "30", autocomplete: "nickname", placeholder: "Alex", value });
 // The username is how you sign in: lowercase letters, numbers, dot, dash, underscore.
 // Typing anything else is quietly dropped, so what you see is what gets sent.
 const USERNAME_RE = /^[a-z0-9._-]{3,20}$/;
 const usernameInput = (id) => {
-  const i = el("input", { id, maxlength: "20", autocomplete: "username", autocapitalize: "none", spellcheck: "false", placeholder: "robin" });
+  const i = el("input", { id, maxlength: "20", autocomplete: "username", autocapitalize: "none", spellcheck: "false", placeholder: "alex" });
   i.addEventListener("input", () => { i.value = i.value.toLowerCase().replace(/[^a-z0-9._-]/g, ""); });
   return i;
 };
@@ -4016,6 +4016,7 @@ function renderFlow() {
     title.textContent = "Join a club";
     ok.textContent = "Continue";
     body.replaceChildren(field("Invite code", el("input", { id: "join-code", maxlength: "60", autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "k7m2xq9p", value: f.code || "" })));
+    joinMessage("Ask your friends for an invite code.");
   } else if (f.mode === "invite") {
     const p = f.preview;
     title.textContent = p.member ? p.name : `Join ${p.name}`;
@@ -4041,7 +4042,6 @@ function renderFlow() {
       const u = byId("join-username"), n = byId("join-name");
       u.addEventListener("input", () => { if (!n.dataset.touched) n.value = u.value; });
       n.addEventListener("input", () => { n.dataset.touched = "1"; });
-      joinMessage("Your username and PIN sign you in on another phone. The username can't be changed and nobody else sees it. Don't reuse a PIN from anywhere else.");
     }
   } else if (f.mode === "create") {
     title.textContent = "Create a club";
@@ -4087,7 +4087,6 @@ function renderFlow() {
         renderFlow();
         joinEl.querySelector("input")?.focus();
       } }, "Forgot PIN?"));
-    joinMessage("Your username, not the name you go by in a club. It's in Profile on a phone you're already signed in on.");
   }
 }
 
