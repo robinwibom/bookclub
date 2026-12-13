@@ -2680,7 +2680,7 @@ function keyMove(e, index) {
 /* ---------- clubs: Your clubs, the club banner, joining and starting one ---------- */
 
 // Each club has a colour and a badge: a symbol, or an uploaded photo.
-const CLUB_COLOURS = ["#7a3e22", "#22577a", "#3d5a40", "#6b3a5b", "#8a6a1f", "#2f4858", "#9b3d3d", "#4a4e69", "#217a73"];
+const CLUB_COLOURS = ["#7a3e22", "#22577a", "#3d5a40", "#6b3a5b", "#8a6a1f", "#b84f7a", "#9b3d3d", "#4a4e69", "#217a73"];
 // The symbols are icons from Lucide (https://lucide.dev, ISC licence, see docs/third-party.md),
 // drawn on a 24 x 24 grid. The keys are what the database stores, so they stay as they are.
 const SYMBOLS = {
