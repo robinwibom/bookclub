@@ -1940,12 +1940,13 @@ html.theme-fade::view-transition-new(root) {
 }
 .mt-plan:active { transform: scale(0.98); }
 @media (hover: hover) and (pointer: fine) { .mt-plan:hover { background: var(--m-faint); } }
-.mt-meetings .meet-offer { margin-top: 12px; background: var(--m-card); }
-.mt-meetings .meet-offer-label, .mt-meetings .meet-offer-when { color: var(--m-ink-3); }
-.mt-meetings .meet-offer-range { color: var(--m-head); }
-.mt-meetings .meet-offer-done p { margin: 0 0 12px; color: var(--m-ink-2); }
+.mt-meetings .meet-offer, .pl-offer .meet-offer { margin-top: 12px; background: var(--m-card); }
+.pl-offer { padding: 12px 16px 0; }
+.pl-offer .meet-offer-label, .pl-offer .meet-offer-when, .mt-meetings .meet-offer-label, .mt-meetings .meet-offer-when { color: var(--m-ink-3); }
+.pl-offer .meet-offer-range, .mt-meetings .meet-offer-range { color: var(--m-head); }
+.pl-offer .meet-offer-done p, .mt-meetings .meet-offer-done p { margin: 0 0 12px; color: var(--m-ink-2); }
 .mt-meetings .meet-offer .field-error { color: #f0a090; }
-.mt-meetings .meet-offer-actions .mt-btn.quiet { margin-left: auto; }
+.pl-offer .meet-offer-actions .mt-btn.quiet, .mt-meetings .meet-offer-actions .mt-btn.quiet { margin-left: auto; }
 .mt-meetings .meet-offer + .mt-plan { margin-top: 10px; }
 
 .mt-empty { padding: 64px 32px 0; display: flex; flex-direction: column; align-items: center; text-align: center; }

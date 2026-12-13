@@ -2177,7 +2177,8 @@ function renderMeetingProto(v, { book, list, sel, plan, top }) {
         el("h1", { id: "meeting-title", class: "pj-date" }, meetDate.format(when), el("span", { class: "pj-time", text: ` · ${meetTime.format(when)}` })),
         prog, cal),
       ...askBlocks(m, today, past, plan),
-      rsvp ? el("div", { class: "pi-rsvp" }, rsvp) : null);
+      rsvp ? el("div", { class: "pi-rsvp" }, rsvp) : null,
+      plan && at < 0 && sel === list.length - 1 ? el("div", { class: "pl-offer" }, meetOffer(book)) : null);
     meetingBody.replaceChildren(top(change), small, protoTabs(list, sel, plan), page);
     protoSwipe(page, sel);
   } else {
