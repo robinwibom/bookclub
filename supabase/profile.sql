@@ -1,5 +1,6 @@
 -- ---------- Profile: a colour and a photo for each person ----------
--- Needs clubs.sql and organiser.sql first (it calls is_organiser), and limits_reports.sql (my_clubs reports suspended clubs). Run it once in the Supabase SQL editor.
+-- Needs clubs.sql and organiser.sql first (it calls is_organiser), and limits_reports.sql (my_clubs reports suspended clubs). Run it once in the Supabase SQL editor; safe to run again.
+-- Not yet applied to the live database.
 --
 -- The colour and the photo belong to the account, so they follow a person into
 -- every club. No colour chosen yet (null) means the app picks one from the id.
@@ -30,13 +31,17 @@ values ('profile-photos', 'profile-photos', true, 262144, array['image/jpeg'])
 on conflict (id) do nothing;
 
 -- Only you can write your own file. Reading goes through the public URL.
+drop policy if exists "Add own profile photo" on storage.objects;
 create policy "Add own profile photo" on storage.objects for insert to authenticated
   with check (bucket_id = 'profile-photos' and name = (select public.current_member())::text || '/avatar.jpg');
+drop policy if exists "See own profile photo" on storage.objects;
 create policy "See own profile photo" on storage.objects for select to authenticated
   using (bucket_id = 'profile-photos' and name = (select public.current_member())::text || '/avatar.jpg');
+drop policy if exists "Replace own profile photo" on storage.objects;
 create policy "Replace own profile photo" on storage.objects for update to authenticated
   using (bucket_id = 'profile-photos' and name = (select public.current_member())::text || '/avatar.jpg')
   with check (bucket_id = 'profile-photos' and name = (select public.current_member())::text || '/avatar.jpg');
+drop policy if exists "Remove own profile photo" on storage.objects;
 create policy "Remove own profile photo" on storage.objects for delete to authenticated
   using (bucket_id = 'profile-photos' and name = (select public.current_member())::text || '/avatar.jpg');
 

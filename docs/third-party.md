@@ -20,6 +20,27 @@ npx esbuild entry.js --bundle --format=esm --minify --target=es2020 --legal-comm
 Then change the version in `?v=` where `app.js` imports it and in the `modulepreload` link in
 `index.html`, so browsers fetch the new file.
 
+## Hardcover
+
+The outside rating on a Read book comes from [Hardcover](https://hardcover.app) through the
+`hardcover-rating` Edge Function. The app shows only the aggregate (the average and how many
+rated it), labelled **Hardcover** and linked to the book's Hardcover page; nothing else of theirs
+is stored apart from the page link, the description and the cover URL of books found through
+them. The API token stays a secret in the function; the browser never sees it.
+
+Hardcover's terms, as noted in the plan (issue #49), allow aggregate data when it is labelled as
+theirs. That is from the plan, not something re-checked in the terms for this change: before
+the app is opened to more clubs, ask Hardcover for permission and for higher rate limits, and keep
+their answer here.
+
+## Open Library
+
+When Hardcover can't answer a title search (its token was reset, it is down, it has no such book, or
+it has the book without a cover), the Suggest form asks [Open Library](https://openlibrary.org) from the browser
+for the exact title's cover, author and page count. Open Library asks for no key. Covers load from
+`covers.openlibrary.org`. Pasting a Goodreads or Hardcover link needs Hardcover's token; without it the form
+says so and the title can still be typed.
+
 ## Lucide icons
 
 The club badge symbols are [Lucide](https://lucide.dev) icons, copied into
