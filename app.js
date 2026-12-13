@@ -3907,7 +3907,7 @@ function renderSettings() {
 
   const symbols = symbolPicker(d.symbol, d.colour, (s) => { d.symbol = s; d.badge = "symbol"; sync(); });
   // The photo tab shows the photo in use, with what you can do about it beside it.
-  // Edit frames the stored photo again, Choose another picks a new file, and Remove
+  // Edit frames the stored photo again, Replace picks a new file, and Remove
   // falls back to the other tab (Symbol, Covers); the file itself goes when you save.
   const photoPanel = (key) => {
     const url = d[`${key}_url`];
@@ -3936,7 +3936,7 @@ function renderSettings() {
       el("span", { class: "photo-thumb" }, el("img", { src: url, alt: `Current ${key} photo`, decoding: "async" })),
       el("div", { class: "photo-actions" },
         act("edit", ICONS.pen, "Edit photo", edit),
-        act("upload", PHOTO_ICONS.photo, "Choose another", () => pickPhoto(key)),
+        act("replace", PHOTO_ICONS.photo, "Replace photo", () => pickPhoto(key)),
         act("remove", PHOTO_ICONS.trash, "Remove photo", remove, "sheet-remove")));
   };
 
