@@ -3716,16 +3716,19 @@ const STRETCH = {
   hardness: 0.55,   // the rubber band's constant: lower is stiffer
   wheel: 0.5,       // px of pull per px of wheel delta
   leak: 0.18,       // s: wheel pull relaxes this fast unless more wheel arrives
-  kickFrom: 800,    // px/s: a fling arriving slower than this just stops
-  kick: 0.4,        // spring velocity per px/s of arriving fling
-  kickMax: 1500,    // px/s
-  stiffness: 200,   // spring: critically damped (damping = 2 * sqrt(stiffness)), settles in ~0.4 s
-  damping: 28.3,
+  kickFrom: 400,    // px/s: a fling arriving slower than this just stops
+  kickPeak: 46,     // px: the most a fling can stretch the banner, however fast
+  kickScale: 2600,  // px/s: how fast a fling must be to get most of that (about 63% of it)
+  kickRamp: 0.1,    // s: the kick builds over this long, so the stretch eases in instead of snapping
+  stiffness: 140,   // spring: critically damped (damping = 2 * sqrt(stiffness)), settles in ~0.55 s
+  damping: 23.66,
 };
+const STRETCH_W = Math.sqrt(STRETCH.stiffness);   // the spring's angular frequency, rad/s
 const stretchEls = [byId("club-banner"), clubHead.querySelector(".club-hero-inner"), byId("club-main")];
 let nativePull = 0, sawNative = false;
 let raw = 0, leaky = false, holding = false;   // input before the rubber band
 let pull = 0, pullVel = 0;                       // what is shown, px and px/s
+let kickI = 0, kickAge = 0;                      // a fling's kick still being delivered: px/s in total, s so far
 let stretchFrame = 0, stretchLast = 0, releaseTimer = 0;
 const stretchOn = () => !clubHead.hidden && !reduceMotion.matches && !sawNative;
 const stretchBand = (x) => STRETCH.max * (1 - 1 / (x * STRETCH.hardness / STRETCH.max + 1));
@@ -3753,18 +3756,24 @@ function stretchTick(now) {
     else {
       if (leaky) raw *= Math.exp(-dt / STRETCH.leak);
       const next = stretchBand(raw);
-      pullVel = (next - pull) / dt;
+      pullVel += ((next - pull) / dt - pullVel) * 0.35;   // smoothed: the spring starts from the speed the finger had
       pull = next;
     }
   }
-  if (!holding && (pull > 0 || pullVel > 0)) {            // springing home
+  if (!holding && (pull > 0 || pullVel > 0 || kickI > 0)) {   // springing home
+    if (kickI > 0) {                                        // the kick is handed over on a half-sine, no sudden start
+      const f = (t) => (1 - Math.cos(Math.PI * Math.min(1, t / STRETCH.kickRamp))) / 2;
+      pullVel += kickI * (f(kickAge + dt) - f(kickAge));
+      kickAge += dt;
+      if (kickAge >= STRETCH.kickRamp) kickI = 0;
+    }
     pullVel += (-STRETCH.stiffness * pull - STRETCH.damping * pullVel) * dt;
     pull += pullVel * dt;
     if (pull < 0.05 && Math.abs(pullVel) < 5) pull = pullVel = 0;
     if (pull < 0) pull = pullVel = 0;
   }
   paintStretch();
-  if (holding || pull > 0 || pullVel > 0) requestStretch(); else stretchLast = 0;
+  if (holding || pull > 0 || pullVel > 0 || kickI > 0) requestStretch(); else stretchLast = 0;
 }
 // Wheel and trackpad: only when already at the top and heading up.
 addEventListener("wheel", (e) => {
@@ -3805,11 +3814,15 @@ addEventListener("scroll", () => {
   const dy = lastY - y, dtMs = now - lastScrollAt;
   const smooth = dtMs > 0 && dtMs < 64 && Math.abs(dy) < 200;
   if (y < 1 && lastY >= 1 && upRun >= 3 && lastSpeed > STRETCH.kickFrom && !fingers && !holding && !glide && stretchOn()) {
-    pullVel = Math.min(lastSpeed * STRETCH.kick, STRETCH.kickMax);
+    // The harder the fling, the bigger the stretch, flattening towards kickPeak. A critically
+    // damped spring pushed with velocity v peaks at v / (e * w), so ask for the velocity that gives
+    // the wanted peak.
+    const peak = STRETCH.kickPeak * (1 - Math.exp(-(lastSpeed - STRETCH.kickFrom) / STRETCH.kickScale));
+    kickI = peak * Math.E * STRETCH_W * 1.65; kickAge = 0;   // 1.65: the ramp and the settling spring take some of the peak back (measured)
     requestStretch();
   }
   upRun = dy > 0 && smooth ? upRun + 1 : 0;
-  lastSpeed = smooth && dy > 0 ? dy / dtMs * 1000 : 0;
+  lastSpeed = smooth && dy > 0 ? lastSpeed * 0.4 + (dy / dtMs * 1000) * 0.6 : 0;   // smoothed over a few frames
   lastY = y; lastScrollAt = now;
 }, { passive: true });
 
