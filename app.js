@@ -1341,6 +1341,76 @@ const MEET_EASE = "cubic-bezier(0.33, 0, 0.2, 1)";
 // Extra rows under a meeting's details. Each entry gets (meeting, index) and
 // returns a node or null; they're drawn in this order, before Change.
 const meetDetailExtras = [];
+
+// Add to calendar: the coming meetings as an .ics file, built in the browser.
+// The UID is the meeting's id, so importing again updates instead of doubling.
+// Nothing here names a member: the ask is "Bring a quote" or the task's own text.
+const icsText = (s) => String(s).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+const icsStamp = (d) => d.toISOString().replace(/[-:]|\.\d{3}/g, "");
+// Lines are folded at 75 octets (not characters), never in the middle of a character.
+function icsFold(line) {
+  const enc = new TextEncoder();
+  const out = [];
+  let cur = "", size = 0;
+  for (const ch of line) {
+    const n = enc.encode(ch).length;
+    if (size + n > (out.length ? 74 : 75)) { out.push(cur); cur = ""; size = 0; }
+    cur += ch;
+    size += n;
+  }
+  out.push(cur);
+  return out.join("\r\n ");
+}
+function icsFile(items) {
+  const list = state.meetings;
+  const club = state.club;
+  const url = `${location.origin}${location.pathname}?club=${encodeURIComponent(club.slug)}`;
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Next Read//Meetings//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
+  for (const { m, i } of items) {
+    const start = new Date(m.meets_at);
+    const range = meetRange(m, i, list).replace("–", "-");
+    const title = current()?.title || "Book club";
+    const ask = m.ask === "quote" ? "Bring a quote" : m.ask === "task" ? m.ask_text : "";
+    lines.push("BEGIN:VEVENT", `UID:meeting-${m.id}@next-read`, `DTSTAMP:${icsStamp(new Date())}`,
+      `DTSTART:${icsStamp(start)}`, `DTEND:${icsStamp(new Date(start.getTime() + 2 * 3600000))}`,
+      `SUMMARY:${icsText(`${title}: ${range[0].toLowerCase()}${range.slice(1)}`)}`,
+      `DESCRIPTION:${icsText([club.name, range, ask].filter(Boolean).join("\n"))}`,
+      `URL:${url}`,
+      "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(`${title} in 2 hours`)}`, "TRIGGER:-PT2H", "END:VALARM",
+      "END:VEVENT");
+  }
+  lines.push("END:VCALENDAR");
+  return lines.map(icsFold).join("\r\n") + "\r\n";
+}
+let calBusy = false;
+function saveCalendar(btn, say, items, name) {
+  if (calBusy) return;
+  calBusy = true;
+  const a = el("a", { href: URL.createObjectURL(new Blob([icsFile(items)], { type: "text/calendar" })), download: name, hidden: true });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  // The label says "Added" for a moment. The button keeps its width so nothing shifts.
+  const was = [...btn.childNodes];
+  btn.style.minWidth = `${btn.offsetWidth}px`;
+  btn.replaceChildren(checkIcon(), "Added");
+  say.textContent = "Calendar file ready";
+  setTimeout(() => { btn.replaceChildren(...was); btn.style.minWidth = ""; say.textContent = ""; calBusy = false; }, 2000);
+}
+meetDetailExtras.push((m, i) => {
+  if (daysUntil(m.meets_at) < 0) return null;
+  const list = state.meetings;
+  const coming = list.map((x, n) => ({ m: x, i: n })).filter((x) => daysUntil(x.m.meets_at) >= 0);
+  const say = el("span", { class: "sr-only", role: "status" });
+  const day = meetDate.format(new Date(m.meets_at)).split(" ").slice(1).join("-").toLowerCase();
+  const slug = (current()?.title || "meeting").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "meeting";
+  const one = el("button", { class: "btn meet-btn cal-btn", type: "button", "data-key": "cal-one" }, "Add to calendar");
+  one.onclick = () => saveCalendar(one, say, [{ m, i }], `${slug}-${day}.ics`);
+  const all = coming.length > 1 ? el("button", { class: "btn btn-quiet meet-btn cal-btn", type: "button", "data-key": "cal-all" }, `Add all ${coming.length}`) : null;
+  if (all) all.onclick = () => saveCalendar(all, say, coming, `${slug}-meetings.ics`);
+  return el("div", { class: "cal-row" }, one, all, say);
+});
 function meetingsSection(book) {
   const list = state.meetings;
   const plan = isModerator() && state.canWrite;
