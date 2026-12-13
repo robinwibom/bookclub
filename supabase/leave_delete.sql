@@ -2,7 +2,7 @@
 -- Run once in the Supabase SQL editor. Needs pin_security.sql first.
 --
 --  * leave_club: you leave one club. Your top 3, ratings and quotes there are deleted, your name
---    in its History becomes "Former member", books you suggested stay without an owner. If you
+--    in its History becomes "Former member", books you suggested stay, with no owner. If you
 --    are the only member the club is deleted too. The only organiser of a club that still has
 --    other members has to make someone else an organiser first (LAST_ORGANISER).
 --  * delete_account: the same for every club, then the account itself (members row, device
@@ -36,9 +36,15 @@ begin
    where b.id = r.book_id and b.club_id = p_club and r.member_id = p_member;
   delete from public.session_quotes q using public.sessions s, public.books b
    where s.id = q.session_id and b.id = s.book_id and b.club_id = p_club and q.member_id = p_member;
-  update public.books set added_by = null where club_id = p_club and added_by = p_member;
+  -- books.added_by holds the sign-in (device) id, not the member id, and cannot be null:
+  -- the books stay, with an owner nobody can be.
+  update public.books set added_by = '00000000-0000-0000-0000-000000000000'
+   where club_id = p_club and added_by in (select user_id from public.member_devices where member_id = p_member);
   update public.sessions s set
          created_by = case when s.created_by = p_member then null else s.created_by end,
+         -- A task aimed at them is dropped (a task needs a person: sessions_check1).
+         ask = case when s.ask_member = p_member then 'none' else s.ask end,
+         ask_text = case when s.ask_member = p_member then null else s.ask_text end,
          ask_member = case when s.ask_member = p_member then null else s.ask_member end
     from public.books b
    where b.id = s.book_id and b.club_id = p_club and (s.created_by = p_member or s.ask_member = p_member);
