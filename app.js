@@ -139,7 +139,7 @@ async function load() {
     goHome();
     return;
   }
-  // The admin can read everyone's rows; keep only this member's own list.
+  // An organiser can read everyone's rows; keep only this member's own list.
   if (!rankSaving) {
     state.ranking = state.member
       ? (ranksRes.data || []).filter((r) => r.member_id === state.member.id).map((r) => r.book_id)
@@ -224,11 +224,11 @@ const finished = () => state.books
 // A book you suggested yourself, from this device or another one under your name.
 const isMine = (book) => book.added_by === state.me || !!state.member?.own_books?.includes(book.id);
 // Roles: reader (everyone), moderator (runs the current book, tidies
-// suggestions), admin (also sees who picked what, Members and History).
+// suggestions), organiser (also sees who picked what, Members and History).
 // The database checks every one of these; the app only hides what won't work.
-const role = () => state.member?.role || (state.member?.is_admin ? "admin" : "reader");
-const isModerator = () => role() === "moderator" || role() === "admin";
-const isAdmin = () => role() === "admin";
+const role = () => state.member?.role || "reader";
+const isModerator = () => role() === "moderator" || role() === "organiser";
+const isOrganiser = () => role() === "organiser";
 // Your own book, or any book for a moderator.
 const canEdit = (book) => state.canWrite && (isMine(book) || isModerator());
 // Suggestions you can put in your top 3: everyone's but your own.
@@ -543,7 +543,7 @@ function bookIcon(size = 17) {
 /* ---------- details sheet ---------- */
 
 // A bottom sheet on phones and a centred panel on larger screens: the book
-// details, your top 3 and the admin results all use it. Swipe down, tap
+// details, your top 3 and the organiser results all use it. Swipe down, tap
 // outside, press Escape or the handle to close.
 function bottomSheet(dialog, gripId, closeId, onClosed, onClosing) {
   let closeTimer;
@@ -1045,13 +1045,13 @@ function stopFinishHold() {
 function renderReadingSheet(book) {
   if (state.meetView?.kind === "plan") { renderPlanSheet(book, state.meetView); return; }
   if (state.meetView?.kind === "quote") { renderQuoteSheet(book, state.meetView); return; }
-  const admin = isModerator();
+  const moderating = isModerator();
   const since = book.started_at ? readingFor(book.started_at) : null;
   const hint = el("p", { class: "hold-hint", id: "finish-hint", "aria-live": "polite", text: "Hold to move it to Read" });
   const fillLabel = el("span", { text: "Finished it" });
   let hold = null;
 
-  if (admin && state.canWrite) {
+  if (moderating && state.canWrite) {
     const start = () => {
       if (finishTimer || finishDone) return;
       hold.classList.add("pressing");
@@ -2002,7 +2002,7 @@ sheetEl.addEventListener("pointerdown", (e) => {
   if (sheetMenuOpen && !e.target.closest(".sheet-more")) setSheetMenu(false);
 });
 
-// Admin only: ask the hardcover-rating Edge Function to look the book up.
+// Moderators and organisers: ask the hardcover-rating Edge Function to look the book up.
 async function lookupHardcover(book) {
   const { data, error } = await db.functions.invoke("hardcover-rating", { body: { book_id: book.id } });
   if (!error && data?.ok) {
@@ -2064,7 +2064,7 @@ const candidateScore = (score) => (score == null ? "–" : String(score));
 // everyone's top 3, the leader preselected. Nothing happens until "Start reading".
 async function openPicker() {
   const { readers } = tallies();
-  const { data, error } = await db.rpc(isAdmin() ? "admin_results" : "club_results", { p_club: clubId() });
+  const { data, error } = await db.rpc(isOrganiser() ? "organiser_results" : "club_results", { p_club: clubId() });
   if (error) { toast("Couldn't load the results. Try again."); return; }
   // The results come in score order (ties go to more first picks); books they
   // don't know yet go last, newest first.
@@ -3391,8 +3391,8 @@ const resultsSheet = bottomSheet(byId("results"), "results-grip", "results-close
 const ORD = ["", "1st", "2nd", "3rd"];
 
 async function openResults() {
-  // Members see scores only; who picked what stays with admins.
-  const { data, error } = await db.rpc(isAdmin() ? "admin_results" : "club_results", { p_club: clubId() });
+  // Members see scores only; who picked what stays with organisers.
+  const { data, error } = await db.rpc(isOrganiser() ? "organiser_results" : "club_results", { p_club: clubId() });
   if (error) { toast("Couldn't load the top candidates."); return; }
   renderLeaderboard(data || {});
   resultsSheet.show();
@@ -3455,14 +3455,14 @@ function renderLeaderboard({ books = [], people = null }) {
     full ? el("h3", { class: "rank-pool-title", text: people.length ? `People · ${done} of ${people.length} done` : "People" }) : null,
     !full ? null : people.length ? el("ul", { class: "lb-people" }, ...personRows)
       : el("p", { class: "rank-note", text: "Nobody has picked a name yet." }),
-    full && isAdmin() && people.some((p) => p.ranking.length)
+    full && isOrganiser() && people.some((p) => p.ranking.length)
       ? el("div", { class: "club-foot" },
           el("button", { class: "btn btn-quiet btn-sm sheet-remove", type: "button", "data-key": "clear-picks", onclick: clearPicks }, "Clear picks"))
       : null,
   ].filter(Boolean));
 }
 
-// A new round without starting a book. Admins only; the database checks too.
+// A new round without starting a book. Organisers only; the database checks too.
 async function clearPicks() {
   const ok = await confirmMove({ title: "Clear everyone's top 3?", points: [], ok: "Clear picks" });
   if (!ok) return;
@@ -3470,7 +3470,7 @@ async function clearPicks() {
   if (error) { toast("Couldn't clear the picks. Try again."); return; }
   state.ranking = [];
   lastSavedRanking = null;
-  const { data } = await db.rpc("admin_results", { p_club: clubId() });
+  const { data } = await db.rpc("organiser_results", { p_club: clubId() });
   if (data) renderLeaderboard(data);
   scheduleReload();
   toast("Picks cleared");
@@ -3484,7 +3484,7 @@ async function clearPicks() {
 // Every action is checked again in the database (supabase/clubs.sql).
 const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   (state.club ? byId("club-menu-btn") : byId("account-btn")).focus({ preventScroll: true }));
-const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", admin: "Admin" };
+const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", organiser: "Organiser" };
 const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", invite: "menu", crop: "settings" };
 let clubTab = "profile";
 let crop = null; // the photo being framed in Club settings, see openCrop
@@ -3604,7 +3604,7 @@ function renderClubMenu() {
     el("div", { class: "club-navs" },
       navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); openResults(); }),
       navRow("invite", "Invite", ICONS.link),
-      ...(isAdmin() ? [navRow("members", "Members", ICONS.person), navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
+      ...(isOrganiser() ? [navRow("members", "Members", ICONS.person), navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
     el("div", { class: "member-field club-name-field" },
       el("label", { class: "member-label", for: "profile-name", text: "Your name here" }),
       el("div", { class: "field-inline" }, nameField, nameSave), nameMsg),
@@ -3833,7 +3833,7 @@ async function renderInvite() {
   const share = navigator.share ? el("button", { class: "btn", type: "button", "data-key": "invite-share", onclick: () => {
     navigator.share({ title: state.club.name, url }).catch(() => {});
   } }, "Share") : null;
-  const renew = isAdmin() ? el("button", { class: "btn btn-quiet btn-sm" + (inviteArmed ? " sheet-remove armed" : ""), type: "button", "data-key": "invite-renew", onclick: async () => {
+  const renew = isOrganiser() ? el("button", { class: "btn btn-quiet btn-sm" + (inviteArmed ? " sheet-remove armed" : ""), type: "button", "data-key": "invite-renew", onclick: async () => {
     if (!inviteArmed) { inviteArmed = true; renderInvite(); return; }
     inviteArmed = false;
     const { error: err } = await db.rpc("renew_invite", { p_club: clubId() });
@@ -4300,7 +4300,7 @@ function dayLabel(iso) {
 function historyText(r) {
   const d = r.detail || {};
   const book = r.book ? `“${r.book}”` : "a book";
-  const role = (x) => (x === "admin" ? "an admin" : x === "moderator" ? "a moderator" : "a reader");
+  const role = (x) => (x === "organiser" ? "an organiser" : x === "moderator" ? "a moderator" : "a reader");
   const lines = {
     joined: ["joined"],
     suggested: ["suggested", book],

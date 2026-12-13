@@ -1,5 +1,5 @@
 -- ---------- Profile: a colour and a photo for each person ----------
--- Needs clubs.sql first. Run it once in the Supabase SQL editor.
+-- Needs clubs.sql and organiser.sql first (it calls is_organiser). Run it once in the Supabase SQL editor.
 --
 -- The colour and the photo belong to the account, so they follow a person into
 -- every club. No colour chosen yet (null) means the app picks one from the id.
@@ -79,11 +79,11 @@ returns json language sql stable security definer set search_path = '' as $$
       where m.member_id = public.current_member()), '[]'::json));
 $$;
 
--- Members (for club admins) and the people in Top candidates show them too.
+-- Members (for club organisers) and the people in Top candidates show them too.
 create or replace function public.list_members(p_club uuid)
 returns json language plpgsql stable security definer set search_path = '' as $$
 begin
-  if not public.is_admin(p_club) then raise exception 'NOT_ALLOWED' using errcode = 'P0001'; end if;
+  if not public.is_organiser(p_club) then raise exception 'NOT_ALLOWED' using errcode = 'P0001'; end if;
   return coalesce((select json_agg(json_build_object('id', cm.member_id, 'name', cm.display_name, 'role', cm.role,
       'me', cm.member_id = public.current_member(), 'locked', m.locked_until is not null and m.locked_until > now(),
       'colour', m.avatar_colour, 'photo', m.avatar_url)
@@ -93,12 +93,12 @@ begin
 end;
 $$;
 
-create or replace function public.admin_results(p_club uuid)
+create or replace function public.organiser_results(p_club uuid)
 returns json language plpgsql stable security definer set search_path = '' as $$
 declare
   result json;
 begin
-  if not public.is_admin(p_club) then raise exception 'NOT_ADMIN' using errcode = 'P0001'; end if;
+  if not public.is_organiser(p_club) then raise exception 'NOT_ADMIN' using errcode = 'P0001'; end if;
   with live as (
     select r.member_id, r.position, r.book_id
     from public.ranks r
