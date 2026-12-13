@@ -2602,21 +2602,23 @@ function keyMove(e, index) {
 
 // Each club has a colour and a badge: a symbol, or an uploaded photo.
 const CLUB_COLOURS = ["#7a3e22", "#22577a", "#3d5a40", "#6b3a5b", "#8a6a1f", "#2f4858", "#9b3d3d", "#4a4e69"];
+// The symbols are icons from Lucide (https://lucide.dev, ISC licence, see docs/third-party.md),
+// drawn on a 24 x 24 grid. The keys are what the database stores, so they stay as they are.
 const SYMBOLS = {
-  book: "M2.5 3.5c2-.6 3.8-.4 5.5.8 1.7-1.2 3.5-1.4 5.5-.8v9c-2-.6-3.8-.4-5.5.8-1.7-1.2-3.5-1.4-5.5-.8zM8 4.3v9",
-  moon: "M12.5 10A5.5 5.5 0 016 3.5a5.5 5.5 0 106.5 6.5z",
-  cup: "M3 5.5h8v3.5a4 4 0 01-8 0zM11 6.5h1a1.8 1.8 0 010 3.6h-1.2M5.5 2v1.5M8.5 2v1.5",
-  leaf: "M3 13c0-6 4-9.5 10-10-.5 6-4 10-10 10zM3 13l5-5",
-  star: "M8 2.5l1.7 3.5 3.8.5-2.8 2.6.7 3.8L8 11.1l-3.4 1.8.7-3.8-2.8-2.6 3.8-.5z",
-  wave: "M2 6c1.5-1.3 3-1.3 4 0s2.5 1.3 4 0 2.5-1.3 4 0M2 10c1.5-1.3 3-1.3 4 0s2.5 1.3 4 0 2.5-1.3 4 0",
-  key: "M6 9.5a3 3 0 110-.01M8.5 8.5L14 3M12 5l1.5 1.5",
-  mountain: "M1.5 13l4.5-8 3 5 1.5-2.5 3.5 5.5z",
+  book: "M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z",
+  moon: "M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401",
+  cup: "M10 2v2M14 2v2M6 2v2M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1",
+  leaf: "M11 20a10 10 0 0 0 10-10 25.9 25.9 0 0 0-1.04-7.281 1 1 0 0 0-1.755-.325C15.833 5.5 13 5.5 9.8 6.1A7 7 0 0 0 11 20M2 21a5 5 0 0 1 2.911-4.544C7.613 15.212 8.351 15.24 11 13",
+  star: "M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z",
+  wave: "M2 12q2.5 2 5 0t5 0 5 0 5 0M2 19q2.5 2 5 0t5 0 5 0 5 0M2 5q2.5 2 5 0t5 0 5 0 5 0",
+  key: "M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4zM16.5 7.5h.01",
+  mountain: "M9.895 2.553a1 1 0 0 0-1.777-.021l-.061.135-6 17A1 1 0 0 0 3 21h18a1 1 0 0 0 .942-1.336l-5-14a1 1 0 0 0-1.717-.296l-1.208 1.993a1 1 0 0 1-1.752-.067z",
 };
 const SYMBOL_NAMES = { book: "Book", moon: "Moon", cup: "Cup", leaf: "Leaf", star: "Star", wave: "Wave", key: "Key", mountain: "Mountain" };
 
-function svgIcon(d, size, stroke = 1.5, cls = "") {
+function svgIcon(d, size, stroke = 1.5, cls = "", grid = 16) {
   const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("viewBox", `0 0 ${grid} ${grid}`);
   svg.setAttribute("width", String(size));
   svg.setAttribute("height", String(size));
   svg.setAttribute("aria-hidden", "true");
@@ -2646,13 +2648,14 @@ const isPhotoUrl = (url) => typeof url === "string" && /^https:\/\/[a-z0-9]+\.su
 const clubColour = (c) => (/^#[0-9a-f]{6}$/.test(c?.colour || "") ? c.colour : CLUB_COLOURS[0]);
 
 // The badge: a symbol on the club colour, or a photo cut to a circle.
-// Small badges get a heavier stroke so the symbol still reads.
+// Small badges get a heavier stroke so the symbol still reads. The stroke is in
+// grid units: 2.1 on the 24 grid is about 1.9 px on a 44 px badge.
 function clubBadge(c, size, cls = "club-badge") {
   const node = el("span", { class: cls, "aria-hidden": "true", style: `--club: ${clubColour(c)}; --size: ${size}px` });
   if (c.badge === "photo" && isPhotoUrl(c.badge_url)) {
     node.append(el("img", { src: c.badge_url, alt: "", loading: "lazy", decoding: "async" }));
   } else {
-    node.append(svgIcon(SYMBOLS[c.symbol] || SYMBOLS.book, Math.round(size * 0.5), size <= 32 ? 1.9 : 1.5));
+    node.append(svgIcon(SYMBOLS[c.symbol] || SYMBOLS.book, Math.round(size * 0.52), size <= 32 ? 2.6 : 2.1, "", 24));
   }
   return node;
 }
@@ -2951,7 +2954,7 @@ function symbolPicker(selected, colour, onPick) {
       "aria-checked": String(s === selected), "aria-label": SYMBOL_NAMES[s], style: `--club: ${colour}`, onclick: (e) => {
         for (const b of e.currentTarget.parentNode.children) b.setAttribute("aria-checked", String(b === e.currentTarget));
         onPick(s);
-      } }, svgIcon(SYMBOLS[s], 18, 1.6))));
+      } }, svgIcon(SYMBOLS[s], 19, 2.3, "", 24))));
 }
 
 function renderFlow() {
@@ -2961,6 +2964,7 @@ function renderFlow() {
   const title = byId("join-title");
   const ok = byId("join-ok");
   joinMessage("");
+  byId("join-cancel").textContent = "Cancel";
   if (f.mode === "code") {
     title.textContent = "Join a club";
     ok.textContent = "Continue";
@@ -2992,9 +2996,17 @@ function renderFlow() {
         colourPicker(f.colour, (c) => { f.colour = c; paint(); body.querySelectorAll(".symbol-pick").forEach((b) => b.style.setProperty("--club", c)); })),
       el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Badge" }),
         symbolPicker(f.symbol, f.colour, (s) => { f.symbol = s; paint(); })),
-      field(signedIn ? "Your name here" : "Your name", nameInput("join-name", signedIn ? state.clubs[0]?.name_here || "" : "")),
+      // Someone new makes their account here, so they give a name and PIN now.
+      // Everyone else is asked for their name for this club on the next screen.
+      signedIn ? null : field("Your name", nameInput("join-name")),
       signedIn ? null : field("4-digit PIN", pinInput("join-pin")),
     ].filter(Boolean));
+  } else if (f.mode === "yourname") {
+    // The club exists by now. This only sets the name you go by in it.
+    title.textContent = "Your name here";
+    ok.textContent = "Done";
+    byId("join-cancel").textContent = "Skip";
+    body.replaceChildren(field(`What should ${f.clubName} call you?`, nameInput("join-name", f.myName || "")));
   } else {
     title.textContent = "Welcome back";
     ok.textContent = "Sign in";
@@ -3032,6 +3044,13 @@ function openJoin(action) {
 
 byId("join-cancel").addEventListener("click", () => { afterJoin = null; joinEl.close(); });
 joinEl.addEventListener("click", (e) => { if (e.target === joinEl) { afterJoin = null; joinEl.close(); } });
+// Leaving the name screen any way at all (Skip, Escape, a tap outside) still lands you in the new club.
+joinEl.addEventListener("close", () => {
+  if (flow?.mode !== "yourname") return;
+  const slug = flow.slug;
+  flow = null;
+  openClubBySlug(slug);
+});
 
 const FLOW_ERRORS = {
   NAME_TAKEN: "Unfortunately, that name is taken.",
@@ -3063,6 +3082,19 @@ byId("join-form").addEventListener("submit", async (e) => {
     return;
   }
   if (f.mode === "invite" && f.preview.member) { joinEl.close(); await openClubBySlug(f.preview.slug); return; }
+  if (f.mode === "yourname") {
+    const name = val("join-name");
+    if (!name) { joinMessage("Add your name first.", true); byId("join-name").focus(); return; }
+    if (name !== f.myName) {
+      btn.disabled = true;
+      const { data, error } = await db.rpc("rename_member", { p_club: f.clubId, p_name: name });
+      btn.disabled = false;
+      if (error || !data) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
+      if (!data.ok) { joinMessage(data.error === "NAME_TAKEN" ? FLOW_ERRORS.NAME_TAKEN : FLOW_ERRORS.BAD_YOUR_NAME, true); return; }
+    }
+    joinEl.close(); // opens the club
+    return;
+  }
   if (f.mode === "create" && !val("create-name")) { joinMessage("Give the club a name first.", true); byId("create-name").focus(); return; }
   if (byId("join-name") && !val("join-name") && (needPin || f.mode === "create")) { joinMessage("Add your name first.", true); byId("join-name").focus(); return; }
   if (needPin && !/^\d{4}$/.test(val("join-pin"))) { joinMessage(FLOW_ERRORS.BAD_PIN, true); byId("join-pin").focus(); return; }
@@ -3076,6 +3108,15 @@ byId("join-form").addEventListener("submit", async (e) => {
   btn.disabled = false;
   if (error || !data) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
   if (!data.ok) { joinMessage(FLOW_ERRORS[data.error] || "Something went wrong. Try again.", true); return; }
+  if (f.mode === "create" && state.account) {
+    // On to the second screen: the club is made, now your name in it.
+    await loadClubs().catch(() => {});
+    const mine = state.clubs.find((c) => c.slug === data.slug);
+    flow = { mode: "yourname", slug: data.slug, clubId: data.id, clubName: val("create-name"), myName: mine?.name_here || "" };
+    renderFlow();
+    joinEl.querySelector("input")?.focus();
+    return;
+  }
   joinEl.close();
   flow = null;
   await loadClubs().catch(() => {});
