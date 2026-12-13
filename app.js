@@ -3984,8 +3984,12 @@ let afterJoin = null;
 
 function joinMessage(text, isError = false) {
   const m = byId("join-msg");
+  const wrap = m.closest(".join-msg-wrap");
+  // Hints and a change of step settle at once; only an error eases open.
+  if (!isError) wrap.classList.add("instant");
   m.textContent = text;
   m.classList.toggle("error", isError);
+  if (!isError) { void wrap.offsetHeight; wrap.classList.remove("instant"); }
 }
 const field = (label, input) => el("label", {}, label, input);
 const nameInput = (id, value = "") => el("input", { id, maxlength: "30", autocomplete: "nickname", placeholder: "Alex", value });
