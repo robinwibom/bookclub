@@ -1,5 +1,5 @@
 -- ---------- Profile: a colour and a photo for each person ----------
--- Needs clubs.sql and organiser.sql first (it calls is_organiser). Run it once in the Supabase SQL editor.
+-- Needs clubs.sql and organiser.sql first (it calls is_organiser), and limits_reports.sql (my_clubs reports suspended clubs). Run it once in the Supabase SQL editor.
 --
 -- The colour and the photo belong to the account, so they follow a person into
 -- every club. No colour chosen yet (null) means the app picks one from the id.
@@ -73,7 +73,8 @@ returns json language sql stable security definer set search_path = '' as $$
     'profile', (select json_build_object('colour', m.avatar_colour, 'photo', m.avatar_url)
                 from public.members m where m.id = public.current_member()),
     'clubs', coalesce((select json_agg(
-        (public.club_json(c)::jsonb || jsonb_build_object('name_here', m.display_name, 'role', m.role))::json
+        (public.club_json(c)::jsonb || jsonb_build_object('name_here', m.display_name, 'role', m.role,
+                                                          'suspended', c.suspended_at is not null))::json
         order by m.joined_at)
       from public.club_members m join public.clubs c on c.id = m.club_id
       where m.member_id = public.current_member()), '[]'::json));

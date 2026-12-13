@@ -3579,10 +3579,27 @@ function afterFreshClubs() {
     forgetClub(state.club.id);
     toast(`You're no longer in ${state.club.name}`);
     goHome();
+  } else if (state.club && state.clubs.find((c) => c.id === state.club.id)?.suspended) {
+    forgetClub(state.club.id);
+    toast(`${state.club.name} has been suspended`);
+    goHome();
   }
 }
 
+// A suspended club can't be opened. Its members see why and can leave it.
+function suspendedTile(c) {
+  return el("div", { class: "club-suspended", "data-key": `club-${c.slug}` },
+    el("div", { class: "club-suspended-head" },
+      clubBadge(c, 36, "club-badge ringed"),
+      el("div", { class: "club-suspended-words" },
+        el("strong", { class: "club-suspended-name", text: c.name }),
+        el("span", { class: "admin-sub", text: "Suspended" }))),
+    el("p", { class: "join-msg profile-note", text: "The admin suspended this club after a report. You can't open it, but you can leave it." }),
+    leaveBlock(c));
+}
+
 function clubTile(c) {
+  if (c.suspended) return suspendedTile(c);
   return el("button", { class: "club-tile", type: "button", "data-key": `club-${c.slug}`,
     style: `--club: ${clubColour(c)}`, onclick: () => enterClub(c) },
     bannerArt(c, 64),
@@ -3862,6 +3879,7 @@ function clearClub() {
 const endClubLink = () => document.documentElement.classList.remove("club-link");
 
 async function enterClub(c, { push = true } = {}) {
+  if (c.suspended) { toast(`${c.name} is suspended`); return; }
   endClubLink();
   clearClub();
   state.club = c;
@@ -4128,6 +4146,7 @@ const FLOW_ERRORS = {
   BAD_YOUR_NAME: "Your name can be up to 30 characters.",
   BAD_PIN: "The PIN needs exactly 4 digits.",
   BAD_CODE: "That code doesn't match a club. Check it and try again.",
+  TOO_MANY_CLUBS: "You can be in up to 3 clubs. Leave one first.",
 };
 
 byId("join-form").addEventListener("submit", async (e) => {
@@ -4497,8 +4516,7 @@ async function removeClubPhotos(id) {
 }
 
 // Leave this club: asks what it would do, says so, and needs a second tap.
-function leaveBlock() {
-  const club = state.club;
+function leaveBlock(club = state.club) {
   const panel = el("div", { class: "danger-panel settle-in", hidden: true });
   const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
   const open = el("button", { class: "btn btn-quiet danger", type: "button", "data-key": "leave-club" }, "Leave this club");
@@ -4533,6 +4551,53 @@ function leaveBlock() {
         ? `You're the only member, so leaving deletes ${club.name} and its books.`
         : `Leaving deletes your top 3, ratings and quotes in ${club.name}. Books you suggested stay. Your name in its History becomes "Former member".` }),
       el("div", { class: "pin-request-actions" }, cancel, go));
+  });
+  return el("div", { class: "member-field leave-field" }, open, panel, msg);
+}
+
+// Report this club: a reason and an optional note go to the admin. Nobody in the club sees who.
+const REPORT_REASONS = [["photo", "A photo"], ["content", "Its name or what's written"], ["spam", "Spam"], ["other", "Something else"]];
+function reportBlock() {
+  const club = state.club;
+  const panel = el("div", { class: "danger-panel report-panel settle-in", hidden: true });
+  const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  const open = el("button", { class: "btn btn-quiet", type: "button", "data-key": "report-club" }, "Report this club");
+  open.addEventListener("click", () => {
+    let reason = null;
+    const note = el("textarea", { maxlength: "300", rows: "3", placeholder: "Add a note (optional)", "aria-label": "Note for the admin" });
+    const send = el("button", { class: "btn btn-primary is-idle", type: "button", "data-key": "report-send", disabled: true }, "Send report");
+    const chips = REPORT_REASONS.map(([key, label]) => {
+      const b = el("button", { class: "btn btn-sm", type: "button", "aria-pressed": "false", "data-key": `report-${key}` }, label);
+      b.addEventListener("click", () => {
+        reason = key;
+        for (const c of chips) { const on = c === b; c.setAttribute("aria-pressed", String(on)); c.classList.toggle("btn-primary", on); }
+        send.disabled = false;
+        send.classList.remove("is-idle");
+      });
+      return b;
+    });
+    const cancel = el("button", { class: "btn btn-quiet", type: "button", onclick: () => { panel.hidden = true; open.hidden = false; say(msg, ""); } }, "Cancel");
+    send.addEventListener("click", async () => {
+      if (!reason) return;
+      send.disabled = true;
+      const { data, error } = await db.rpc("report_club", { p_club: club.id, p_reason: reason, p_note: note.value.trim() || null });
+      if (error || !data?.ok) {
+        send.disabled = false;
+        say(msg, data?.error === "RATE_LIMITED" ? FLOW_ERRORS.RATE_LIMITED : "Couldn't send. Try again.", true);
+        return;
+      }
+      panel.hidden = true;
+      open.hidden = false;
+      say(msg, "");
+      toast("Thanks. The admin will look at it.");
+    });
+    open.hidden = true;
+    panel.hidden = false;
+    panel.replaceChildren(
+      el("p", { class: "join-msg profile-note", text: "What's the problem? The admin reads it. Nobody in the club sees who reported." }),
+      el("div", { class: "report-reasons", role: "group", "aria-label": "Reason" }, ...chips),
+      note,
+      el("div", { class: "pin-request-actions" }, cancel, send));
   });
   return el("div", { class: "member-field leave-field" }, open, panel, msg);
 }
@@ -4574,6 +4639,7 @@ function renderClubMenu() {
     el("div", { class: "member-field club-name-field" },
       el("label", { class: "member-label", for: "profile-name", text: "Your name here" }),
       el("div", { class: "field-inline" }, nameField, nameSave), nameMsg),
+    reportBlock(),
     leaveBlock(),
   ]);
 }
@@ -4864,6 +4930,7 @@ async function logOut() {
    picks or ratings. A new PIN is shown once and the person has to replace it when they sign in. */
 const ADMIN_OPEN_MS = 14 * 60 * 1000;
 let adminRequests = [];
+let adminReports = { reports: [], suspended: [] }; // open reports by club, and the clubs that are suspended
 let adminFound = null; // { username, created_at, clubs } for the account just looked up
 let adminTemp = null;  // { username, pin }: a reset PIN, shown once
 const dayShort = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -4901,9 +4968,10 @@ async function renderAdmin() {
   if (Date.now() >= state.adminUntil) { renderAdminLock(); return; }
   if (!adminRequests.loaded) {
     byId("club-body").replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
-    const { data } = await adminCall("admin_requests");
+    const [{ data }, { data: rep }] = await Promise.all([adminCall("admin_requests"), adminCall("admin_reports")]);
     if (clubTab !== "admin" || Date.now() >= state.adminUntil) return;
     adminRequests = Object.assign(data || [], { loaded: true });
+    adminReports = rep || { reports: [], suspended: [] };
   }
   const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
   const reset = async (username) => {
@@ -4945,6 +5013,43 @@ async function renderAdmin() {
             el("span", { class: "admin-sub", text: `${r.status === "confirmed" ? "An organiser confirmed" : "No organiser can confirm"} · ${dayShort.format(new Date(r.at))}` })),
           armButton("New PIN", "Sure?", () => reset(r.username), `admin-reset-${r.username}`))))
       : el("p", { class: "join-msg profile-note", text: "No one is waiting." })));
+  const REASON_LABELS = Object.fromEntries(REPORT_REASONS);
+  const reload = () => { adminRequests = []; return renderAdmin(); };
+  const suspend = (id, on) => async () => {
+    const { data } = await adminCall("admin_suspend_club", { p_club: id, p_suspend: on });
+    if (!data?.ok) { say(msg, "Couldn't change that club. Try again.", true); return; }
+    await reload();
+  };
+  parts.push(el("div", { class: "member-field" },
+    el("span", { class: "member-label", text: "Reports" }),
+    adminReports.reports.length
+      ? el("ul", { class: "admin-list" }, ...adminReports.reports.map((r) => el("li", { class: "admin-card" },
+          el("strong", { class: "admin-name", text: r.name }),
+          el("span", { class: "admin-sub", text: `${r.count} ${r.count === 1 ? "report" : "reports"} · ${r.members} ${r.members === 1 ? "member" : "members"} · latest ${dayShort.format(new Date(r.latest))}${r.suspended ? " · suspended" : ""}` }),
+          el("span", { class: "admin-sub", text: Object.entries(r.reasons || {}).map(([k, n]) => `${REASON_LABELS[k] || k} ×${n}`).join(", ") }),
+          ...(r.notes || []).map((n) => el("p", { class: "admin-note", text: `“${n}”` })),
+          el("div", { class: "pin-request-actions" },
+            ...(r.suspended ? [] : [armButton("Suspend club", "Suspend?", suspend(r.id, true), `admin-suspend-${r.id}`)]),
+            ...(r.photos ? [armButton("Remove photos", "Remove?", async () => {
+              await removeClubPhotos(r.id);
+              const { data } = await adminCall("admin_clear_club_photos", { p_club: r.id });
+              if (!data?.ok) { say(msg, "Couldn't remove the photos. Try again.", true); return; }
+              await reload();
+            }, `admin-photos-${r.id}`)] : []),
+            el("button", { class: "btn btn-quiet", type: "button", "data-key": `admin-dismiss-${r.id}`, onclick: async () => {
+              const { data } = await adminCall("admin_resolve_reports", { p_club: r.id });
+              if (!data?.ok) { say(msg, "Couldn't dismiss. Try again.", true); return; }
+              await reload();
+            } }, "Dismiss")))))
+      : el("p", { class: "join-msg profile-note", text: "No open reports." })));
+  if (adminReports.suspended.length) {
+    parts.push(el("div", { class: "member-field" },
+      el("span", { class: "member-label", text: "Suspended clubs" }),
+      el("ul", { class: "admin-list" }, ...adminReports.suspended.map((c) => el("li", { class: "admin-row" },
+        el("span", { class: "admin-row-text" }, el("strong", { text: c.name }),
+          el("span", { class: "admin-sub", text: `Since ${dayShort.format(new Date(c.at))}` })),
+        armButton("Restore", "Restore?", suspend(c.id, false), `admin-restore-${c.id}`))))));
+  }
   parts.push(el("div", { class: "member-field" },
     el("span", { class: "member-label", text: "Find an account" }),
     el("div", { class: "field-inline" }, find, findBtn),
@@ -4986,7 +5091,7 @@ async function renderAdmin() {
   }
   parts.push(msg);
   parts.push(el("div", { class: "club-foot" },
-    el("button", { class: "btn btn-quiet", type: "button", "data-key": "admin-lock", onclick: () => { state.adminUntil = 0; adminFound = null; adminTemp = null; adminRequests = []; renderAdmin(); } }, "Lock")));
+    el("button", { class: "btn btn-quiet", type: "button", "data-key": "admin-lock", onclick: () => { state.adminUntil = 0; adminFound = null; adminTemp = null; adminRequests = []; adminReports = { reports: [], suspended: [] }; renderAdmin(); } }, "Lock")));
   byId("club-body").replaceChildren(...parts);
 }
 
