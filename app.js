@@ -3810,19 +3810,28 @@ const isPhotoUrl = (url) => typeof url === "string" && /^https:\/\/[a-z0-9]+\.su
 // fixed list of eight, all of them colours the pickers offer. Change an entry
 // only when a colour is retired, and keep its place, so only the people who had
 // that colour move.
+// A club can have no colour (null), so a photo badge or banner isn't tinted and its photo has no
+// outline. What is drawn on a plain charcoal instead: the symbol badge, a banner of covers, the tile.
+// A person can choose no colour too. That is saved as "none", because null means "never chose"
+// and gets a colour picked from the account id.
+const NO_COLOUR = "#3b342c";
 const DEFAULT_AVATAR_COLOURS = ["#7a3e22", "#22577a", "#3d5a40", "#6b3a5b", "#8a6a1f", "#b84f7a", "#9b3d3d", "#4a4e69"];
 const isProfilePhoto = (url) => typeof url === "string" && /^(blob:|https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/profile-photos\/)/.test(url);
+const personHasColour = (p) => p?.colour !== "none";
 function personColour(p) {
+  if (p?.colour === "none") return NO_COLOUR;
   if (/^#[0-9a-f]{6}$/.test(p?.colour || "")) return p.colour;
   let h = 0;
   for (const ch of String(p?.id || p?.name || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return DEFAULT_AVATAR_COLOURS[h % DEFAULT_AVATAR_COLOURS.length];
 }
-// The letter sits under the photo, so a slow photo fades in over it.
+// The letter sits under the photo, so a slow photo fades in over it. With a photo the
+// colour is a thin outline around it instead of a fill; with no colour there is no outline.
 function personAvatar(p, cls = "") {
-  const node = el("span", { class: `avatar is-coloured ${cls}`.trim(), "aria-hidden": "true", style: `--av: ${personColour(p)}`,
-    text: (p?.name || "?").slice(0, 1).toUpperCase() });
-  if (isProfilePhoto(p?.photo)) {
+  const photo = isProfilePhoto(p?.photo);
+  const node = el("span", { class: `avatar is-coloured${photo ? (personHasColour(p) ? " has-photo" : " has-photo no-ring") : ""} ${cls}`.trim(), "aria-hidden": "true",
+    style: `--av: ${personColour(p)}`, text: (p?.name || "?").slice(0, 1).toUpperCase() });
+  if (photo) {
     const img = el("img", { src: p.photo, alt: "", decoding: "async" });
     img.addEventListener("load", () => img.classList.add("is-loaded"));
     img.addEventListener("error", () => img.remove());
@@ -3831,9 +3840,6 @@ function personAvatar(p, cls = "") {
   }
   return node;
 }
-// A club can have no colour (null), so a photo badge or banner isn't tinted. What is
-// drawn on a plain charcoal instead: the symbol badge, a banner of covers, the tile.
-const NO_COLOUR = "#3b342c";
 const hasColour = (c) => /^#[0-9a-f]{6}$/.test(c?.colour || "");
 const clubColour = (c) => (hasColour(c) ? c.colour : NO_COLOUR);
 
@@ -3841,8 +3847,9 @@ const clubColour = (c) => (hasColour(c) ? c.colour : NO_COLOUR);
 // Small badges get a heavier stroke so the symbol still reads. The stroke is in
 // grid units: 2.1 on the 24 grid is about 1.9 px on a 44 px badge.
 function clubBadge(c, size, cls = "club-badge") {
-  const node = el("span", { class: cls, "aria-hidden": "true", style: `--club: ${clubColour(c)}; --size: ${size}px` });
-  if (c.badge === "photo" && isPhotoUrl(c.badge_url)) {
+  const photo = c.badge === "photo" && isPhotoUrl(c.badge_url);
+  const node = el("span", { class: photo ? `${cls} is-photo${hasColour(c) ? "" : " no-colour"}` : cls, "aria-hidden": "true", style: `--club: ${clubColour(c)}; --size: ${size}px` });
+  if (photo) {
     node.append(el("img", { src: c.badge_url, alt: "", loading: "lazy", decoding: "async" }));
   } else {
     node.append(svgIcon(SYMBOLS[c.symbol] || SYMBOLS.book, Math.round(size * 0.52), size <= 32 ? 2.6 : 2.1, "", 24));
@@ -5050,7 +5057,7 @@ function renderProfile() {
     el("div", { class: "profile-hero" }),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "Colour" }),
-      colourPicker(personColour(accountPerson()), pickProfileColour)),
+      colourPicker(state.profile.colour === "none" ? null : personColour(accountPerson()), (c) => pickProfileColour(c ?? "none"), { none: true })),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "Username" }),
       usernameText,
@@ -5167,7 +5174,7 @@ function paintProfileHero() {
 
 async function pickProfileColour(colour) {
   const before = state.profile.colour;
-  if (colour === personColour(accountPerson())) return;
+  if (colour === (state.profile.colour ?? personColour(accountPerson()))) return;
   state.profile = { ...state.profile, colour };
   paintProfileHero();
   paintAccount();
@@ -5178,8 +5185,9 @@ async function pickProfileColour(colour) {
     state.profile = { ...state.profile, colour: before };
     paintProfileHero();
     paintAccount();
+    const now = state.profile.colour === "none" ? null : personColour(accountPerson());
     byId("club-body")?.querySelectorAll(".swatches .swatch").forEach((b) =>
-      b.setAttribute("aria-checked", String(b.style.getPropertyValue("--club").trim() === personColour(accountPerson()))));
+      b.setAttribute("aria-checked", String(b.classList.contains("swatch-none") ? now == null : b.style.getPropertyValue("--club").trim() === now)));
   }
   const msg = photoMsg();
   if (msg) say(msg, "Couldn't save the colour. Try again.", true);
