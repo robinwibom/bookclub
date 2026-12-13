@@ -799,6 +799,17 @@ body.has-topbar { padding-bottom: 96px; }
 .join { width: min(420px, calc(100vw - 32px)); }
 .join form { display: flex; flex-direction: column; }
 .join form > * + * { margin-top: 14px; }
+.join .join-alt { margin: 4px 0 0; text-align: center; font-size: 14px; color: var(--ink-3); }
+.join .link-underlined { padding: 6px 2px; margin: -6px 0; background: none; border: 0; font: inherit; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .join .link-underlined:hover { color: var(--ink); } }
+.join .join-lede { margin: -6px 0 0; font-size: 14px; color: var(--ink-3); }
+/* A field that caused an error: a red outline fades in, then out. */
+input { --flag-base: transparent; }
+input:focus { --flag-base: var(--focus); }
+input.flag { outline: 2px solid var(--flag-base); outline-offset: 0; animation: field-flag 1100ms var(--ease-out); }
+@keyframes field-flag { 0% { outline-color: var(--flag-base); } 14% { outline-color: #b3261e; } 100% { outline-color: var(--flag-base); } }
+@media (prefers-color-scheme: dark) { [data-theme="paper"] input.flag { animation-name: field-flag-dark; } }
+@keyframes field-flag-dark { 0% { outline-color: var(--flag-base); } 14% { outline-color: #f0907e; } 100% { outline-color: var(--flag-base); } }
 .join .confirm-actions { margin-top: 18px; }
 /* The message line takes no room until it has something to say, then eases open, so a dialog
    with nothing to report has no blank gap above its buttons. */
@@ -2147,6 +2158,7 @@ html.theme-fade::view-transition-new(root) {
   @starting-style { opacity: 0; transform: translateY(6px); }
 }
 .hello-title { font-size: 32px; font-weight: var(--title-weight); line-height: 1.12; text-wrap: balance; }
+.hello-signin { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--ink-3); }
 .hello-text { margin: 10px 0 0; font-size: 16px; line-height: 1.5; color: var(--ink-2); text-wrap: balance; }
 @media (min-width: 760px) { .hello-title { font-size: 40px; } }
 @media (prefers-reduced-motion: reduce) { .hello:not(.seen) { transition: opacity 200ms ease; @starting-style { opacity: 0; transform: none; } } }
