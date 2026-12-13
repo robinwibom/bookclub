@@ -1815,7 +1815,9 @@ function renderBookScreen() {
   const finish = isModerator() && state.canWrite
     ? el("section", { class: "bk-finish", "aria-labelledby": "bk-finish-label" },
         el("h2", { class: "mt-label", id: "bk-finish-label", text: "Done with it?" }),
-        finishHold(book, closeBookScreen))
+        finishHold(book, closeBookScreen),
+        // Picked by mistake, or the club changed its mind: a quiet way out, kept apart from the hold.
+        mtButton("Move back to suggestions", { cls: "quiet bk-unstart", key: "book-unstart", onclick: () => unstartReading(book) }))
     : null;
 
   bookBody.replaceChildren(
@@ -3361,8 +3363,32 @@ $("move-back").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) e.currentTarget.close("cancel");
 });
 
+// The book being read goes back among the suggestions. Its meetings stay saved on the book, so
+// starting it again finds them; the top 3 lists cleared when it started are not brought back.
+async function unstartReading(book) {
+  if (!isModerator() || book.status !== "reading") return;
+  const meetings = state.meetings.length;
+  const confirmed = await confirmMove({
+    title: `Move “${book.title}” back to the suggestions?`,
+    points: [
+      "It stops being the book you're reading.",
+      meetings
+        ? `Its ${meetings === 1 ? "meeting stays" : `${meetings} meetings stay`} saved and come${meetings === 1 ? "s" : ""} back if you start it again.`
+        : "Anyone can put it in their top 3 again.",
+      "Top 3 lists cleared when it started stay cleared.",
+    ],
+    ok: "Move back",
+  });
+  if (!confirmed) return;
+  closeBookScreen();
+  await new Promise((r) => setTimeout(r, reduceMotion.matches ? 0 : 260));
+  moveBack(book, "suggested");
+}
+
 async function moveBack(book, to) {
-  if (!isModerator() || book.status !== "read") return;
+  if (!isModerator()) return;
+  // A read book can go either way; the book being read can only go back to the suggestions.
+  if (book.status === "reading" ? to !== "suggested" : book.status !== "read") return;
   if (to === "reading" && current()) return;
   const snapshot = state.books;
   const patch = to === "reading"
