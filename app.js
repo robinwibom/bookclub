@@ -5251,7 +5251,6 @@ function renderProfile() {
   });
   const pinOpenBtn = el("button", { class: "btn", type: "button", "data-key": "profile-pin-open", onclick: () => { pinOpen = true; renderProfile(); byId("profile-pin-old")?.focus(); } }, "Change PIN");
 
-  // Your username signs you in on another phone. It can't be changed and nobody else sees it.
   const usernameText = el("span", { class: "profile-username", text: state.username || "" });
   if (state.username === undefined) {
     db.rpc("my_username").then(({ data }) => { state.username = data || null; usernameText.textContent = state.username || ""; });
@@ -5269,8 +5268,7 @@ function renderProfile() {
       colourPicker(state.profile.colour === "none" ? null : personColour(accountPerson()), (c) => pickProfileColour(c ?? "none"), { none: true })),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "Username" }),
-      usernameText,
-      el("p", { class: "join-msg profile-note", text: "Signs you in on another phone. It can't be changed, and nobody else sees it." })),
+      usernameText),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "PIN" }),
       pinOpen ? el("div", { class: "member-pin settle-in" }, oldPin, newPin, pinSave) : pinOpenBtn,
