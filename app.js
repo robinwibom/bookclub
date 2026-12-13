@@ -18,6 +18,7 @@ const skeletons = Object.fromEntries(["reading", "board"].map((id) => [id, [...b
 const state = {
   me: null,          // this browser's anonymous user id
   account: null,     // this browser's account id, once it has joined or started a club
+  username: undefined, // your own username, loaded once for Profile (null: none yet)
   profile: { colour: null, photo: null }, // your own avatar: a chosen colour (null: picked from your id) and a photo URL
   clubs: [],         // every club this account is in (my_clubs), with your name and role there
   club: null,        // the club open now, or null on Your clubs
@@ -3249,6 +3250,14 @@ function joinMessage(text, isError = false) {
 }
 const field = (label, input) => el("label", {}, label, input);
 const nameInput = (id, value = "") => el("input", { id, maxlength: "30", autocomplete: "nickname", placeholder: "Robin", value });
+// The username is how you sign in: lowercase letters, numbers, dot, dash, underscore.
+// Typing anything else is quietly dropped, so what you see is what gets sent.
+const USERNAME_RE = /^[a-z0-9._-]{3,20}$/;
+const usernameInput = (id) => {
+  const i = el("input", { id, maxlength: "20", autocomplete: "username", autocapitalize: "none", spellcheck: "false", placeholder: "robin" });
+  i.addEventListener("input", () => { i.value = i.value.toLowerCase().replace(/[^a-z0-9._-]/g, ""); });
+  return i;
+};
 const pinInput = (id) => {
   const i = el("input", { id, inputmode: "numeric", pattern: "[0-9]*", maxlength: "4", autocomplete: "off", placeholder: "••••", class: "pin-input" });
   i.addEventListener("input", () => { i.value = i.value.replace(/\D/g, "").slice(0, 4); });
@@ -3297,10 +3306,23 @@ function renderFlow() {
           el("span", { class: "club-tile-words" },
             el("span", { class: "club-tile-name", text: p.name }),
             el("span", { class: "club-tile-sub", text: clubSub(p) })))),
-      p.member ? null : field(signedIn ? "Your name here" : "Name", nameInput("join-name", signedIn ? p.my_name || "" : "")),
+      p.member || signedIn ? null : field("Username", usernameInput("join-username")),
       p.member || signedIn ? null : field("4-digit PIN", pinInput("join-pin")),
+      p.member ? null : field("Your name here", nameInput("join-name", signedIn ? p.my_name || "" : "")),
+      p.member || signedIn ? null : el("button", { class: "btn btn-quiet", type: "button", "data-key": "join-have-account", onclick: () => {
+        afterJoin = () => openJoinFlow("invite", { code: f.code });
+        flow = { mode: "signin" };
+        renderFlow();
+        joinEl.querySelector("input")?.focus();
+      } }, "Already have an account? Sign in"),
     ].filter(Boolean));
-    if (!p.member && !signedIn) joinMessage("Use these to come back on another phone or computer. Don't reuse a PIN from anywhere else.");
+    if (!p.member && !signedIn) {
+      // The name you go by here follows the username until you type your own.
+      const u = byId("join-username"), n = byId("join-name");
+      u.addEventListener("input", () => { if (!n.dataset.touched) n.value = u.value; });
+      n.addEventListener("input", () => { n.dataset.touched = "1"; });
+      joinMessage("Your username and PIN sign you in on another phone. The username can't be changed and nobody else sees it. Don't reuse a PIN from anywhere else.");
+    }
   } else if (f.mode === "create") {
     title.textContent = "Create a club";
     ok.textContent = "Create";
@@ -3314,11 +3336,12 @@ function renderFlow() {
         colourPicker(f.colour, (c) => { f.colour = c; paint(); body.querySelectorAll(".symbol-pick").forEach((b) => b.style.setProperty("--club", c)); })),
       el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Badge" }),
         symbolPicker(f.symbol, f.colour, (s) => { f.symbol = s; paint(); })),
-      // Someone new makes their account here, so they give a name and PIN now.
-      // Everyone else is asked for their name for this club on the next screen.
-      signedIn ? null : field("Your name", nameInput("join-name")),
+      // Someone new makes their account here, so they give a username and PIN now.
+      // Everyone then gets to choose their name for this club on the next screen.
+      signedIn ? null : field("Username", usernameInput("join-username")),
       signedIn ? null : field("4-digit PIN", pinInput("join-pin")),
     ].filter(Boolean));
+    if (!signedIn) joinMessage("Your username and PIN sign you in on another phone. The username can't be changed and nobody else sees it. Don't reuse a PIN from anywhere else.");
   } else if (f.mode === "yourname") {
     // The club exists by now. This only sets the name you go by in it.
     title.textContent = "Your name here";
@@ -3328,8 +3351,8 @@ function renderFlow() {
   } else {
     title.textContent = "Welcome back";
     ok.textContent = "Sign in";
-    body.replaceChildren(field("Name", nameInput("join-name")), field("4-digit PIN", pinInput("join-pin")));
-    joinMessage("Your name in any of your clubs.");
+    body.replaceChildren(field("Username", usernameInput("join-username")), field("4-digit PIN", pinInput("join-pin")));
+    joinMessage("Your username, not the name you go by in a club. It's in Profile on a phone you're already signed in on.");
   }
 }
 
@@ -3372,7 +3395,9 @@ joinEl.addEventListener("close", () => {
 
 const FLOW_ERRORS = {
   NAME_TAKEN: "Unfortunately, that name is taken.",
-  WRONG_NAME_OR_PIN: "That name and PIN don't match. Check both and try again.",
+  WRONG_USERNAME_OR_PIN: "That username and PIN don't match. Check both and try again.",
+  USERNAME_TAKEN: "That username is taken. Try another.",
+  BAD_USERNAME: "A username is 3 to 20 characters: letters, numbers, dots, dashes and underscores.",
   LOCKED: "Too many wrong PINs. Wait 15 minutes and try again.",
   BAD_NAME: "Names can be up to 30 characters.",
   BAD_YOUR_NAME: "Your name can be up to 30 characters.",
@@ -3387,6 +3412,7 @@ byId("join-form").addEventListener("submit", async (e) => {
   const val = (id) => byId(id)?.value.trim() ?? "";
   const btn = byId("join-ok");
   const needPin = !state.account && (f.mode === "create" || f.mode === "signin" || (f.mode === "invite" && !f.preview.member));
+  const username = val("join-username").toLowerCase();
   if (f.mode === "code") {
     // A pasted link works as well as the code itself.
     const raw = val("join-code");
@@ -3414,15 +3440,15 @@ byId("join-form").addEventListener("submit", async (e) => {
     return;
   }
   if (f.mode === "create" && !val("create-name")) { joinMessage("Give the club a name first.", true); byId("create-name").focus(); return; }
-  if (byId("join-name") && !val("join-name") && (needPin || f.mode === "create")) { joinMessage("Add your name first.", true); byId("join-name").focus(); return; }
+  if (needPin && !USERNAME_RE.test(username)) { joinMessage(FLOW_ERRORS.BAD_USERNAME, true); byId("join-username").focus(); return; }
   if (needPin && !/^\d{4}$/.test(val("join-pin"))) { joinMessage(FLOW_ERRORS.BAD_PIN, true); byId("join-pin").focus(); return; }
 
   btn.disabled = true;
   const pin = needPin ? val("join-pin") : null;
   const { data, error } =
-    f.mode === "invite" ? await db.rpc("join_club", { p_code: f.code, p_name: val("join-name") || null, p_pin: pin })
-    : f.mode === "create" ? await db.rpc("create_club", { p_name: val("create-name"), p_colour: f.colour, p_symbol: f.symbol, p_display_name: val("join-name") || null, p_pin: pin })
-    : await db.rpc("claim_member", { p_name: val("join-name"), p_pin: pin });
+    f.mode === "invite" ? await db.rpc("join_club", { p_code: f.code, p_name: val("join-name") || null, p_pin: pin, p_username: needPin ? username : null })
+    : f.mode === "create" ? await db.rpc("create_club", { p_name: val("create-name"), p_colour: f.colour, p_symbol: f.symbol, p_display_name: val("join-name") || null, p_pin: pin, p_username: needPin ? username : null })
+    : await db.rpc("claim_member", { p_username: username, p_pin: pin });
   btn.disabled = false;
   if (error || !data) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
   if (!data.ok) { joinMessage(FLOW_ERRORS[data.error] || "Something went wrong. Try again.", true); return; }
@@ -3789,11 +3815,21 @@ function renderProfile() {
   });
   const pinOpenBtn = el("button", { class: "btn", type: "button", "data-key": "profile-pin-open", onclick: () => { pinOpen = true; renderProfile(); byId("profile-pin-old")?.focus(); } }, "Change PIN");
 
+  // Your username signs you in on another phone. It can't be changed and nobody else sees it.
+  const usernameText = el("span", { class: "profile-username", text: state.username || "" });
+  if (state.username === undefined) {
+    db.rpc("my_username").then(({ data }) => { state.username = data || null; usernameText.textContent = state.username || ""; });
+  }
+
   byId("club-body").replaceChildren(...[
     el("div", { class: "profile-hero" }),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "Colour" }),
       colourPicker(personColour(accountPerson()), pickProfileColour)),
+    el("div", { class: "member-field" },
+      el("span", { class: "member-label", text: "Username" }),
+      usernameText,
+      el("p", { class: "join-msg profile-note", text: "Signs you in on another phone. It can't be changed, and nobody else sees it." })),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "PIN" }),
       pinOpen ? el("div", { class: "member-pin settle-in" }, oldPin, newPin, pinSave) : pinOpenBtn,
@@ -3957,6 +3993,7 @@ async function logOut() {
   forgetLastSeen();
   clubSheet.close();
   state.account = null;
+  state.username = undefined;
   state.profile = { colour: null, photo: null };
   state.clubs = [];
   goHome();
