@@ -2133,3 +2133,9 @@ html.club-link #club-main[hidden] { display: block !important; }
   .rsvp-btn { transition: none; }
   .rsvp-btn:active { transform: none; }
 }
+
+/* Add to calendar: one or two buttons under the meeting's details. */
+.cal-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.cal-btn { display: inline-flex; align-items: center; gap: 6px; }
+.cal-btn .check-icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cal-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
