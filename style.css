@@ -2185,3 +2185,16 @@ html.club-link #club-main[hidden] { display: block !important; }
 .danger-text { min-height: 0; font-size: 14px; line-height: 20px; color: var(--ink-2); }
 .danger-panel { display: flex; flex-direction: column; gap: 10px; }
 .danger-panel[hidden] { display: none; }
+
+/* Report, suspended clubs */
+.report-reasons { display: flex; flex-wrap: wrap; gap: 8px; }
+.report-panel textarea { min-height: 76px; }
+.admin-note { margin: 0; font-size: 14px; line-height: 20px; color: var(--ink-2); overflow-wrap: anywhere; }
+.club-suspended { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px dashed var(--line); border-radius: 18px; background: var(--card, transparent); }
+.club-suspended-head { display: flex; align-items: center; gap: 12px; }
+.club-suspended-words { display: flex; flex-direction: column; min-width: 0; }
+.club-suspended-name { font-family: var(--serif); font-size: 19px; line-height: 1.2; overflow-wrap: anywhere; }
+.club-suspended .leave-field { margin-top: 0; }
+.admin-card .pin-request-actions { flex-wrap: wrap; justify-content: flex-start; }
+.admin-card .pin-request-actions .btn { white-space: nowrap; }
+.club-suspended .member-field { margin: 0; padding: 0; }
