@@ -1425,7 +1425,6 @@ const MEET_EASE = "cubic-bezier(0.33, 0, 0.2, 1)";
 // returns a node or null; they're drawn in this order, before Change.
 const meetDetailExtras = [];
 
-<<<<<<< HEAD
 // "Can you come?": going or can't make it, shown as counts only, never names.
 // Only once the database sends counts (before the migration m.going is missing)
 // and until the meeting day is over.
@@ -1471,7 +1470,7 @@ async function answerRsvp(m, next, sync) {
   if (error && m.rsvp === next) { apply(next, prev); toast("Couldn't save that. Try again."); }
 }
 
-=======
+
 // Add to calendar: the coming meetings as an .ics file, built in the browser.
 // The UID is the meeting's id, so importing again updates instead of doubling.
 // Nothing here names a member: the ask is "Bring a quote" or the task's own text.
@@ -1543,7 +1542,6 @@ meetDetailExtras.push((m, i) => {
   if (all) all.onclick = () => saveCalendar(all, say, coming, `${slug}-meetings.ics`);
   return el("div", { class: "cal-row" }, one, all, say);
 });
->>>>>>> feat/add-to-calendar
 function meetingsSection(book) {
   const list = state.meetings;
   const plan = isModerator() && state.canWrite;
