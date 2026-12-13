@@ -1654,69 +1654,247 @@ html.theme-fade::view-transition-new(root) {
 .field-inline .btn .check-icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* ---------- next meeting ---------- */
 
-/* On the Reading now card: the path through the book under the book itself,
-   one piece per meeting. Read pieces are soft gold, the stretch to read now
-   is gold, what's still to come is faint. */
+/* On the Reading now card: one strip under the book. A date tile, when it is,
+   and what to read; gold on the day itself. It opens the meeting screen, and
+   the rest of the card still opens the book. */
 .book-reading.has-meet { flex-wrap: wrap; }
-.book-reading .meet { flex: 1 0 100%; min-width: 0; }
-.meet-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0 0 8px; font-size: 13px; }
-.meet-to { font-weight: 600; color: var(--cover-accent, var(--star)); }
-.meet-day { color: var(--cover-ink-2, var(--ink-2)); }
-.meet-track { display: flex; gap: 4px; }
-.meet-track > span { flex: 1 1 0; min-width: 6px; height: 6px; border-radius: 3px; background: rgb(255 255 255 / 0.14); }
-.meet-track > .done { background: rgb(226 200 143 / 0.5); }
-.meet-track > .now { background: var(--cover-accent, var(--star)); }
-.meet-track > .rest { background: rgb(255 255 255 / 0.07); }
-.meet-ask { display: flex; align-items: center; gap: 7px; margin: 10px 0 0; font-size: 13px; color: var(--cover-text, var(--ink-2)); }
-.meet-ask .meet-icon, .meet-ask .check-icon { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-.meet-ask .check-icon { stroke-width: 1.8; }
-.book-reading .meet-ask.mine { color: var(--cover-accent); font-weight: 600; }
-/* The chevron stays beside the book, not halfway down the path. */
+.meet-strip {
+  position: relative; z-index: 1; flex: 1 0 100%; min-width: 0; min-height: 64px; margin: 0; padding: 10px 12px;
+  display: flex; align-items: center; gap: 12px; text-align: left; font: inherit; color: var(--cover-ink, var(--ink));
+  background: rgb(255 255 255 / 0.1); border: 0; border-radius: 10px; cursor: pointer;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease;
+}
+.meet-strip:active { transform: scale(0.98); }
+@media (hover: hover) and (pointer: fine) { .meet-strip:hover { background: rgb(255 255 255 / 0.16); } .meet-strip.today:hover { background: #f5b650; } }
+.meet-strip:focus-visible { outline: 2px solid var(--cover-accent, var(--focus)); outline-offset: 2px; }
+.meet-strip.today { background: #f0a93a; color: #1a1612; }
+.meet-tile {
+  flex: none; width: 44px; height: 48px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: #fffaf0; color: #2a211b;
+}
+.meet-tile.plain { background: rgb(255 255 255 / 0.12); color: inherit; }
+.meet-tile-day { font-size: 10px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #8a5206; line-height: 1; }
+.meet-tile-num { font-family: var(--serif); font-size: 21px; font-weight: 600; line-height: 1.1; }
+.meet-strip-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.meet-strip-title { font-weight: 600; font-size: 15px; }
+.meet-strip-sub { font-size: 13px; color: var(--cover-ink-2, var(--ink-2)); font-variant-numeric: tabular-nums; }
+.meet-strip.today .meet-strip-sub { color: #3a2a10; }
+.meet-strip .card-chev, .book:has(.card-open:hover) .meet-strip .card-chev { position: static; translate: none; flex: none; stroke: currentColor; opacity: 0.7; }
+/* The book's own chevron stays beside the book, not halfway down the card. */
 .book-reading.has-meet .card-chev { top: calc(16px + 48px); }
-@media (min-width: 720px) {
-  .book-reading.has-meet .card-chev { top: calc(28px + 112px); }
-  .book-reading .meet { padding-top: 4px; }
-  .meet-head, .meet-ask { font-size: 14px; }
-}
+@media (min-width: 720px) { .book-reading.has-meet .card-chev { top: calc(28px + 112px); } }
 @media (min-width: 1080px) { .book-reading.has-meet .card-chev { top: calc(28px + 127px); } }
+@media (prefers-reduced-motion: reduce) { .meet-strip { transition: none; } .meet-strip:active { transform: none; } }
 
-/* In the sheet: every meeting of the book, the next one open. */
-.meet-list { margin-top: 22px; }
-.meet-label { margin: 0 0 8px; font-family: var(--sans); font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
-.meet-rows { list-style: none; margin: 0 -12px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.meet-row { border-radius: 12px; }
-.meet-row.now { background: var(--star-soft); }
-.meet-row-head {
-  display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 12px;
-  width: 100%; min-height: 48px; padding: 8px 12px; box-sizing: border-box;
-  font: inherit; font-size: 15px; text-align: left; color: var(--ink-2); background: transparent; border: 0; border-radius: 12px;
+/* ---------- the meeting screen ---------- */
+
+/* Full screen and dark, whatever the look: the cover's colour, taken down until cream text always reads. */
+.meeting {
+  --m-ink: #f3e9d2; --m-ink-2: #d8cdb6; --m-ink-3: #b9ad97; --m-gold: #f0a93a;
+  --m-card: rgb(255 255 255 / 0.07); --m-line: rgb(255 255 255 / 0.12);
+  --m-bg: color-mix(in srgb, var(--cover, #26414a) 72%, #060b0c);
+  margin: 0; padding: 0; width: 100%; max-width: none; height: 100%; max-height: none; border: 0;
+  background: var(--m-bg); color: var(--m-ink); overflow: hidden; flex-direction: column;
+  opacity: 1; transform: none;
+  transition: opacity 260ms var(--ease-out), transform 340ms var(--ease-out), background-color 300ms ease, overlay 340ms allow-discrete, display 340ms allow-discrete;
+  @starting-style { opacity: 0; transform: translateY(16px); }
 }
-button.meet-row-head { cursor: pointer; transition: background-color 150ms ease; }
-@media (hover: hover) and (pointer: fine) { button.meet-row-head:hover { background: rgb(var(--shadow-rgb) / 0.05); } }
-button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.meet-row.now .meet-row-head { color: var(--ink); font-weight: 600; }
-.meet-row.done .meet-row-head { color: var(--ink-3); }
-.meet-range { font-size: 14px; font-weight: 400; }
-.meet-mark { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line); }
-.meet-mark .check-icon { width: 13px; height: 13px; fill: none; stroke: var(--ink-2); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.meet-row.done .meet-mark { background: var(--line); box-shadow: none; }
-.meet-row.now .meet-mark { background: var(--ink); box-shadow: inset 0 0 0 8px var(--star-soft); }
-.meet-row-body { display: flex; flex-direction: column; gap: 12px; padding: 0 12px 14px 50px; }
-.meet-row-body .meet-ask { margin: 0; font-size: 14px; color: var(--ink-2); }
-.meet-row-body .meet-ask.mine { color: var(--ink); font-weight: 600; }
+.meeting[open] { display: flex; }
+.meeting:not([open]) { display: none; }
+.meeting.closing { opacity: 0; transform: translateY(10px); transition-duration: 180ms; }
+.meeting::backdrop { background: transparent; }
+.meeting-body {
+  flex: 1; min-height: 0; width: 100%; max-width: 560px; margin: 0 auto; overflow-y: auto; overscroll-behavior: contain;
+  padding-bottom: max(32px, env(safe-area-inset-bottom)); font-family: var(--sans);
+}
+.meeting-body :focus-visible { outline: 2px solid var(--m-gold); outline-offset: 2px; }
+.mt-top { display: flex; align-items: center; justify-content: space-between; padding: max(10px, env(safe-area-inset-top)) 8px 0; }
+.mt-back {
+  min-height: 44px; padding: 0 12px 0 8px; display: inline-flex; align-items: center; gap: 4px; max-width: 70%;
+  background: none; border: 0; border-radius: 10px; color: var(--m-ink-2); font: 600 15px var(--sans); cursor: pointer;
+  transition: transform 160ms var(--ease-out);
+}
+.mt-back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-back:active { transform: scale(0.97); }
+.mt-btn {
+  min-height: 44px; padding: 0 18px; border-radius: 10px; border: 1px solid rgb(255 255 255 / 0.3); background: transparent; color: var(--m-ink);
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: 600 15px var(--sans); cursor: pointer;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease, opacity 150ms ease;
+}
+.mt-btn:active { transform: scale(0.97); }
+.mt-btn.pri { background: var(--m-gold); color: #1a1612; border-color: var(--m-gold); }
+.mt-btn.quiet { border-color: transparent; color: var(--m-ink-2); }
+.mt-btn.wide { width: 100%; background: rgb(255 255 255 / 0.1); }
+@media (hover: hover) and (pointer: fine) {
+  .mt-btn:not(.pri):hover { background: rgb(255 255 255 / 0.1); }
+  .mt-btn.pri:hover { opacity: 0.9; }
+}
+.mt-label { margin: 0; font: 600 12px/1 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--m-ink-3); }
+.mt-gold { color: var(--m-gold); }
+.mt-bookline { display: flex; align-items: center; gap: 12px; padding: 8px 20px 0; }
+.cover.mt-cover { width: 36px; height: 54px; font-size: 6px; padding: 4px; flex: none; }
+.mt-book { margin: 5px 0 0; font-family: var(--serif); font-size: 16px; font-weight: 600; color: #fffaf0; }
+.mt-hero { padding: 20px 20px 0; }
+.mt-date { margin: 12px 0 0; font-family: var(--serif); font-size: 44px; font-weight: 600; line-height: 1.05; letter-spacing: -0.01em; color: #fffaf0; text-wrap: balance; overflow-wrap: anywhere; }
+.meeting.is-today .mt-date { font-size: 40px; }
+.mt-time { margin: 6px 0 0; font-size: 18px; color: var(--m-ink-2); font-variant-numeric: tabular-nums; }
+.mt-counts { margin: 12px 0 0; font-size: 14px; color: var(--m-ink-2); }
+.mt-pages { padding: 22px 20px 0; }
+.mt-range { margin: 0; font-family: var(--serif); font-size: 24px; font-weight: 500; color: #fffaf0; }
+.mt-track { display: flex; gap: 6px; margin-top: 14px; }
+.mt-seg {
+  flex: 1 1 0; min-width: 44px; display: block; padding: 6px 0 0; background: none; border: 0; text-align: left; cursor: pointer;
+  color: var(--m-ink-3); font: 400 12px/1.35 var(--sans); -webkit-tap-highlight-color: transparent;
+}
+.mt-seg-bar { display: block; height: 8px; margin: 2px 0; border-radius: 6px; background: rgb(255 255 255 / 0.18); transition: height 200ms var(--ease-out), margin 200ms var(--ease-out), background-color 200ms ease; }
+.mt-seg.done .mt-seg-bar { background: rgb(240 169 58 / 0.45); }
+.mt-seg.now .mt-seg-bar { height: 12px; margin: 0; background: var(--m-gold); }
+.mt-seg-label { display: block; margin-top: 6px; }
+.mt-seg.now { color: #fffaf0; }
+.mt-seg.now .mt-seg-label { font-weight: 600; }
+@media (hover: hover) and (pointer: fine) { .mt-seg:not(.now):hover .mt-seg-bar { background: rgb(255 255 255 / 0.3); } }
+
+.mt-card { margin: 12px 16px 0; padding: 18px; border-radius: 14px; background: var(--m-card); }
+.mt-ask-title { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; font-family: var(--serif); font-size: 20px; font-weight: 600; color: #fffaf0; }
+.meeting .meet-icon, .mt-stack-n .meet-icon { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--m-gold); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.mt-ask-text { margin: 6px 0 14px; color: var(--m-ink-2); }
+.mt-ask-text:last-child { margin-bottom: 0; }
+.mt-ask > .mt-btn { width: 100%; }
+
+/* On the day, before they're shown: a stack of cards, and the question to a moderator. */
+.mt-stackwrap { padding: 28px 20px 0; }
+.mt-stack { position: relative; height: 200px; }
+.mt-stack > i { position: absolute; border-radius: 20px; height: 170px; }
+.mt-stack > i:nth-child(1) { left: 28px; right: 28px; top: 0; background: rgb(255 255 255 / 0.07); }
+.mt-stack > i:nth-child(2) { left: 14px; right: 14px; top: 14px; background: rgb(255 255 255 / 0.12); }
+.mt-stack-front {
+  position: absolute; left: 0; right: 0; top: 30px; height: 170px; border-radius: 20px; border: 1px solid rgb(255 255 255 / 0.18);
+  background: rgb(255 255 255 / 0.15); box-shadow: 0 14px 32px rgb(0 0 0 / 0.35);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+}
+.mt-stack-n { display: flex; align-items: center; gap: 10px; margin: 0; font-family: var(--serif); font-size: 30px; font-weight: 600; color: #fffaf0; }
+.mt-stack-n .meet-icon { width: 22px; height: 22px; }
+.mt-stack-sub { margin: 0; font-size: 14px; color: var(--m-ink-2); }
+.mt-reveal { margin-top: 24px; }
+.mt-reveal .mt-btn.pri { width: 100%; }
+.mt-reveal-ask { margin: 0 0 12px; text-align: center; font-weight: 600; color: #fffaf0; }
+.mt-reveal-btns { display: flex; gap: 10px; }
+.mt-reveal-btns .mt-btn { flex: 1; }
+.mt-hint { margin: 16px 20px 0; text-align: center; color: var(--m-ink-3); }
+.mt-stackwrap .mt-hint { margin: 16px 0 0; }
+.mt-stackwrap > .mt-btn.wide { margin-top: 12px; }
+
+/* The quotes, one at a time. Off-stage cards wait below, blurred; the one before leaves upward. */
+.mdeck { padding: 22px 16px 0; }
+.mdeck-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 4px 12px; }
+.mt-count { font-size: 14px; color: var(--m-ink-2); font-variant-numeric: tabular-nums; }
+.mdeck-stage { position: relative; height: 340px; touch-action: pan-y; }
+.mdeck-skel { border-radius: 22px; background: var(--m-card); }
+.mq {
+  position: absolute; inset: 0; margin: 0; padding: 26px; display: flex; flex-direction: column; overflow-y: auto;
+  border-radius: 22px; background: #fffaf0; color: #2a211b; box-shadow: 0 14px 32px rgb(0 0 0 / 0.35);
+  opacity: 0; pointer-events: none; filter: blur(6px); transform: translateY(22px) scale(0.97);
+  transition: opacity 180ms var(--ease-out), transform 420ms var(--ease-out), filter 260ms ease-out;
+}
+.mq.past { transform: translateY(-18px) scale(0.97); }
+.mq.on { opacity: 1; pointer-events: auto; filter: none; transform: none; transition: opacity 340ms var(--ease-out) 80ms, transform 420ms var(--ease-out), filter 260ms ease-out; }
+.mq-open, .mq-close, .mq-text, .mq-by { opacity: 0; transition: opacity 120ms ease, transform 120ms ease; }
+.mq-open { display: inline-flex; width: 30px; color: #c8790d; transform: scale(0.6); transform-origin: left center; }
+.mq-close { display: flex; justify-content: flex-end; margin-top: 8px; color: #c8790d; transform: scale(0.6); transform-origin: right center; }
+.mq .meet-icon { width: 30px; height: 30px; stroke: currentColor; stroke-width: 1.1; }
+.mq-text { margin: 12px 0 0; font: 500 25px/1.32 var(--serif); letter-spacing: -0.01em; white-space: pre-line; overflow-wrap: anywhere; transform: translateY(10px); }
+.mq-text.mid { font-size: 22px; }
+.mq-text.long { font-size: 19px; line-height: 1.4; }
+.mq-by { margin: auto 0 0; padding-top: 16px; font-size: 14px; color: #6b5c4e; transform: translateY(6px); }
+.mq-by b { font-weight: 600; color: #2a211b; }
+.mq.on .mq-open { opacity: 1; transform: none; transition: opacity 300ms var(--ease-out) 120ms, transform 420ms var(--ease-out) 120ms; }
+.mq.on .mq-text { opacity: 1; transform: none; transition: opacity 340ms var(--ease-out) 80ms, transform 460ms var(--ease-out) 80ms; }
+.mq.on .mq-close { opacity: 1; transform: none; transition: opacity 300ms var(--ease-out) 260ms, transform 420ms var(--ease-out) 260ms; }
+.mq.on .mq-by { opacity: 1; transform: none; transition: opacity 300ms var(--ease-out) 200ms, transform 400ms var(--ease-out) 200ms; }
+.mdeck-nav { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+.mdeck-arrow {
+  width: 48px; height: 48px; padding: 0; display: grid; place-items: center; border-radius: 24px; cursor: pointer;
+  background: transparent; border: 1px solid rgb(255 255 255 / 0.3); color: var(--m-ink); transition: transform 160ms var(--ease-out), opacity 150ms ease;
+}
+.mdeck-arrow.pri { background: var(--m-gold); border-color: var(--m-gold); color: #1a1612; }
+.mdeck-arrow:disabled { opacity: 0.35; cursor: default; }
+.mdeck-arrow:active:not(:disabled) { transform: scale(0.94); }
+.mdeck-dots { display: flex; align-items: center; }
+.mdeck-dot { width: 28px; height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; background: none; border: 0; cursor: pointer; }
+.mdeck-dot i { display: block; width: 6px; height: 6px; border-radius: 3px; background: rgb(255 255 255 / 0.3); transition: width 260ms var(--ease-out), background-color 200ms ease; }
+.mdeck-dot.on i { width: 22px; background: var(--m-gold); }
+.mq-rows { padding: 4px 0; margin-top: 20px; overflow: hidden; }
+.mq-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 0 16px; background: none; border: 0;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color 200ms ease;
+}
+.mq-row b { flex: none; width: 56px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mq-row-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--m-ink-2); }
+.mq-row-page { font-size: 12px; color: var(--m-ink-3); }
+.mq-row.on { background: rgb(240 169 58 / 0.15); }
+@media (hover: hover) and (pointer: fine) { .mq-row:not(.on):hover { background: rgb(255 255 255 / 0.06); } }
+
+/* Can you come? and Add to calendar: the same two blocks as before, in the dark. */
+.mt-extras { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 0; }
+.mt-extras .rsvp { margin: 0; padding: 18px; gap: 12px; border-radius: 14px; background: var(--m-card); }
+.mt-extras .rsvp-label { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--m-ink-3); }
+.mt-extras .rsvp-btn { color: var(--m-ink); background: transparent; border: 1px solid rgb(255 255 255 / 0.3); font-weight: 600; }
+.mt-extras .rsvp-btn[aria-pressed="true"] { background: rgb(240 169 58 / 0.2); border-color: var(--m-gold); color: var(--m-ink); }
+@media (hover: hover) and (pointer: fine) { .mt-extras .rsvp-btn[aria-pressed="false"]:hover { border-color: rgb(255 255 255 / 0.55); } }
+.mt-extras .rsvp-counts { color: var(--m-ink-3); }
+.mt-extras .cal-row { flex-direction: column; align-items: stretch; gap: 8px; }
+.mt-extras .cal-btn { width: 100%; min-height: 56px; justify-content: flex-start; gap: 14px; padding: 0 18px; border: 0; border-radius: 14px; background: var(--m-card); color: var(--m-ink); font-weight: 600; }
+.mt-extras .cal-btn.btn-quiet { min-height: 44px; padding-left: 50px; background: transparent; color: var(--m-ink-2); }
+.mt-extras .cal-btn svg { color: var(--m-ink-2); }
+
+/* Every meeting of the book: tap one to see it. */
+.mt-meetings { padding: 28px 16px 0; }
+.mt-meetings > .mt-label { padding: 0 4px 10px; }
+.mt-rows { margin: 0; padding: 4px 0; overflow: hidden; }
+.mt-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 8px 16px; background: none; border: 0;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color 150ms ease;
+}
+.mt-row + .mt-row { border-top: 1px solid var(--m-line); }
+.mt-row[aria-current="true"] { background: rgb(255 255 255 / 0.06); }
+@media (hover: hover) and (pointer: fine) { .mt-row:not([aria-current="true"]):hover { background: rgb(255 255 255 / 0.05); } }
+.mt-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: rgb(255 255 255 / 0.25); }
+.mt-dot.done { background: rgb(240 169 58 / 0.45); }
+.mt-dot.now { background: var(--m-gold); }
+.mt-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mt-row-text b { font-weight: 600; }
+.mt-row-text span { font-size: 13px; color: var(--m-ink-3); }
+.mt-row-side { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--m-ink-3); }
+.mt-viewing { font-size: 12px; font-weight: 600; color: #1a1612; background: var(--m-gold); border-radius: 6px; padding: 4px 8px; }
+.mt-plan {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; margin-top: 14px;
+  background: none; border: 1px dashed rgb(255 255 255 / 0.3); border-radius: 10px; color: var(--m-ink-2); font: 600 15px var(--sans); cursor: pointer;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease;
+}
+.mt-plan:active { transform: scale(0.98); }
+@media (hover: hover) and (pointer: fine) { .mt-plan:hover { background: rgb(255 255 255 / 0.06); } }
+.mt-meetings .meet-offer { margin-top: 12px; background: var(--m-card); }
+.mt-meetings .meet-offer-label, .mt-meetings .meet-offer-when { color: var(--m-ink-3); }
+.mt-meetings .meet-offer-range { color: #fffaf0; }
+.mt-meetings .meet-offer-done p { margin: 0 0 12px; color: var(--m-ink-2); }
+.mt-meetings .meet-offer .field-error { color: #f0a090; }
+.mt-meetings .meet-offer-actions .mt-btn.quiet { margin-left: auto; }
+.mt-meetings .meet-offer + .mt-plan { margin-top: 10px; }
+
+.mt-empty { padding: 64px 32px 0; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.mt-empty-icon { width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: rgb(240 169 58 / 0.18); color: var(--m-gold); }
+.mt-empty-title { margin: 22px 0 0; font-family: var(--serif); font-size: 28px; font-weight: 600; color: #fffaf0; }
+.mt-empty-text { margin: 10px 0 24px; font-size: 16px; line-height: 1.5; color: var(--m-ink-2); }
+
+@media (prefers-reduced-motion: reduce) {
+  .meeting, .meeting.closing { transition: opacity 150ms ease !important; transform: none !important; }
+  .mq, .mq.on, .mq-open, .mq-close, .mq-text, .mq-by { transition: opacity 150ms ease !important; transform: none !important; filter: none !important; }
+  .mt-btn, .mt-back, .mt-plan, .mdeck-arrow { transition: none; }
+  .mt-btn:active, .mt-back:active, .mt-plan:active, .mdeck-arrow:active { transform: none; }
+  .mdeck-dot i, .mt-seg-bar { transition: none; }
+}
+
 .meet-btn { min-height: 44px; }
-.meet-add { margin: 6px 0 0 -8px; }
-.meet-plan {
-  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 56px;
-  font: inherit; font-size: 15px; font-weight: 500; color: var(--ink-2); cursor: pointer;
-  background: transparent; border: 1.5px dashed var(--line); border-radius: 14px;
-  transition: transform 160ms var(--ease-out), color 150ms ease, border-color 150ms ease, background-color 150ms ease;
-}
-.meet-plan:active { transform: scale(0.98); }
-@media (hover: hover) and (pointer: fine) { .meet-plan:hover { color: var(--ink); border-color: var(--ink-3); background: var(--star-soft); } }
-.meet-plan:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.finish-act.after-meet { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
-
 /* Planning a meeting, and writing a quote: the sheet's body turns into a form. */
 .meet-form, .meet-quotes { display: flex; flex-direction: column; gap: 16px; padding-top: 12px; }
 .meet-form h2, .meet-quotes h2 { font-size: 22px; font-weight: var(--title-weight); }
@@ -1754,36 +1932,12 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .quote blockquote { margin: 0 0 8px; font-family: var(--serif); font-size: 16px; line-height: 1.45; color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
 .quote-by { margin: 0; font-size: 13px; color: var(--ink-2); }
 @media (prefers-reduced-motion: reduce) {
-  .meet-person, button.meet-row-head, .meet-plan { transition: none; }
-  .meet-plan:active, .meet-person:active { transform: none; }
+  .meet-person { transition: none; }
+  .meet-person:active { transform: none; }
 }
 
-/* The sheet's path: each piece a button, tall enough to tap. */
-.meet-label-row { display: flex; justify-content: space-between; align-items: baseline; }
 .meet-count { font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.meet-steps { display: flex; gap: 4px; margin: 0 0 10px; }
-.meet-step {
-  flex: 1 1 0; min-width: 18px; height: 40px; padding: 0; display: flex; align-items: center;
-  background: transparent; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent;
-}
-.meet-step-bar { width: 100%; height: 8px; border-radius: 4px; background: var(--line); transition: height 200ms var(--ease-out), background-color 200ms ease; }
-.meet-step.done .meet-step-bar { background: color-mix(in srgb, var(--star) 35%, var(--line)); }
-.meet-step.now .meet-step-bar { background: var(--star); }
-.meet-step[aria-pressed="true"] .meet-step-bar { height: 14px; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--ink); }
-.meet-step:focus-visible { outline: none; }
-.meet-step:focus-visible .meet-step-bar { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus); }
-@media (hover: hover) and (pointer: fine) { .meet-step:hover .meet-step-bar { height: 12px; } }
-.meet-detail { display: flex; flex-direction: column; gap: 10px; min-height: 200px; box-sizing: border-box; padding: 16px; border-radius: 14px; background: var(--bg); position: relative; touch-action: pan-y; }
-.meet-detail.now { background: var(--star-soft); }
-.meet-detail-day { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; color: var(--ink-2); }
-.meet-detail-range { margin: 0; font-family: var(--serif); font-size: 24px; font-weight: 600; line-height: 1.15; color: var(--ink); }
-.meet-detail .meet-ask { margin: 0; font-size: 14px; color: var(--ink-2); }
-.meet-detail .meet-ask.mine { color: var(--ink); font-weight: 600; }
-.meet-change { position: absolute; top: 10px; right: 10px; }
-@media (prefers-reduced-motion: reduce) { .meet-step-bar { transition: none; } }
 .meet-icon.closing { transform: rotate(180deg); }
-.meet-of { margin-left: auto; color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.meet-reveal { align-self: flex-start; margin: -4px 0 0 -8px; }
 
 /* ---------- clubs: Your clubs, the club banner, create and join ---------- */
 
