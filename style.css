@@ -1772,7 +1772,8 @@ html.theme-fade::view-transition-new(root) {
   --m-gold-soft: color-mix(in srgb, var(--star) 45%, transparent); --m-gold-faint: color-mix(in srgb, var(--star) 16%, transparent);
   --m-shadow: var(--shadow-md); --m-paper: var(--surface); --m-paper-ink: var(--ink); --m-paper-ink-2: var(--ink-2); --m-mark: var(--star);
 }
-.meeting:not(.bookscreen) .mt-card, .meeting:not(.bookscreen) .mt-extras .rsvp, .meeting:not(.bookscreen) .mt-extras .cal-btn:not(.btn-quiet) { box-shadow: var(--shadow-xs); }
+.meeting:not(.bookscreen) .mt-card, .meeting:not(.bookscreen) .mt-task, .meeting:not(.bookscreen) .mt-offer .meet-offer { box-shadow: var(--shadow-xs); }
+.meeting:not(.bookscreen) .mt-menu { background: var(--surface); }
 .meeting[open] { display: flex; }
 .meeting:not([open]) { display: none; }
 /* Closing runs the other way, quicker: the content goes, then the colour lifts off the page. */
@@ -1813,73 +1814,135 @@ html.theme-fade::view-transition-new(root) {
 }
 .mt-label { margin: 0; font: 600 12px/1 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--m-ink-3); }
 .mt-gold { color: var(--m-gold); }
+/* The book, small, above the dates: it opens the book screen. */
 .mt-bookline {
-  display: flex; align-items: center; gap: 12px; width: 100%; margin: 0; padding: 8px 20px 0; border: 0; background: none;
-  color: inherit; font: inherit; text-align: left; cursor: pointer; transition: transform 160ms var(--ease-out);
+  display: flex; align-items: center; gap: 10px; max-width: calc(100% - 40px); margin: 4px 20px 0; padding: 0; border: 0; background: none;
+  color: var(--m-ink-2); font: 600 14px var(--sans); text-align: left; cursor: pointer; transition: transform 160ms var(--ease-out);
 }
 .mt-bookline:active { transform: scale(0.98); }
-.mt-bookline-text { flex: 1; min-width: 0; }
-.mt-bookline .card-chev, .mt-booklink .card-chev, .bk-meet .card-chev { position: static; translate: none; flex: none; width: 16px; height: 16px; stroke: var(--m-ink-3); }
-.mt-booklink {
-  margin: 10px 0 0 -4px; min-height: 36px; padding: 0 4px; display: inline-flex; align-items: center; gap: 2px; border: 0; background: none;
-  color: var(--m-ink-2); font: 600 14px var(--sans); cursor: pointer;
-}
-.mt-booklink:active { transform: scale(0.97); }
+.mt-bookline > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-bookline .card-chev, .bk-meet .card-chev { position: static; translate: none; flex: none; width: 14px; height: 14px; stroke: var(--m-ink-3); }
+.bk-meet .card-chev { width: 16px; height: 16px; }
 .cover.mt-cover, .cover.bk-cover { transform-origin: 0 0; }
 /* A real cover fills its frame. These screens' own padding (for the title-only cover) would otherwise show as a rim around the image. */
 .cover.has-img.mt-cover, .cover.has-img.bk-cover { padding: 0; }
-.cover.mt-cover { width: 36px; height: 54px; font-size: 6px; padding: 4px; flex: none; }
-.mt-book { margin: 0; font-family: var(--serif); font-size: 16px; font-weight: 600; color: var(--m-head); }
-.mt-hero { padding: 20px 20px 0; }
-.mt-date { margin: 12px 0 0; font-family: var(--serif); font-size: 44px; font-weight: 600; line-height: 1.05; letter-spacing: -0.01em; color: var(--m-head); text-wrap: balance; overflow-wrap: anywhere; }
-.meeting.is-today .mt-date { font-size: 40px; }
-.mt-time { margin: 8px 0 0; font-size: 17px; color: var(--m-ink-2); font-variant-numeric: tabular-nums; }
-.mt-pages { padding: 24px 20px 0; }
-.mt-track-cap { margin: -4px 0 0; font-size: 13px; color: var(--m-ink-3); font-variant-numeric: tabular-nums; }
-.mt-seg-label { display: none; }
-.mt-range { margin: 0; font-family: var(--serif); font-size: 24px; font-weight: 500; color: var(--m-head); }
-.mt-track { display: flex; gap: 6px; margin-top: -12px; }
-.mt-seg {
-  flex: 1 1 0; min-width: 44px; display: block; padding: 12px 0; background: none; border: 0; text-align: left; cursor: pointer;
-  color: var(--m-ink-3); font: 400 12px/1.35 var(--sans); -webkit-tap-highlight-color: transparent;
-}
-.mt-seg-bar { display: block; height: 6px; margin: 1px 0; border-radius: 6px; background: var(--m-track); transition: height 200ms var(--ease-out), margin 200ms var(--ease-out), background-color 200ms ease; }
-.mt-seg.done .mt-seg-bar { background: var(--m-gold-soft); }
-.mt-seg.now .mt-seg-bar { height: 8px; margin: 0; background: var(--m-gold); }
+.cover.mt-cover { width: 24px; height: 36px; font-size: 4px; padding: 2px; flex: none; }
 
-.mt-seg.now { color: var(--m-head); }
-.mt-seg.now .mt-seg-label { font-weight: 600; }
-@media (hover: hover) and (pointer: fine) { .mt-seg:not(.now):hover .mt-seg-bar { background: var(--m-edge); } }
+/* Every meeting as a date. Done ones fade, the next one is outlined in gold, the one on screen is filled. */
+.mt-tabs { display: flex; gap: 8px; overflow-x: auto; padding: 12px 20px 4px; scrollbar-width: none; }
+.mt-tabs::-webkit-scrollbar { display: none; }
+.mt-tab {
+  flex: none; width: 58px; min-height: 72px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  border-radius: 14px; border: 1px solid var(--m-edge); background: transparent; color: var(--m-ink-2); font: inherit; cursor: pointer;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.mt-tab:active { transform: scale(0.96); }
+.mt-tab.done:not(.on) { opacity: 0.55; }
+.mt-tab.next:not(.on) { border-color: var(--m-gold); color: var(--m-gold); }
+.mt-tab.on { background: var(--m-gold); border-color: var(--m-gold); color: var(--m-on-gold); }
+.mt-tab-day, .mt-tab-mon { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+.mt-tab-num { font-family: var(--serif); font-size: 24px; font-weight: 600; line-height: 1.1; }
+.mt-tab-add { border-style: dashed; }
+@media (hover: hover) and (pointer: fine) { .mt-tab:not(.on):hover { background: var(--m-faint); } }
+
+/* The page: when, how far, and the calendar. */
+.mt-main { touch-action: pan-y; }
+.mt-hero { padding: 20px 20px 4px; }
+.mt-date { margin: 10px 0 0; font-family: var(--serif); font-size: 36px; font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; color: var(--m-head); text-wrap: balance; overflow-wrap: anywhere; }
+.mt-time { color: var(--m-ink-2); font-weight: 500; }
+.mt-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; font-size: 17px; color: var(--m-ink-2); font-variant-numeric: tabular-nums; }
+.mt-sub b { color: var(--m-ink); font-weight: 600; }
+.mt-sub-dot { color: var(--m-ink-3); }
+.mt-ring { width: 18px; height: 18px; flex: none; margin-right: -2px; }
+.mt-ring-bg { fill: none; stroke: var(--m-track); stroke-width: 3; }
+.mt-ring-fg { fill: none; stroke: var(--m-gold); stroke-width: 3; stroke-linecap: round; }
+
+/* Add to calendar: one button. With more than one meeting to come, a small menu grows from it. */
+.mt-cal { position: relative; margin-top: 10px; }
+.mt-calbtn {
+  min-height: 44px; margin-left: -6px; padding: 0 8px; display: inline-flex; align-items: center; gap: 10px; border: 0; border-radius: 10px;
+  background: none; color: var(--m-ink-2); font: 600 15px var(--sans); cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease;
+}
+.mt-calbtn:active { transform: scale(0.97); }
+@media (hover: hover) and (pointer: fine) { .mt-calbtn:hover { background: var(--m-faint); } }
+.mt-calbtn svg { color: var(--m-ink-2); }
+.mt-calbtn .check-icon { width: 18px; height: 18px; fill: none; stroke: var(--m-gold); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mt-menu {
+  position: absolute; left: -6px; top: calc(100% + 4px); z-index: 5; min-width: 240px; padding: 6px; display: flex; flex-direction: column;
+  border-radius: 14px; background: var(--m-card); border: 1px solid var(--m-line); box-shadow: var(--shadow-lg);
+  transform-origin: top left; opacity: 0; transform: scale(0.97) translateY(-4px); pointer-events: none; visibility: hidden;
+  transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out), visibility 0s 150ms;
+}
+.mt-menu.open { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out), visibility 0s; }
+.mt-menu button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 0; border-radius: 10px; background: none; color: var(--m-ink); font: inherit; text-align: left; cursor: pointer; }
+.mt-menu button b { font-size: 15px; font-weight: 600; }
+.mt-menu button span { font-size: 13px; color: var(--m-ink-3); }
+@media (hover: hover) and (pointer: fine) { .mt-menu button:hover { background: var(--m-soft); } }
+.mt-menu button:focus-visible { outline: 2px solid var(--m-gold); outline-offset: -2px; }
 
 .mt-card { margin: 12px 16px 0; padding: 18px; border-radius: 14px; background: var(--m-card); }
 .mt-ask-title { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; font-family: var(--serif); font-size: 20px; font-weight: 600; color: var(--m-head); }
-.meeting .meet-icon, .mt-stack-n .meet-icon { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--m-gold); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.meeting .meet-icon { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--m-gold); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 .mt-ask-text { margin: 6px 0 14px; color: var(--m-ink-2); }
 .mt-ask-text:last-child { margin-bottom: 0; }
 .mt-ask > .mt-btn { width: 100%; }
 
-/* On the day, before they're shown: a stack of cards, and the question to a moderator. */
-.mt-stackwrap { padding: 28px 20px 0; }
-.mt-stack { position: relative; height: 200px; }
-.mt-stack > i { position: absolute; border-radius: 20px; height: 170px; }
-.mt-stack > i:nth-child(1) { left: 28px; right: 28px; top: 0; background: var(--m-faint); }
-.mt-stack > i:nth-child(2) { left: 14px; right: 14px; top: 14px; background: var(--m-soft); }
-.mt-stack-front {
-  position: absolute; left: 0; right: 0; top: 30px; height: 170px; border-radius: 20px; border: 1px solid var(--m-track);
-  background: var(--m-soft); box-shadow: var(--m-shadow);
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+/* Can you come? Open on the page, no card around it. */
+.mt-rsvp { margin: 0; padding: 24px 20px 0; gap: 12px; }
+.mt-rsvp .rsvp-label { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--m-ink-3); }
+.mt-rsvp .rsvp-btn { color: var(--m-ink); background: transparent; border: 1px solid var(--m-edge); font-weight: 600; }
+.mt-rsvp .rsvp-btn[aria-pressed="true"] { background: var(--m-gold-faint); border-color: var(--m-gold); color: var(--m-ink); }
+@media (hover: hover) and (pointer: fine) { .mt-rsvp .rsvp-btn[aria-pressed="false"]:hover { border-color: var(--m-edge-2); } }
+.mt-rsvp .rsvp-counts { color: var(--m-ink-3); }
+
+/* After the last meeting, a moderator gets the next one ready to plan. */
+.mt-offer { padding: 12px 16px 0; }
+.mt-offer .meet-offer { margin-top: 12px; background: var(--m-card); }
+.mt-offer .meet-offer-label, .mt-offer .meet-offer-when { color: var(--m-ink-3); }
+.mt-offer .meet-offer-range { color: var(--m-head); }
+.mt-offer .meet-offer-done p { margin: 0 0 12px; color: var(--m-ink-2); }
+.mt-offer .meet-offer-actions .mt-btn.quiet { margin-left: auto; }
+
+/* Your own quote, shown as it will be read, with a pencil to change it. */
+.oq { margin: 20px 16px 0; }
+.oq > .mt-label { padding: 0 4px 10px; }
+.oq-card { position: relative; margin: 0; padding: 22px 56px 20px 20px; border-radius: 20px; background: var(--m-paper); color: var(--m-paper-ink); box-shadow: var(--m-shadow); }
+.oq-text { margin: 8px 0 0; font: 500 21px/1.35 var(--serif); white-space: pre-line; overflow-wrap: anywhere; }
+.oq-text.long { font-size: 18px; }
+.oq-skel { height: 56px; margin-top: 8px; border-radius: 8px; background: color-mix(in srgb, var(--m-paper-ink) 8%, transparent); }
+.oq-by { margin: 10px 0 0; font-size: 13px; color: var(--m-paper-ink-2); }
+.oq-edit {
+  position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 12px;
+  background: none; color: var(--m-paper-ink-2); cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease;
 }
-.mt-stack-n { display: flex; align-items: center; gap: 10px; margin: 0; font-family: var(--serif); font-size: 30px; font-weight: 600; color: var(--m-head); }
-.mt-stack-n .meet-icon { width: 22px; height: 22px; }
-.mt-stack-sub { margin: 0; font-size: 14px; color: var(--m-ink-2); }
-.mt-reveal { margin-top: 24px; }
+.oq-edit:active { transform: scale(0.94); }
+@media (hover: hover) and (pointer: fine) { .oq-edit:hover { background: color-mix(in srgb, var(--m-paper-ink) 8%, transparent); color: var(--m-paper-ink); } }
+.oq-edit svg { width: 18px; height: 18px; }
+
+/* Quote marks that hug the words: the opening one hangs in the margin, the closing one stays with the last word. */
+.wq { margin: 0; padding-left: 0.5em; }
+.wq-open { display: inline-block; width: 0.5em; margin-left: -0.5em; color: var(--m-mark); font-family: Georgia, var(--serif); font-weight: 700; }
+.wq-tail { white-space: nowrap; }
+.wq-close { margin-left: 0.04em; color: var(--m-mark); font-family: Georgia, var(--serif); font-weight: 700; }
+
+/* On the day, before they're shown: two redacted quotes stand for all of them. */
+.mt-stackwrap { padding: 28px 20px 0; text-align: center; }
+.hq { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; text-align: left; }
+.hq.empty { opacity: 0.4; }
+.hq-q { display: flex; gap: 10px; padding: 14px 16px; border-radius: 14px; background: var(--m-paper); box-shadow: var(--shadow-xs); animation: hq-in 360ms var(--ease-out) both; animation-delay: var(--d); }
+.hq-mark { color: var(--m-mark); font: 700 24px/1 Georgia, serif; }
+.hq-lines { flex: 1; display: flex; flex-direction: column; gap: 7px; padding-top: 4px; }
+.hq-lines i { display: block; height: 9px; border-radius: 5px; background: color-mix(in srgb, var(--m-paper-ink) 22%, transparent); filter: blur(1.5px); }
+@keyframes hq-in { from { opacity: 0; transform: translateY(12px) scale(0.97); } }
+.hq-cap { margin: 14px 0 0; font-family: var(--serif); font-size: 20px; font-weight: 600; color: var(--m-head); }
+.mt-reveal { margin-top: 18px; }
 .mt-reveal .mt-btn.pri { width: 100%; }
-.mt-reveal-ask { margin: 0 0 12px; text-align: center; font-weight: 600; color: var(--m-head); }
-.mt-reveal-btns { display: flex; gap: 10px; }
-.mt-reveal-btns .mt-btn { flex: 1; }
 .mt-hint { margin: 16px 20px 0; text-align: center; color: var(--m-ink-3); }
-.mt-stackwrap .mt-hint { margin: 16px 0 0; }
-.mt-stackwrap > .mt-btn.wide { margin-top: 12px; }
+.mt-stackwrap .mt-hint { margin: 10px 0 0; }
+.mt-stackwrap > .mt-btn.wide { margin-top: 18px; }
+.mt-stackwrap .oq { margin: 24px 0 0; text-align: left; }
+.hq-hide { display: flex; justify-content: center; margin-top: 8px; }
+.hq-hide .mt-btn { color: var(--m-ink-3); }
 
 /* The quotes, one at a time. Off-stage cards wait below, blurred; the one before leaves upward. */
 .mdeck { padding: 22px 16px 0; }
@@ -1895,18 +1958,13 @@ html.theme-fade::view-transition-new(root) {
 }
 .mq.past { transform: translateY(-18px) scale(0.97); }
 .mq.on { opacity: 1; pointer-events: auto; filter: none; transform: none; transition: opacity 340ms var(--ease-out) 80ms, transform 420ms var(--ease-out), filter 260ms ease-out; }
-.mq-open, .mq-close, .mq-text, .mq-by { opacity: 0; transition: opacity 120ms ease, transform 120ms ease; }
-.mq-open { display: inline-flex; width: 30px; color: var(--m-mark); transform: scale(0.6); transform-origin: left center; }
-.mq-close { display: flex; justify-content: flex-end; margin-top: 8px; color: var(--m-mark); transform: scale(0.6); transform-origin: right center; }
-.mq .meet-icon { width: 30px; height: 30px; stroke: currentColor; stroke-width: 1.1; }
-.mq-text { margin: 12px 0 0; font: 500 25px/1.32 var(--serif); letter-spacing: -0.01em; white-space: pre-line; overflow-wrap: anywhere; transform: translateY(10px); }
+.mq-text, .mq-by { opacity: 0; transition: opacity 120ms ease, transform 120ms ease; }
+.mq-text { margin: 8px 0 0; font: 500 25px/1.32 var(--serif); letter-spacing: -0.01em; white-space: pre-line; overflow-wrap: anywhere; transform: translateY(10px); }
 .mq-text.mid { font-size: 22px; }
 .mq-text.long { font-size: 19px; line-height: 1.4; }
 .mq-by { margin: auto 0 0; padding-top: 16px; font-size: 14px; color: var(--m-paper-ink-2); transform: translateY(6px); }
 .mq-by b { font-weight: 600; color: var(--m-paper-ink); }
-.mq.on .mq-open { opacity: 1; transform: none; transition: opacity 300ms var(--ease-out) 120ms, transform 420ms var(--ease-out) 120ms; }
 .mq.on .mq-text { opacity: 1; transform: none; transition: opacity 340ms var(--ease-out) 80ms, transform 460ms var(--ease-out) 80ms; }
-.mq.on .mq-close { opacity: 1; transform: none; transition: opacity 300ms var(--ease-out) 260ms, transform 420ms var(--ease-out) 260ms; }
 .mq.on .mq-by { opacity: 1; transform: none; transition: opacity 300ms var(--ease-out) 200ms, transform 400ms var(--ease-out) 200ms; }
 .mdeck-nav { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
 .mdeck-arrow {
@@ -1921,53 +1979,31 @@ html.theme-fade::view-transition-new(root) {
 .mdeck-dot i { display: block; width: 6px; height: 6px; border-radius: 3px; background: var(--m-edge); transition: width 260ms var(--ease-out), background-color 200ms ease; }
 .mdeck-dot.on i { width: 22px; background: var(--m-gold); }
 
-/* Can you come? and Add to calendar: the same two blocks as before, in the dark. */
-.mt-extras { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 0; }
-.mt-extras .rsvp { margin: 0; padding: 18px; gap: 12px; border-radius: 14px; background: var(--m-card); }
-.mt-extras .rsvp-label { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--m-ink-3); }
-.mt-extras .rsvp-btn { color: var(--m-ink); background: transparent; border: 1px solid var(--m-edge); font-weight: 600; }
-.mt-extras .rsvp-btn[aria-pressed="true"] { background: var(--m-gold-faint); border-color: var(--m-gold); color: var(--m-ink); }
-@media (hover: hover) and (pointer: fine) { .mt-extras .rsvp-btn[aria-pressed="false"]:hover { border-color: var(--m-edge-2); } }
-.mt-extras .rsvp-counts { color: var(--m-ink-3); }
-.mt-extras .cal-row { flex-direction: row; flex-wrap: nowrap; align-items: stretch; gap: 8px; }
-.mt-extras .cal-btn { flex: 1; min-width: 0; min-height: 56px; justify-content: flex-start; gap: 14px; padding: 0 18px; border: 0; border-radius: 14px; background: var(--m-card); color: var(--m-ink); font-weight: 600; }
-.mt-extras .cal-btn.btn-quiet { flex: none; padding: 0 16px; justify-content: center; background: transparent; color: var(--m-ink-2); }
-.mt-extras .cal-btn svg { color: var(--m-ink-2); }
-
-/* Every meeting of the book: tap one to see it. */
-.mt-meetings { padding: 28px 16px 0; }
-.mt-meetings > .mt-label { padding: 0 4px 10px; }
-.mt-rows { margin: 0; padding: 4px 0; overflow: hidden; }
-.mt-row {
-  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 8px 16px; background: none; border: 0;
-  color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color 150ms ease;
+/* Tonight's meeting: the way in, on the day. */
+.mt-live-entry {
+  width: calc(100% - 32px); margin: 20px 16px 0; min-height: 76px; padding: 14px 18px; display: flex; align-items: center; gap: 12px;
+  text-align: left; border: 0; border-radius: 16px; background: var(--m-gold); color: var(--m-on-gold); font: inherit; cursor: pointer;
+  transition: transform 160ms var(--ease-out);
 }
-.mt-row + .mt-row { border-top: 1px solid var(--m-line); }
-.mt-row[aria-current="true"] { background: var(--m-faint); }
-@media (hover: hover) and (pointer: fine) { .mt-row:not([aria-current="true"]):hover { background: var(--m-faint); } }
-.mt-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--m-track); }
-.mt-dot.done { background: var(--m-gold-soft); }
-.mt-dot.now { background: var(--m-gold); }
-.mt-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.mt-row-text b { font-weight: 600; }
-.mt-row-text span { font-size: 13px; color: var(--m-ink-3); }
-.mt-row-side { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--m-ink-3); }
-.mt-viewing { font-size: 12px; font-weight: 600; color: var(--m-on-gold); background: var(--m-gold); border-radius: 6px; padding: 4px 8px; }
-.mt-plan {
-  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; margin-top: 14px;
-  background: none; border: 1px dashed var(--m-edge); border-radius: 10px; color: var(--m-ink-2); font: 600 15px var(--sans); cursor: pointer;
-  transition: transform 160ms var(--ease-out), background-color 150ms ease;
-}
-.mt-plan:active { transform: scale(0.98); }
-@media (hover: hover) and (pointer: fine) { .mt-plan:hover { background: var(--m-faint); } }
-.mt-meetings .meet-offer, .pl-offer .meet-offer { margin-top: 12px; background: var(--m-card); }
-.pl-offer { padding: 12px 16px 0; }
-.pl-offer .meet-offer-label, .pl-offer .meet-offer-when, .mt-meetings .meet-offer-label, .mt-meetings .meet-offer-when { color: var(--m-ink-3); }
-.pl-offer .meet-offer-range, .mt-meetings .meet-offer-range { color: var(--m-head); }
-.pl-offer .meet-offer-done p, .mt-meetings .meet-offer-done p { margin: 0 0 12px; color: var(--m-ink-2); }
-.mt-meetings .meet-offer .field-error { color: #f0a090; }
-.pl-offer .meet-offer-actions .mt-btn.quiet, .mt-meetings .meet-offer-actions .mt-btn.quiet { margin-left: auto; }
-.mt-meetings .meet-offer + .mt-plan { margin-top: 10px; }
+.mt-live-entry:active { transform: scale(0.98); }
+.mt-live-entry-text { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.mt-live-entry-text b { font-family: var(--serif); font-size: 22px; font-weight: 600; }
+.mt-live-entry-text span { font-size: 14px; opacity: 0.85; }
+/* Tonight's meeting itself: the task or the quotes, then who's here. */
+.mt-live .mt-hero { padding-top: 16px; }
+.mt-live-quotes { margin-top: 8px; }
+.mt-task { margin: 24px 16px 0; padding: 20px; border-radius: 18px; background: var(--m-card); }
+.mt-task-who { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.mt-task-who b { font-family: var(--serif); font-size: 26px; font-weight: 600; color: var(--m-head); }
+.mt-task-text { margin: 14px 0 0; font-family: var(--serif); font-size: 21px; line-height: 1.35; color: var(--m-ink); white-space: pre-line; overflow-wrap: anywhere; }
+.mt-who { padding: 28px 20px 0; }
+.mt-who .mt-hint { margin: 12px 0 0; text-align: left; }
+.mt-faces { display: flex; flex-wrap: wrap; gap: 14px 10px; margin: 14px 0 0; padding: 0; list-style: none; }
+.mt-face { width: 56px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.mt-ini { width: 48px; height: 48px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--m-soft); color: var(--m-head); font: 600 16px var(--sans); }
+.mt-ini.big { width: 56px; height: 56px; font-size: 19px; background: var(--m-gold); color: var(--m-on-gold); }
+.mt-face-name { max-width: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--m-ink-2); }
+.mt-cant { margin: 14px 0 0; font-size: 13px; color: var(--m-ink-3); }
 
 .mt-empty { padding: 64px 32px 0; display: flex; flex-direction: column; align-items: center; text-align: center; }
 .mt-empty-icon { width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: var(--m-gold-faint); color: var(--m-gold); }
@@ -1977,13 +2013,14 @@ html.theme-fade::view-transition-new(root) {
 @media (prefers-reduced-motion: reduce) {
   .meeting, .meeting.closing { transition: background-color 150ms ease !important; }
   .meeting-body, .meeting.closing .meeting-body, .meeting.leaving .meeting-body { transition: opacity 150ms ease !important; }
-  .mq, .mq.on, .mq-open, .mq-close, .mq-text, .mq-by { transition: opacity 150ms ease !important; transform: none !important; filter: none !important; }
-  .mt-btn, .mt-back, .mt-plan, .mdeck-arrow { transition: none; }
-  .mt-btn:active, .mt-back:active, .mt-plan:active, .mdeck-arrow:active { transform: none; }
-  .mdeck-dot i, .mt-seg-bar { transition: none; }
+  .mq, .mq.on, .mq-text, .mq-by { transition: opacity 150ms ease !important; transform: none !important; filter: none !important; }
+  .mt-btn, .mt-back, .mt-tab, .mt-calbtn, .mt-live-entry, .oq-edit, .mdeck-arrow { transition: none; }
+  .mt-btn:active, .mt-back:active, .mt-tab:active, .mt-calbtn:active, .mt-live-entry:active, .oq-edit:active, .mdeck-arrow:active { transform: none; }
+  .mdeck-dot i { transition: none; }
+  .mt-menu, .mt-menu.open { transform: none; }
+  .hq-q { animation: none; }
 }
 
-.meet-btn { min-height: 44px; }
 /* Planning a meeting, and writing a quote: the sheet's body turns into a form. */
 .meet-form, .meet-quotes { display: flex; flex-direction: column; gap: 16px; padding-top: 12px; }
 .meet-form h2, .meet-quotes h2 { font-size: 22px; font-weight: var(--title-weight); }
@@ -2417,11 +2454,6 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
   .rsvp-btn:active { transform: none; }
 }
 
-/* Add to calendar: one or two buttons under the meeting's details. */
-.cal-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.cal-btn { display: inline-flex; align-items: center; gap: 6px; }
-.cal-btn .check-icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.cal-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* Forgot PIN requests, Admin */
 .pin-requests { margin: 0 0 18px; }
 .pin-request { display: flex; flex-direction: column; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
@@ -2462,276 +2494,3 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .admin-card .pin-request-actions { flex-wrap: wrap; justify-content: flex-start; }
 .admin-card .pin-request-actions .btn { white-space: nowrap; }
 .club-suspended .member-field { margin: 0; padding: 0; }
-
-/* ---------- PROTOTYPE: meeting screen layouts (throwaway, never merge) ---------- */
-.proto-bar { position: fixed; left: 50%; bottom: 16px; translate: -50% 0; z-index: 10; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 999px; background: #111; color: #fff; box-shadow: 0 6px 20px rgb(0 0 0 / 0.4); font: 600 13px var(--sans); }
-.proto-bar button { width: 36px; height: 36px; border: 0; border-radius: 50%; background: #333; color: #fff; font-size: 20px; cursor: pointer; }
-.proto-label { padding: 0 10px; white-space: nowrap; }
-.meeting-body { padding-bottom: 90px; }
-
-/* B: timeline */
-.pb-title { margin: 20px 20px 0; font-family: var(--serif); font-size: 34px; font-weight: 600; color: var(--m-head); }
-.pb-line { list-style: none; margin: 18px 0 0; padding: 0 16px 0 20px; position: relative; }
-.pb-line::before { content: ""; position: absolute; left: 31px; top: 24px; bottom: 24px; width: 2px; background: var(--m-track); }
-.pb-stop { position: relative; }
-.pb-head { width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 4px 14px 4px; border: 0; background: none; color: var(--m-ink); font: inherit; text-align: left; cursor: pointer; }
-.pb-head:active { transform: scale(0.99); }
-.pb-dot { flex: none; position: relative; z-index: 1; width: 16px; height: 16px; border-radius: 50%; background: var(--m-bg); border: 2px solid var(--m-edge); }
-.pb-dot.done { background: var(--m-gold-soft); border-color: transparent; }
-.pb-dot.now { background: var(--m-gold); border-color: var(--m-gold); box-shadow: 0 0 0 5px var(--m-gold-faint); }
-.pb-head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.pb-head-text b { font-size: 17px; }
-.pb-when { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--m-ink-3); }
-.pb-stop.now .pb-when { color: var(--m-gold); }
-.pb-range { font-size: 13px; color: var(--m-ink-2); }
-.pb-head .card-chev { position: static; translate: none; width: 16px; height: 16px; stroke: var(--m-ink-3); }
-.pb-stop.open .pb-head b { font-family: var(--serif); font-size: 30px; font-weight: 600; color: var(--m-head); }
-.pb-body { margin-left: 26px; padding-bottom: 12px; }
-.pb-body .mdeck, .pb-body .mt-extras, .pb-body .mt-stackwrap { padding-left: 0; padding-right: 0; }
-.pb-body .mt-card { margin-left: 0; margin-right: 0; }
-.pb-change { margin-top: 8px; }
-.pb-plan { padding: 8px 16px 0; }
-
-/* C: pager */
-.pc-book .mt-bookline { padding-bottom: 4px; }
-.pc-tabs { display: flex; gap: 8px; overflow-x: auto; padding: 12px 20px 4px; scrollbar-width: none; }
-.pc-tab { flex: none; width: 58px; min-height: 72px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border-radius: 14px; border: 1px solid var(--m-edge); background: transparent; color: var(--m-ink-2); font: inherit; cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease; }
-.pc-tab:active { transform: scale(0.96); }
-.pc-tab.on { background: var(--m-gold); border-color: var(--m-gold); color: var(--m-on-gold); }
-.pc-tab-day, .pc-tab-mon { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
-.pc-tab-num { font-family: var(--serif); font-size: 24px; font-weight: 600; line-height: 1.1; }
-.pc-add { border-style: dashed; }
-.pc-page { padding: 18px 20px 0; touch-action: pan-y; }
-.pc-page .mt-date { margin-top: 10px; }
-.pc-gap { height: 8px; }
-.pc-page .mdeck, .pc-page .mt-extras, .pc-page > section, .pc-page > div:not(.pc-gap) { margin-left: -16px; margin-right: -16px; }
-
-/* D: invitation */
-.pd-card { margin: 16px 16px 0; padding: 20px; border-radius: 20px; background: var(--m-card); box-shadow: var(--shadow-sm); }
-.pd-row { display: flex; gap: 16px; align-items: center; }
-.meet-tile.pd-tile { width: 64px; height: 72px; border-radius: 12px; }
-.pd-tile .meet-tile-num { font-size: 30px; }
-.pd-date { margin: 6px 0 0; font-family: var(--serif); font-size: 28px; font-weight: 600; color: var(--m-head); line-height: 1.1; }
-.pd-sub { margin: 4px 0 0; font-size: 15px; color: var(--m-ink-2); }
-.pd-card .rsvp { margin: 18px 0 0; padding: 16px 0 0; border-top: 1px solid var(--m-line); background: none; box-shadow: none; border-radius: 0; }
-.pd-card .rsvp-label { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--m-ink-3); }
-.pd-card .rsvp-btn { color: var(--m-ink); background: transparent; border: 1px solid var(--m-edge); font-weight: 600; }
-.pd-card .rsvp-btn[aria-pressed="true"] { background: var(--m-gold-faint); border-color: var(--m-gold); }
-.pd-card .rsvp-counts { color: var(--m-ink-3); }
-.pd-ask { margin-top: 4px; }
-.pd-others { padding: 28px 20px 0; }
-.pd-chips { display: flex; gap: 10px; overflow-x: auto; margin: 12px -20px 0; padding: 0 20px 4px; scrollbar-width: none; }
-.pd-chip { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--m-ink-2); font: inherit; cursor: pointer; }
-.pd-chip:active { transform: scale(0.96); }
-.pd-chip.done .meet-tile { opacity: 0.55; }
-.pd-chip-text { font-size: 12px; font-variant-numeric: tabular-nums; }
-.pd-add .meet-tile, .pd-add > svg { width: 44px; height: 48px; padding: 13px; border: 1px dashed var(--m-edge); border-radius: 8px; stroke: currentColor; }
-
-/* E: tabs + invitation */
-.pe-book { display: flex; align-items: center; gap: 10px; margin: 4px 20px 0; padding: 0; border: 0; background: none; color: var(--m-ink-2); font: 600 14px var(--sans); cursor: pointer; }
-.pe-book .cover.mt-cover { width: 24px; height: 36px; font-size: 4px; padding: 2px; }
-.pe-book .card-chev { position: static; translate: none; width: 14px; height: 14px; stroke: var(--m-ink-3); }
-.pc-tab.done:not(.on) { opacity: 0.55; }
-.pc-tab.next:not(.on) { border-color: var(--m-gold); color: var(--m-gold); }
-.pe-page { padding-top: 4px; }
-.pe-card { margin-top: 12px; }
-.pe-date { margin: 10px 0 0; font-family: var(--serif); font-size: 34px; font-weight: 600; line-height: 1.05; color: var(--m-head); }
-.pe-card .rsvp { margin: 18px 0 0; padding: 16px 0 0; border-top: 1px solid var(--m-line); background: none; box-shadow: none; border-radius: 0; }
-.pe-card .rsvp-label { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--m-ink-3); }
-.pe-card .rsvp-btn { color: var(--m-ink); background: transparent; border: 1px solid var(--m-edge); font-weight: 600; }
-.pe-card .rsvp-btn[aria-pressed="true"] { background: var(--m-gold-faint); border-color: var(--m-gold); }
-.pe-card .rsvp-counts { color: var(--m-ink-3); }
-.mt-extras.pe-cal { padding: 14px 0 0; margin-top: 16px; border-top: 1px solid var(--m-line); }
-.pe-cal .cal-btn { min-height: 40px !important; padding: 0 !important; background: none !important; box-shadow: none !important; }
-.pe-cal .cal-btn.btn-quiet { padding: 0 4px !important; }
-
-/* F: date rail */
-.pf-head { position: sticky; top: 0; z-index: 2; background: var(--m-bg); padding-bottom: 8px; border-bottom: 1px solid var(--m-line); }
-.pf-rail { display: flex; gap: 4px; overflow-x: auto; padding: 10px 16px 0; scrollbar-width: none; }
-.pf-tab { position: relative; flex: none; min-width: 52px; height: 52px; padding: 0 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 0; border-radius: 12px; background: none; color: var(--m-ink-3); font: inherit; cursor: pointer; transition: background-color 150ms ease, color 150ms ease, transform 160ms var(--ease-out); }
-.pf-tab:active { transform: scale(0.95); }
-.pf-tab.on { background: var(--m-soft); color: var(--m-head); }
-.pf-tab.next { color: var(--m-ink); }
-.pf-num { font-family: var(--serif); font-size: 20px; font-weight: 600; line-height: 1.1; }
-.pf-mon { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
-.pf-next-dot { position: absolute; top: 6px; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--m-gold); }
-.pf-tab.pc-add { border: 1px dashed var(--m-edge); color: var(--m-ink-2); width: 52px; }
-.pf-page { padding: 24px 20px 0; touch-action: pan-y; }
-.pf-date { margin: 10px 0 0; font-family: var(--serif); font-size: 44px; font-weight: 600; line-height: 1.05; color: var(--m-head); }
-.pf-sub { margin: 8px 0 0; font-size: 17px; color: var(--m-ink-2); }
-.pf-sub b { color: var(--m-ink); font-weight: 600; }
-.pf-actions { margin: 16px 0 8px; }
-.mt-extras.pf-cal { padding: 0; }
-.pf-page .mdeck, .pf-page .mt-extras.pf-rsvp, .pf-page > section, .pf-page .mt-stackwrap { margin-left: -16px; margin-right: -16px; }
-.pf-page .mt-card { margin-left: -4px; margin-right: -4px; }
-
-/* G: quiet card, calendar as a corner icon, RSVP outside */
-.pg-card { position: relative; }
-.pg-corner { position: absolute; top: 14px; right: 14px; }
-.pg-corner .cal-btn.pg-calicon { width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; border-radius: 12px; border: 1px solid var(--m-edge); background: none; color: var(--m-ink-2); font-size: 0; gap: 0; }
-.pg-corner .cal-btn.pg-calicon svg { color: var(--m-ink-2); }
-.pg-rsvp { padding: 18px 20px 4px; }
-.pg-rsvp .rsvp, .pi-rsvp .rsvp { margin: 0; padding: 0; background: none; box-shadow: none; }
-.pg-rsvp .rsvp-label, .pi-rsvp .rsvp-label, .ph-card .rsvp-label { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--m-ink-3); }
-.pg-rsvp .rsvp-btn, .pi-rsvp .rsvp-btn, .ph-card .rsvp-btn { color: var(--m-ink); background: transparent; border: 1px solid var(--m-edge); font-weight: 600; }
-.pg-rsvp .rsvp-btn[aria-pressed="true"], .pi-rsvp .rsvp-btn[aria-pressed="true"], .ph-card .rsvp-btn[aria-pressed="true"] { background: var(--m-gold-faint); border-color: var(--m-gold); }
-.pg-rsvp .rsvp-counts, .pi-rsvp .rsvp-counts, .ph-card .rsvp-counts { color: var(--m-ink-3); }
-
-/* H: the card asks */
-.ph-q { margin: 10px 0 0; font-family: var(--serif); font-size: 30px; font-weight: 600; line-height: 1.1; color: var(--m-head); }
-.ph-card .rsvp { margin: 16px 0 0; padding: 0; background: none; box-shadow: none; }
-.mt-extras.ph-cal { padding: 4px 16px 0; }
-.ph-cal .cal-btn { background: none !important; box-shadow: none !important; min-height: 44px !important; padding: 0 4px !important; }
-
-/* I: no card */
-.pi-hero { padding: 20px 20px 4px; }
-.pi-hero .pe-date { font-size: 40px; }
-.mt-extras.pi-cal { padding: 8px 0 0; margin-left: -4px; }
-.pi-cal .cal-btn { background: none !important; box-shadow: none !important; min-height: 40px !important; padding: 0 4px !important; color: var(--m-ink-2) !important; }
-.pi-rsvp { padding: 24px 20px 0; }
-
-/* J: I iterated */
-.pj-date { margin: 10px 0 0; font-family: var(--serif); font-size: 36px; font-weight: 600; line-height: 1.1; color: var(--m-head); text-wrap: balance; }
-.pj-time { color: var(--m-ink-2); font-weight: 500; }
-.pj-prog { margin-top: 18px; }
-.pj-bar { position: relative; height: 6px; border-radius: 3px; background: var(--m-track); overflow: hidden; }
-.pj-bar i { position: absolute; top: 0; bottom: 0; left: 0; }
-.pj-before { background: var(--m-gold-soft); }
-.pj-this { background: var(--m-gold); border-radius: 0 3px 3px 0; }
-.pj-cap { display: flex; justify-content: space-between; gap: 12px; margin: 8px 0 0; font-size: 14px; color: var(--m-ink-2); font-variant-numeric: tabular-nums; }
-.pj-pct b { color: var(--m-ink); font-weight: 600; }
-.pj-arrow { color: var(--m-ink-3); }
-.pj-cal { position: relative; margin-top: 10px; }
-.pj-calbtn { min-height: 44px; margin-left: -6px; padding: 0 8px; display: inline-flex; align-items: center; gap: 10px; border: 0; border-radius: 10px; background: none; color: var(--m-ink-2); font: 600 15px var(--sans); cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease; }
-.pj-calbtn:active { transform: scale(0.97); }
-@media (hover: hover) and (pointer: fine) { .pj-calbtn:hover { background: var(--m-faint); } }
-.pj-calbtn svg { color: var(--m-ink-2); }
-.pj-menu {
-  position: absolute; left: -6px; top: calc(100% + 4px); z-index: 5; min-width: 240px; padding: 6px; display: flex; flex-direction: column;
-  border-radius: 14px; background: var(--m-card); border: 1px solid var(--m-line); box-shadow: var(--shadow-lg);
-  transform-origin: top left; opacity: 0; transform: scale(0.97) translateY(-4px); pointer-events: none; visibility: hidden;
-  transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out), visibility 0s 150ms;
-}
-.pj-menu.open { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out), visibility 0s; }
-.pj-menu button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 0; border-radius: 10px; background: none; color: var(--m-ink); font: inherit; text-align: left; cursor: pointer; }
-.pj-menu button b { font-size: 15px; font-weight: 600; }
-.pj-menu button span { font-size: 13px; color: var(--m-ink-3); }
-@media (hover: hover) and (pointer: fine) { .pj-menu button:hover { background: var(--m-soft); } }
-.pj-menu button:focus-visible { outline: 2px solid var(--m-gold); outline-offset: -2px; }
-.meeting:not(.bookscreen) .pj-menu { background: var(--surface); }
-@media (prefers-reduced-motion: reduce) { .pj-menu, .pj-menu.open { transform: none; } }
-
-/* K and L: only the percentage you'll be at */
-.pk-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; font-size: 17px; color: var(--m-ink-2); font-variant-numeric: tabular-nums; }
-.pk-dot { color: var(--m-ink-3); }
-.pk-pct b { color: var(--m-ink); font-weight: 600; }
-.pl-ring { width: 18px; height: 18px; flex: none; margin-right: -2px; }
-.pl-ring-bg { fill: none; stroke: var(--m-track); stroke-width: 3; }
-.pl-ring-fg { fill: none; stroke: var(--m-gold); stroke-width: 3; stroke-linecap: round; }
-
-/* M: tonight's meeting, a screen of its own */
-.pm-entry { width: calc(100% - 32px); margin: 20px 16px 0; min-height: 76px; padding: 14px 18px; display: flex; align-items: center; gap: 12px; text-align: left; border: 0; border-radius: 16px; background: var(--m-gold); color: var(--m-on-gold); font: inherit; cursor: pointer; transition: transform 160ms var(--ease-out); }
-.pm-entry:active { transform: scale(0.98); }
-.pm-entry-text { flex: 1; display: flex; flex-direction: column; gap: 2px; }
-.pm-entry-text b { font-family: var(--serif); font-size: 22px; font-weight: 600; }
-.pm-entry-text span { font-size: 14px; opacity: 0.85; }
-.pm-hero { padding: 16px 20px 0; }
-.pm-who { padding: 28px 20px 0; }
-.pm-faces { display: flex; flex-wrap: wrap; gap: 14px 10px; margin-top: 14px; }
-.pm-face { width: 56px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.pm-ini { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--m-soft); color: var(--m-head); font: 600 16px var(--sans); }
-.pm-name { max-width: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--m-ink-2); }
-.pm-cant { margin: 14px 0 0; font-size: 13px; color: var(--m-ink-3); }
-.pm-task { margin: 24px 16px 0; padding: 20px; border-radius: 18px; background: var(--m-card); }
-.pm-task-who { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
-.pm-face.big { width: auto; }
-.pm-face.big .pm-ini { width: 56px; height: 56px; font-size: 19px; background: var(--m-gold); color: var(--m-on-gold); }
-.pm-task-who b { font-family: var(--serif); font-size: 26px; font-weight: 600; color: var(--m-head); }
-.pm-task-text { margin: 14px 0 0; font-family: var(--serif); font-size: 21px; line-height: 1.35; color: var(--m-ink); }
-.pm-quotes { margin-top: 8px; }
-
-/* Your own quote, shown as it will be read */
-.oq { margin: 20px 16px 0; }
-.oq > .mt-label { padding: 0 4px 10px; }
-.oq-card { position: relative; margin: 0; padding: 22px 56px 20px 22px; border-radius: 20px; background: var(--m-paper); color: var(--m-paper-ink); box-shadow: var(--m-shadow); }
-.oq-mark { opacity: 1 !important; transform: none !important; color: var(--m-mark); }
-.oq-mark .meet-icon { width: 24px; height: 24px; }
-.oq-text { margin: 8px 0 0; font: 500 21px/1.35 var(--serif); white-space: pre-line; overflow-wrap: anywhere; }
-.oq-text.long { font-size: 18px; }
-.oq-skel { height: 56px; margin-top: 8px; border-radius: 8px; background: color-mix(in srgb, var(--m-paper-ink) 8%, transparent); }
-.oq-by { margin: 10px 0 0; font-size: 13px; color: var(--m-paper-ink-2); }
-.oq-card .mq-close { margin-right: -34px; }
-.oq-edit { position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 12px; background: none; color: var(--m-paper-ink-2); cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease; }
-.oq-edit:active { transform: scale(0.94); }
-@media (hover: hover) and (pointer: fine) { .oq-edit:hover { background: color-mix(in srgb, var(--m-paper-ink) 8%, transparent); color: var(--m-paper-ink); } }
-.oq-edit svg { width: 18px; height: 18px; }
-.mt-stackwrap .oq { margin: 24px 0 0; }
-
-/* The face-down fan */
-.fdwrap { text-align: center; }
-.fd { position: relative; height: 190px; margin-top: 8px; }
-.fd-card {
-  position: absolute; left: 50%; top: 10px; width: 116px; height: 160px; margin-left: -58px; border-radius: 14px;
-  display: grid; place-items: center; color: var(--m-mark);
-  background: var(--m-paper);
-  background-image: repeating-linear-gradient(45deg, color-mix(in srgb, var(--m-mark) 9%, transparent) 0 2px, transparent 2px 10px);
-  border: 6px solid var(--m-paper); outline: 1px solid color-mix(in srgb, var(--m-mark) 25%, transparent); outline-offset: -12px;
-  box-shadow: 0 8px 22px rgb(0 0 0 / 0.28);
-  transform: translateX(var(--x)) translateY(var(--y)) rotate(var(--r));
-  animation: fd-in 420ms var(--ease-out) both; animation-delay: var(--d);
-}
-.fd-card .meet-icon { width: 26px; height: 26px; stroke: currentColor; }
-.fd.empty .fd-card { opacity: 0.35; box-shadow: none; }
-@keyframes fd-in { from { opacity: 0; transform: translateY(14px) rotate(0deg) scale(0.96); } }
-.fd-cap { margin: 10px 0 0; font-family: var(--serif); font-size: 20px; font-weight: 600; color: var(--m-head); }
-.fdwrap .mt-reveal { margin-top: 18px; }
-.fdwrap .mt-hint { margin: 10px 0 0; }
-.fdwrap > .mt-btn.wide { margin-top: 18px; }
-.fdwrap .oq { text-align: left; }
-@media (prefers-reduced-motion: reduce) { .fd-card { animation: none; } }
-
-/* Quote marks that hug the words */
-.wq { margin: 0; }
-.wq-open { display: inline-block; width: 0.5em; margin-left: -0.5em; color: var(--m-mark); font-family: Georgia, var(--serif); font-weight: 700; }
-.wq-tail { white-space: nowrap; }
-.wq-close { margin-left: 0.04em; color: var(--m-mark); font-family: Georgia, var(--serif); font-weight: 700; }
-.mq-text.wq, .oq-text.wq { padding-left: 0.5em; }
-.mq-text.wq { margin-top: 8px; }
-.oq-card { padding: 22px 56px 20px 20px; }
-
-/* Hidden quotes, five designs */
-.hq { position: relative; margin: 8px auto 0; }
-.hq.empty { opacity: 0.4; }
-@keyframes hq-in { from { opacity: 0; transform: translateY(12px) scale(0.97); } }
-/* 2 envelopes */
-.hq-env { height: 180px; width: 260px; }
-.hq-envelope { position: absolute; left: 50%; top: calc(14px + var(--i) * 9px); width: 220px; height: 136px; margin-left: -110px; border-radius: 10px;
-  background: var(--m-paper); box-shadow: 0 6px 18px rgb(0 0 0 / 0.22); transform: translateX(calc(var(--o) * 6px)) rotate(calc(var(--o) * 1.5deg)); overflow: hidden;
-  animation: hq-in 380ms var(--ease-out) both; animation-delay: var(--d); }
-.hq-flap { position: absolute; inset: 0 0 auto; height: 80px; background: linear-gradient(to bottom right, transparent 49.5%, color-mix(in srgb, var(--m-paper-ink) 10%, transparent) 50%) left / 50% 100% no-repeat, linear-gradient(to bottom left, transparent 49.5%, color-mix(in srgb, var(--m-paper-ink) 10%, transparent) 50%) right / 50% 100% no-repeat; }
-.hq-seal { position: absolute; left: 50%; top: 58px; width: 40px; height: 40px; margin-left: -20px; border-radius: 50%; display: grid; place-items: center; background: var(--m-gold); color: var(--m-on-gold); box-shadow: 0 2px 6px rgb(0 0 0 / 0.25); }
-.hq-seal .meet-icon { width: 18px; height: 18px; stroke: currentColor; }
-/* 3 redacted */
-.hq-red { display: flex; flex-direction: column; gap: 10px; width: 100%; text-align: left; }
-.hq-redq { display: flex; gap: 10px; padding: 14px 16px; border-radius: 14px; background: var(--m-paper); box-shadow: var(--shadow-xs); animation: hq-in 360ms var(--ease-out) both; animation-delay: var(--d); }
-.hq-redmark { color: var(--m-mark); font: 700 24px/1 Georgia, serif; }
-.hq-redlines { flex: 1; display: flex; flex-direction: column; gap: 7px; padding-top: 4px; }
-.hq-redlines i { display: block; height: 9px; border-radius: 5px; background: color-mix(in srgb, var(--m-paper-ink) 22%, transparent); filter: blur(1.5px); }
-/* 4 book with ribbons */
-.hq-book { width: 200px; height: 200px; }
-.hq-ribbons { position: absolute; left: 30px; right: 30px; top: 0; height: 70px; display: flex; justify-content: space-around; align-items: flex-end; }
-.hq-ribbon { width: 14px; height: var(--h); background: var(--m-gold); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%); transform-origin: bottom; animation: hq-rib 420ms var(--ease-out) both; animation-delay: var(--d); }
-.hq-ribbon:nth-child(even) { background: color-mix(in srgb, var(--m-gold) 70%, var(--m-paper)); }
-@keyframes hq-rib { from { transform: translateY(24px); opacity: 0; } }
-.hq-block { position: absolute; left: 10px; right: 10px; top: 60px; height: 130px; border-radius: 6px 12px 12px 6px; background: var(--m-paper); box-shadow: inset 10px 0 0 color-mix(in srgb, var(--m-mark) 40%, var(--m-paper)), 0 10px 24px rgb(0 0 0 / 0.28); display: grid; place-items: center; }
-.hq-blockmark { color: var(--m-mark); font: 700 44px/1 Georgia, serif; letter-spacing: -0.05em; }
-/* 5 speech bubbles */
-.hq-talk { width: 280px; display: flex; flex-direction: column; gap: 10px; }
-.hq-bubble { align-self: flex-start; width: var(--w); height: 40px; padding: 0 16px; display: flex; align-items: center; gap: 6px; border-radius: 20px 20px 20px 6px; background: var(--m-paper); box-shadow: var(--shadow-xs); animation: hq-in 360ms var(--ease-out) both; animation-delay: var(--d); }
-.hq-bubble.r { align-self: flex-end; border-radius: 20px 20px 6px 20px; }
-.hq-bubble b { width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--m-paper-ink) 35%, transparent); animation: hq-dot 1.4s ease-in-out infinite; }
-.hq-bubble b:nth-child(2) { animation-delay: 0.2s; } .hq-bubble b:nth-child(3) { animation-delay: 0.4s; }
-@keyframes hq-dot { 0%, 60%, 100% { opacity: 0.35; } 30% { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .hq *, .hq-envelope, .hq-redq, .hq-ribbon, .hq-bubble, .hq-bubble b { animation: none !important; } }
-.hq-hide { display: flex; justify-content: center; margin-top: 8px; }
-.hq-hide .mt-btn { color: var(--m-ink-3); }
