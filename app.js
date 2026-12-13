@@ -704,7 +704,9 @@ function bottomSheet(dialog, gripId, closeId, onClosed, onClosing, canClose) {
       clearTimeout(closeTimer);
       closeTimer = setTimeout(() => {
         dialog.close();
-        dialog.classList.remove("closing");
+        // Keep `closing` on until the next show(): removing it here makes the
+        // backdrop and sheet transition back in while the closed dialog is still
+        // held in the top layer (overlay/display allow-discrete).
         onClosed?.();
       }, reduceMotion.matches ? 0 : 220);
     },
