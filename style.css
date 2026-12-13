@@ -733,7 +733,7 @@ body.has-topbar { padding-bottom: 96px; }
 .pool-add:active { transform: scale(0.94); background: color-mix(in srgb, var(--ink) 12%, var(--surface)); }
 .pool-empty { font-size: 14px; color: var(--ink-3); padding: 8px 0; }
 
-/* ---------- leaderboard (admin) ---------- */
+/* ---------- leaderboard (organiser) ---------- */
 
 .lb-books, .lb-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .lb-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
@@ -1539,7 +1539,7 @@ html.theme-fade::view-transition-new(root) {
   flex: none; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
   color: var(--ink-2); background: var(--line);
 }
-.role-tag.admin { color: var(--star); background: var(--star-soft); }
+.role-tag.organiser { color: var(--star); background: var(--star-soft); }
 .role-tag.locked { color: #a3392b; background: #f7e1dc; }
 @media (prefers-color-scheme: dark) { [data-theme="paper"] .role-tag.locked { color: #f0907e; background: #4a2620; } }
 .club-foot { display: flex; justify-content: center; margin-top: 18px; }
