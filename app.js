@@ -3891,6 +3891,113 @@ let settleTimer = 0;
 if ("onscrollend" in window) addEventListener("scrollend", () => { if (!glide) settleFold(); });
 else addEventListener("scroll", () => { clearTimeout(settleTimer); if (!glide) settleTimer = setTimeout(settleFold, 140); }, { passive: true });
 
+/* A calm give at the top of a club ------------------------------------------------
+   The banner stretches down into the gap under it: with your finger, wheel or trackpad
+   past the top (1:1 with rising resistance), and by itself when a fling arrives at the
+   top, more the faster it was going. It never overshoots: it grows and eases back, once.
+   The title and cards stay put. Reduced motion turns it off. */
+const GIVE = {
+  max: 16,         // px the banner can stretch at most (the gap under it is 22)
+  hardness: 0.55,  // the rubber band's constant for a pull: lower is stiffer
+  wheel: 0.5,      // px of pull per px of wheel delta
+  leak: 0.18,      // s: wheel pull relaxes this fast unless more wheel arrives
+  flingFrom: 300,  // px/s: a fling arriving slower than this just stops
+  flingScale: 2200,// px/s: a fling this far above flingFrom gets 63% of max
+  rise: 130,       // ms: a fling's stretch grows over this, easing out
+  fall: 520,       // ms: and eases back over this, easing in and out
+  release: 260,    // ms: letting go of a pull eases back over this, easing out
+};
+const giveBanner = byId("club-banner");
+let giveRaw = 0, giveLeaky = false, giveHeld = false;   // a pull in progress: input before the rubber band
+let giveShown = 0, giveFrom = 0, giveFromAt = -1;       // what is shown, px; an easing back from giveFrom since giveFromAt
+let giveHit = 0, giveHitAt = -1;                        // a fling's stretch: its height and when it arrived
+let giveFrame = 0, giveLast = 0, giveTimer = 0, giveApplied = -1;
+const giveOn = () => !clubHead.hidden && !reduceMotion.matches;
+const giveBand = (x) => GIVE.max * (1 - 1 / (x * GIVE.hardness / GIVE.max + 1));
+const giveUnband = (p) => (GIVE.max / GIVE.hardness) * (1 / (1 - Math.min(p, GIVE.max * 0.99) / GIVE.max) - 1);
+const giveOut = (u) => 1 - (1 - u) ** 3;
+function requestGive() { if (!giveFrame) giveFrame = requestAnimationFrame(giveTick); }
+function giveLetGo(now = performance.now()) {
+  if (!giveHeld) return;
+  giveHeld = false; giveRaw = 0; giveFrom = giveShown; giveFromAt = now;
+  clearTimeout(giveTimer); requestGive();
+}
+function giveGrab() {                                   // a hand takes over from whatever was moving
+  giveRaw = giveUnband(giveShown); giveHeld = true; giveFromAt = -1; giveHitAt = -1;
+}
+function givePaint(px, native) {
+  const key = px + native;
+  if (key === giveApplied) return;
+  giveApplied = key;
+  // The browser's own overscroll (older iOS) has already moved everything down by `native`: the
+  // banner takes that back and grows by it. Ours moves nothing, so the cards stay where they are.
+  giveBanner.style.transform = key > 0.05 ? `translateY(${-native}px) scale(${1 + key / clubHead.offsetHeight})` : "";
+}
+function giveTick(now) {
+  giveFrame = 0;
+  const dt = giveLast ? Math.min(0.032, (now - giveLast) / 1000) : 1 / 60;
+  giveLast = now;
+  if (giveHeld) {
+    if (scrollY >= 1 || !giveOn()) giveLetGo(now);
+    else { if (giveLeaky) giveRaw *= Math.exp(-dt / GIVE.leak); giveShown = giveBand(giveRaw); }
+  }
+  if (!giveHeld && giveFromAt >= 0) {                   // easing back from a pull: fast at first, then settling
+    const u = Math.min(1, (now - giveFromAt) / GIVE.release);
+    giveShown = giveFrom * (1 - giveOut(u));
+    if (u >= 1) { giveShown = 0; giveFromAt = -1; }
+  }
+  if (!giveHeld && giveHitAt >= 0) {                    // a fling's stretch: out and back, one smooth hump
+    const ms = now - giveHitAt;
+    giveShown = ms < GIVE.rise ? giveHit * giveOut(ms / GIVE.rise)
+      : giveHit * (1 + Math.cos(Math.PI * Math.min(1, (ms - GIVE.rise) / GIVE.fall))) / 2;
+    if (ms >= GIVE.rise + GIVE.fall) { giveShown = 0; giveHitAt = -1; }
+  }
+  givePaint(giveShown, scrollY < 0 ? -scrollY : 0);
+  if (giveHeld || giveFromAt >= 0 || giveHitAt >= 0 || scrollY < 0) requestGive(); else giveLast = 0;
+}
+// Wheel and trackpad: only when already at the top and heading up.
+addEventListener("wheel", (e) => {
+  if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || !giveOn()) return;
+  const d = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
+  if (d < 0 && scrollY < 1) {
+    if (!giveHeld) giveGrab();
+    giveLeaky = true;
+    giveRaw = Math.min(giveRaw - d * GIVE.wheel, GIVE.max * 8);
+    clearTimeout(giveTimer); giveTimer = setTimeout(() => giveLetGo(), 90);
+    requestGive();
+  }
+}, { passive: true });
+// A finger: once the page is at the top, pulling down stretches it.
+let giveAnchor = null;
+addEventListener("touchstart", (e) => { giveAnchor = e.touches.length === 1 && scrollY < 1 ? e.touches[0].clientY : null; }, { passive: true });
+addEventListener("touchmove", (e) => {
+  if (e.touches.length !== 1 || !giveOn()) return;
+  const y = e.touches[0].clientY;
+  if (scrollY >= 1) { giveAnchor = null; return; }
+  if (giveAnchor === null || y < giveAnchor) giveAnchor = y;
+  if (y > giveAnchor) {
+    if (!giveHeld) { giveGrab(); giveAnchor = y - giveRaw; }   // picks up where the stretch was
+    giveLeaky = false; giveRaw = y - giveAnchor; requestGive();
+  } else if (giveHeld) giveLetGo();
+}, { passive: true });
+for (const type of ["touchend", "touchcancel"]) addEventListener(type, () => { giveAnchor = null; if (giveHeld && !giveLeaky) giveLetGo(); }, { passive: true });
+// A fling that reaches the top at speed: the faster, the bigger the stretch, flattening towards
+// max. Jumps (scrollTo(0, 0) on changing view), a finger dragging, the fold's own glide and slow
+// arrivals give nothing.
+let giveLastY = scrollY, giveLastAt = 0, giveSpeed = 0, giveRun = 0;
+addEventListener("scroll", () => {
+  const now = performance.now(), y = scrollY;
+  if (y < 0) { requestGive(); return; }                 // the browser's own overscroll: follow it
+  const dy = giveLastY - y, dtMs = now - giveLastAt;
+  const smooth = dtMs > 0 && dtMs < 64 && Math.abs(dy) < 200;
+  if (y < 1 && giveLastY >= 1 && giveRun >= 3 && giveSpeed > GIVE.flingFrom && !fingers && !giveHeld && !glide && giveOn()) {
+    giveHit = GIVE.max * (1 - Math.exp(-(giveSpeed - GIVE.flingFrom) / GIVE.flingScale));
+    giveHitAt = now; giveFromAt = -1; requestGive();
+  }
+  giveRun = dy > 0 && smooth ? giveRun + 1 : 0;
+  giveSpeed = smooth && dy > 0 ? giveSpeed * 0.4 + (dy / dtMs * 1000) * 0.6 : 0;   // smoothed over a few frames
+  giveLastY = y; giveLastAt = now;
+}, { passive: true });
 byId("club-home").append(svgIcon(ICONS.back, 22, 2));
 byId("club-menu-btn").append(Object.assign(dotsIcon(), { style: "width: 22px; height: 22px; fill: currentColor" }));
 byId("club-home").addEventListener("click", () => goHome());
