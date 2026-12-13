@@ -2680,7 +2680,7 @@ function keyMove(e, index) {
 /* ---------- clubs: Your clubs, the club banner, joining and starting one ---------- */
 
 // Each club has a colour and a badge: a symbol, or an uploaded photo.
-const CLUB_COLOURS = ["#7a3e22", "#22577a", "#3d5a40", "#6b3a5b", "#8a6a1f", "#2f4858", "#9b3d3d", "#4a4e69"];
+const CLUB_COLOURS = ["#7a3e22", "#22577a", "#3d5a40", "#6b3a5b", "#8a6a1f", "#2f4858", "#9b3d3d", "#4a4e69", "#217a73"];
 // The symbols are icons from Lucide (https://lucide.dev, ISC licence, see docs/third-party.md),
 // drawn on a 24 x 24 grid. The keys are what the database stores, so they stay as they are.
 const SYMBOLS = {
@@ -2704,12 +2704,13 @@ const SYMBOLS = {
   swords: "M13 19l 6-6M14.5 17.5 3.586 6.586A2 2 0 0 1 3 5.172V3h2.172a2 2 0 0 1 1.414.586L17.5 14.5M14.828 6.172l 2.586-2.586A2 2 0 0 1 18.828 3H21v2.172a2 2 0 0 1-.586 1.414l-2.586 2.586M16 16l 4 4M19 21l 2-2M5 14l 4 4M5 21l-2-2M7.5 16.5 4 20",
   crown: "M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294zM5 21h14",
   ghost: "M15 10v1M7.528 20.472a1.6 1.6 0 0 1 2.277 0l1.057 1.056a1.6 1.6 0 0 0 2.276 0l1.057-1.056a1.6 1.6 0 0 1 2.277 0l1.114 1.114a1.4 1.4 0 0 0 2.414-1V10a8 8 0 0 0-16 0v10.586a1.4 1.4 0 0 0 2.414 1zM9 10v1",
+  puzzle: "M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z",
   heart: "M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5",
 };
-const SYMBOL_NAMES = { book: "Book", moon: "Moon", cup: "Cup", leaf: "Leaf", star: "Star", wave: "Wave", key: "Key", mountain: "Mountain", bookmarked: "Marked book", bookmark: "Bookmark", glasses: "Glasses", feather: "Feather", sparkles: "Sparkles", wand: "Wand", rocket: "Rocket", telescope: "Telescope", swords: "Swords", crown: "Crown", ghost: "Ghost", heart: "Heart" };
+const SYMBOL_NAMES = { book: "Book", moon: "Moon", cup: "Cup", leaf: "Leaf", star: "Star", wave: "Wave", key: "Key", mountain: "Mountain", bookmarked: "Marked book", bookmark: "Bookmark", glasses: "Glasses", feather: "Feather", sparkles: "Sparkles", wand: "Wand", rocket: "Rocket", telescope: "Telescope", swords: "Swords", crown: "Crown", ghost: "Ghost", heart: "Heart", puzzle: "Puzzle" };
 // What the badge picker offers, in this order. Wave, key and mountain are no longer offered, but
 // clubs that already have them keep them (they still draw, and the picker shows a club's own).
-const PICKER_SYMBOLS = ["book", "bookmarked", "bookmark", "glasses", "feather", "moon", "star", "sparkles", "wand", "rocket", "telescope", "swords", "crown", "ghost", "heart", "cup", "leaf"];
+const PICKER_SYMBOLS = ["book", "bookmarked", "bookmark", "glasses", "feather", "moon", "star", "sparkles", "wand", "rocket", "telescope", "swords", "puzzle", "crown", "ghost", "heart", "cup", "leaf"];
 
 function svgIcon(d, size, stroke = 1.5, cls = "", grid = 16) {
   const svg = document.createElementNS(SVG_NS, "svg");

@@ -32,7 +32,7 @@ create table public.clubs (
   badge       text not null default 'symbol' check (badge in ('symbol', 'photo')),
   symbol      text not null default 'book'
               check (symbol in ('book', 'moon', 'cup', 'leaf', 'star', 'wave', 'key', 'mountain',
-                'bookmarked', 'bookmark', 'glasses', 'feather', 'sparkles', 'wand', 'rocket', 'telescope', 'swords', 'crown', 'ghost', 'heart')),
+                'bookmarked', 'bookmark', 'glasses', 'feather', 'sparkles', 'wand', 'rocket', 'telescope', 'swords', 'crown', 'ghost', 'heart', 'puzzle')),
   badge_url   text check (badge_url is null or badge_url ~ '^https://[a-z0-9]+\.supabase\.co/storage/v1/object/public/club-photos/'),
   banner      text not null default 'covers' check (banner in ('covers', 'photo')),
   banner_url  text check (banner_url is null or banner_url ~ '^https://[a-z0-9]+\.supabase\.co/storage/v1/object/public/club-photos/'),

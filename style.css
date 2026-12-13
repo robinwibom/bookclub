@@ -1900,9 +1900,13 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .settings-foot .btn:disabled { opacity: 0.4; cursor: default; }
 .join .member-field { margin: 0; gap: 6px; }
 .join .member-label { font-size: 14px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--ink-2); }
-.join .swatches { gap: 6px; flex-wrap: nowrap; }
-.join .symbols { gap: 6px; }
-.join .swatch, .join .symbol-pick { width: 32px; height: 32px; }
+/* Nine colours and eighteen badges: nine to a row, so both fill whole rows. Very narrow phones just wrap. */
+.join .swatches, .join .symbols { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
+.join .swatch, .join .symbol-pick { width: 100%; max-width: 34px; height: auto; aspect-ratio: 1; }
+@media (max-width: 374px) {
+  .join .swatches, .join .symbols { display: flex; gap: 6px; }
+  .join .swatch, .join .symbol-pick { width: 32px; height: 32px; }
+}
 
 /* Framing a club photo (Club settings → choose a photo) */
 .member-field > .btn-sm { align-self: flex-start; }
