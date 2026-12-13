@@ -18,13 +18,13 @@
     // the code has asked the database which club it is, so the page doesn't start blank.
     if (/[?&]club=/.test(location.search)) document.documentElement.classList.add("club-link");
   </script>
-  <link rel="modulepreload" href="app.js?v=20261213-1600">
+  <link rel="modulepreload" href="app.js?v=20261213-1700">
   <link rel="modulepreload" href="vendor/supabase.js?v=2.120.0">
   <link rel="modulepreload" href="config.js">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261213-1610">
+  <link rel="stylesheet" href="style.css?v=20261213-1700">
 </head>
 <body>
   <!-- Your clubs: every club you're in, then a way to start or join one. -->
@@ -309,6 +309,18 @@
     </form>
   </dialog>
 
+  <dialog id="unsaved" class="confirm unsaved" aria-labelledby="unsaved-title" aria-describedby="unsaved-text">
+    <form method="dialog">
+      <h2 id="unsaved-title">Save your changes?</h2>
+      <p id="unsaved-text" class="unsaved-text"></p>
+      <div class="confirm-actions unsaved-actions">
+        <button value="keep" class="btn btn-quiet" type="submit" autofocus>Keep editing</button>
+        <button value="discard" class="btn btn-quiet sheet-remove" type="submit">Discard</button>
+        <button id="unsaved-save" value="saved" class="btn btn-primary" type="button">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="picker" class="confirm picker" aria-labelledby="picker-title">
     <form id="picker-form" method="dialog">
       <h2 id="picker-title">Choose the next book</h2>
@@ -337,6 +349,6 @@
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261213-1600"></script>
+  <script type="module" src="app.js?v=20261213-1700"></script>
 </body>
 </html>
