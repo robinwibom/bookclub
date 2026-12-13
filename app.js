@@ -409,6 +409,7 @@ function render() {
   firstPaint = false;
   if (sheet.open) renderSheet();
   if (meetingEl.open) renderMeeting();
+  if (bookEl.open) renderBookScreen();
   if (rankSheet.open) renderRankSheet();
   for (const fn of afterRender) fn();
   renderedSig = stateSig();
@@ -775,6 +776,8 @@ byId("sheet-grip").append(sheetMoreSlot);
 const setSheetMore = (node) => sheetMoreSlot.replaceChildren(...(node ? [node] : []));
 
 function openSheet(id, { prompt = false } = {}) {
+  // The book being read has a screen of its own, not a sheet.
+  if (state.books.find((b) => b.id === id)?.status === "reading") { openBookScreen(); return; }
   state.sheetId = id;
   state.meetView = null;
   state.sheetPrompt = prompt;
@@ -1246,84 +1249,66 @@ function stopFinishHold() {
   finishTimer = null;
 }
 
-function renderReadingSheet(book) {
-  if (state.meetView?.kind === "plan") { renderPlanSheet(book, state.meetView); return; }
-  if (state.meetView?.kind === "quote") { renderQuoteSheet(book, state.meetView); return; }
-  const moderating = isModerator();
-  const since = book.started_at ? readingFor(book.started_at) : null;
+// Hold to finish: the same gesture wherever it is drawn. `onDone` runs once the
+// fill is full, after a short beat to show "Moved to Read".
+function finishHold(book, onDone) {
   const hint = el("p", { class: "hold-hint", id: "finish-hint", "aria-live": "polite", text: "Hold to move it to Read" });
   const fillLabel = el("span", { text: "Finished it" });
   let hold = null;
-
-  if (moderating && state.canWrite) {
-    const start = () => {
-      if (finishTimer || finishDone) return;
-      hold.classList.add("pressing");
-      finishTimer = setTimeout(() => {
-        finishTimer = null;
-        finishDone = true;
-        hold.classList.remove("pressing");
-        hold.classList.add("done");
-        fillLabel.textContent = "Moved to Read";
-        hint.classList.remove("nudge");
-        hint.textContent = "";
-        setTimeout(() => {
-          closeSheet();
-          finishReading(book, { confirmed: true });
-        }, reduceMotion.matches ? 300 : 700);
-      }, FINISH_HOLD_MS);
-    };
-    const stop = () => {
-      if (!finishTimer) return;
-      stopFinishHold();
+  const start = () => {
+    if (finishTimer || finishDone) return;
+    hold.classList.add("pressing");
+    finishTimer = setTimeout(() => {
+      finishTimer = null;
+      finishDone = true;
       hold.classList.remove("pressing");
-      hint.textContent = "Keep holding until it fills";
-      hint.classList.add("nudge");
-    };
-    hold = el("button", {
-      class: "hold", type: "button", "data-key": "finish-hold", "aria-describedby": "finish-hint",
-      onpointerdown: (e) => { if (e.button !== 0) return; hold.setPointerCapture(e.pointerId); start(); },
-      onpointerup: stop,
-      onpointercancel: stop,
-      oncontextmenu: (e) => e.preventDefault(),
-      onkeydown: (e) => {
-        if (e.key !== " " && e.key !== "Enter") return;
-        e.preventDefault();
-        if (!e.repeat) start();
-      },
-      onkeyup: (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); stop(); } },
-      // Screen readers activate with a plain click and can't hold: ask instead.
-      onclick: (e) => {
-        if (e.detail !== 0 || finishTimer || finishDone) return;
-        closeSheet();
-        finishReading(book);
-      },
+      hold.classList.add("done");
+      fillLabel.textContent = "Moved to Read";
+      hint.classList.remove("nudge");
+      hint.textContent = "";
+      setTimeout(() => {
+        onDone();
+        finishReading(book, { confirmed: true });
+      }, reduceMotion.matches ? 300 : 700);
+    }, FINISH_HOLD_MS);
+  };
+  const stop = () => {
+    if (!finishTimer) return;
+    stopFinishHold();
+    hold.classList.remove("pressing");
+    hint.textContent = "Keep holding until it fills";
+    hint.classList.add("nudge");
+  };
+  hold = el("button", {
+    class: "hold", type: "button", "data-key": "finish-hold", "aria-describedby": "finish-hint",
+    onpointerdown: (e) => { if (e.button !== 0) return; hold.setPointerCapture(e.pointerId); start(); },
+    onpointerup: stop,
+    onpointercancel: stop,
+    oncontextmenu: (e) => e.preventDefault(),
+    onkeydown: (e) => {
+      if (e.key !== " " && e.key !== "Enter") return;
+      e.preventDefault();
+      if (!e.repeat) start();
     },
-      el("span", { class: "face" }, checkIcon(), el("span", { text: "Finished it" })),
-      el("span", { class: "face fill", "aria-hidden": "true" }, checkIcon(), fillLabel),
-    );
-  }
+    onkeyup: (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); stop(); } },
+    // Screen readers activate with a plain click and can't hold: ask instead.
+    onclick: (e) => {
+      if (e.detail !== 0 || finishTimer || finishDone) return;
+      onDone();
+      finishReading(book);
+    },
+  },
+    el("span", { class: "face" }, checkIcon(), el("span", { text: "Finished it" })),
+    el("span", { class: "face fill", "aria-hidden": "true" }, checkIcon(), fillLabel),
+  );
+  return el("div", { class: "finish-act" }, hold, hint);
+}
 
-  const edit = canEdit(book)
-    ? el("button", { class: "sheet-corner-edit", type: "button", "data-key": "sheet-edit",
-        onclick: () => { const b = book; closeSheet(); setTimeout(() => openForm(b), reduceMotion.matches ? 0 : 230); } },
-        pencilIcon(), el("span", { text: "Edit" }))
-    : null;
-
-  const ask = !!hold;
-  byId("sheet-body").replaceChildren(...[
-    edit,
-    el("div", { class: "finish-head" },
-      coverNode(book.cover_url, book.title, "cover finish-cover"),
-      el("div", { class: "finish-meta" },
-        el("h2", { id: "sheet-title", text: ask ? "Done with it?" : book.title }),
-        el("p", { class: "finish-sub", text: ask
-          ? [book.title, since].filter(Boolean).join(" · ")
-          : (book.started_at ? `Reading since ${fmt(dayMonth, book.started_at)}` : "Reading now") }),
-      ),
-    ),
-    hold ? el("div", { class: "finish-act" }, hold, hint) : null,
-  ].filter(Boolean));
+// The sheet only draws planning and quotes for the book being read. The book
+// itself has its own screen (openBookScreen).
+function renderReadingSheet(book) {
+  if (state.meetView?.kind === "plan") { renderPlanSheet(book, state.meetView); return; }
+  if (state.meetView?.kind === "quote") { renderQuoteSheet(book, state.meetView); return; }
 }
 
 /* ---------- next meeting ---------- */
@@ -1418,7 +1403,7 @@ function meetStrip(book) {
   }
   if (at < 0) {
     const last = list[list.length - 1];
-    return el("button", { class: "meet-strip", type: "button", "data-key": "open-meeting", "aria-haspopup": "dialog", onclick: openMeeting },
+    return el("button", { class: "meet-strip", type: "button", "data-key": "open-meeting", "aria-haspopup": "dialog", onclick: () => openMeeting() },
       el("span", { class: "meet-tile plain" }, svgIcon(ICONS.calendar, 20, 1.4)),
       el("span", { class: "meet-strip-text" },
         el("span", { class: "meet-strip-title", text: `Last met ${meetDate.format(new Date(last.meets_at))}` }),
@@ -1430,7 +1415,7 @@ function meetStrip(book) {
   const today = daysUntil(m.meets_at) === 0;
   return el("button", {
       class: "meet-strip" + (today ? " today" : ""), type: "button", "data-key": "open-meeting", "aria-haspopup": "dialog",
-      "aria-label": `${today ? meetDay(m.meets_at) : "Next meeting"}, ${meetDate.format(when)}, ${meetTime.format(when)}. Opens the meeting`, onclick: openMeeting,
+      "aria-label": `${today ? meetDay(m.meets_at) : "Next meeting"}, ${meetDate.format(when)}, ${meetTime.format(when)}. Opens the meeting`, onclick: () => openMeeting(),
     },
     el("span", { class: "meet-tile" }, el("span", { class: "meet-tile-day", text: dayWord.format(when) }), el("span", { class: "meet-tile-num", text: dayNum.format(when) })),
     el("span", { class: "meet-strip-text" },
@@ -1469,7 +1454,7 @@ function meetOffer(book) {
   if (bookIsDone(book)) {
     return el("div", { class: "meet-offer meet-offer-done" },
       el("p", { text: "That was the last of the book." }),
-      el("button", { class: "mt-btn wide", type: "button", "data-key": "meet-finish", onclick: () => { closeMeeting(); openSheet(book.id); } }, "Finish the book"));
+      el("button", { class: "mt-btn wide", type: "button", "data-key": "meet-finish", onclick: () => swapScreens("book") }, "Finish the book"));
   }
   const o = nextMeetingOffer(book);
   const msg = el("p", { class: "field-error meet-msg", role: "status" });
@@ -1649,7 +1634,7 @@ const shortRange = (m, i, list) => {
   return from >= m.to_n ? `${w} ${m.to_n}` : `${w} ${from}–${m.to_n}`;
 };
 
-function openMeeting() {
+function openMeeting(fromRect = coverRect()) {
   if (!current()) return;
   const at = nextMeetingIndex();
   state.meetSel = at < 0 ? Math.max(0, state.meetings.length - 1) : at;
@@ -1660,18 +1645,165 @@ function openMeeting() {
   if (!meetingEl.open) meetingEl.showModal();
   renderMeeting();
   meetingBody.scrollTop = 0;
+  flipCover(meetingBody.querySelector(".mt-cover"), fromRect);
 }
 function closeMeeting() {
   if (!meetingEl.open || meetingEl.classList.contains("closing")) return;
   meetingEl.classList.add("closing");
   clearTimeout(meetingTimer);
-  meetingTimer = setTimeout(() => {
-    meetingEl.close();
-    state.meetSel = null;
-    document.querySelector('[data-key="open-meeting"]')?.focus({ preventScroll: true });
-  }, reduceMotion.matches ? 0 : 200);
+  meetingTimer = setTimeout(() => hideMeeting(true), reduceMotion.matches ? 0 : 200);
+}
+function hideMeeting(focus) {
+  clearTimeout(meetingTimer);
+  meetingEl.close();
+  state.meetSel = null;
+  if (focus) document.querySelector('[data-key="open-meeting"]')?.focus({ preventScroll: true });
 }
 meetingEl.addEventListener("cancel", (e) => { e.preventDefault(); closeMeeting(); });
+
+/* ---------- the book screen ---------- */
+
+// The book being read, full screen: cover, what it is about, the next meeting
+// and, for a moderator, the hold to finish. It shares its look with the meeting
+// screen, and the two swap places instead of stacking.
+const bookEl = byId("bookscreen");
+const bookBody = byId("bookscreen-body");
+let bookTimer = null;
+let bookAboutOpen = false;
+
+// Where the cover is now, on the card or on whichever screen is open, so the
+// next one can grow out of it.
+function coverRect() {
+  const src = (bookEl.open && bookBody.querySelector(".bk-cover")) || (meetingEl.open && meetingBody.querySelector(".mt-cover")) || document.querySelector(".book-reading .cover");
+  const r = src?.getBoundingClientRect();
+  return r && r.width ? r : null;
+}
+function flipCover(target, from) {
+  if (!target || !from || reduceMotion.matches) return;
+  const to = target.getBoundingClientRect();
+  if (!to.width) return;
+  target.animate({ transform: [`translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})`, "none"] },
+    { duration: 300, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+}
+
+function openBookScreen(fromRect = coverRect()) {
+  if (!current()) return;
+  clearTimeout(bookTimer);
+  bookEl.classList.remove("closing");
+  bookAboutOpen = false;
+  stopFinishHold();
+  finishDone = false;
+  if (!bookEl.open) bookEl.showModal();
+  renderBookScreen();
+  bookBody.scrollTop = 0;
+  flipCover(bookBody.querySelector(".bk-cover"), fromRect);
+}
+function closeBookScreen() {
+  if (!bookEl.open || bookEl.classList.contains("closing")) return;
+  bookEl.classList.add("closing");
+  clearTimeout(bookTimer);
+  bookTimer = setTimeout(() => hideBookScreen(true), reduceMotion.matches ? 0 : 200);
+}
+function hideBookScreen(focus) {
+  clearTimeout(bookTimer);
+  stopFinishHold();
+  finishDone = false;
+  bookEl.close();
+  if (focus) document.querySelector('.book-reading [data-key^="open-"]:not([data-key="open-meeting"])')?.focus({ preventScroll: true });
+}
+bookEl.addEventListener("cancel", (e) => { e.preventDefault(); closeBookScreen(); });
+
+// One screen replaces the other: the new one fades in over the old, which goes
+// once it is covered. Back from either returns to the club.
+function swapScreens(to) {
+  const rect = coverRect();
+  if (to === "meeting") {
+    if (!current()) return;
+    openMeeting(rect);
+    setTimeout(() => hideBookScreen(false), reduceMotion.matches ? 0 : 260);
+  } else {
+    openBookScreen(rect);
+    setTimeout(() => hideMeeting(false), reduceMotion.matches ? 0 : 260);
+  }
+}
+
+function renderBookScreen() {
+  if (!bookEl.open) return;
+  // A live update mid-hold would redraw the button and drop the hold.
+  if (finishTimer || finishDone) return;
+  const book = current();
+  if (!book) { hideBookScreen(false); return; }
+  const focusKey = bookBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
+  if (/^#[0-9a-f]{6}$/.test(book.cover_color ?? "")) bookEl.style.setProperty("--cover", book.cover_color);
+  else bookEl.style.removeProperty("--cover");
+
+  const back = el("button", { class: "mt-back", type: "button", "data-key": "book-back", onclick: closeBookScreen },
+    svgIcon(ICONS.back, 16, 1.7), el("span", { text: state.club?.name || "Back" }));
+  const edit = canEdit(book)
+    ? mtButton("Edit", { cls: "quiet", key: "book-edit", onclick: () => {
+        closeBookScreen();
+        setTimeout(() => openForm(book), reduceMotion.matches ? 0 : 220);
+      } })
+    : null;
+
+  const pages = pagesText(book.pages);
+  const week = book.started_at ? `${readingWeek(book.started_at)} · since ${fmt(dayMonth, book.started_at)}` : "Reading now";
+  const head = el("div", { class: "bk-head" },
+    coverNode(book.cover_url, book.title, "cover bk-cover"),
+    el("div", { class: "bk-meta" },
+      el("p", { class: "mt-label mt-gold", text: week }),
+      el("h1", { id: "bookscreen-title", class: "bk-title", text: book.title }),
+      book.author ? el("p", { class: "bk-author", text: book.author }) : null,
+      pages ? el("p", { class: "bk-pages", text: pages }) : null));
+
+  let about = null;
+  if (book.description) {
+    const toggle = el("button", { class: "bk-more", type: "button", "data-key": "book-about-more", "aria-expanded": String(bookAboutOpen),
+      onclick: () => { bookAboutOpen = !bookAboutOpen; renderBookScreen(); } }, bookAboutOpen ? "Show less" : "Show more");
+    about = el("section", { class: "bk-about" + (bookAboutOpen ? "" : " clamped"), "aria-labelledby": "bk-about-label" },
+      el("h2", { class: "mt-label", id: "bk-about-label", text: "About the book" }),
+      el("p", { text: book.description }), toggle);
+  }
+  const link = book.link && isHttps(book.link)
+    ? el("a", { class: "bk-link", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" }) : null;
+
+  // The next meeting, one row; it opens the meeting screen.
+  const list = state.meetings;
+  const at = nextMeetingIndex();
+  let meet = null;
+  if (list.length) {
+    const i = at < 0 ? list.length - 1 : at;
+    const m = list[i];
+    const when = new Date(m.meets_at);
+    const today = at >= 0 && daysUntil(m.meets_at) === 0;
+    meet = el("button", { class: "bk-meet" + (today ? " today" : ""), type: "button", "data-key": "book-meeting", "aria-haspopup": "dialog", onclick: () => swapScreens("meeting") },
+      at < 0 ? el("span", { class: "meet-tile plain" }, svgIcon(ICONS.calendar, 20, 1.4))
+        : el("span", { class: "meet-tile" }, el("span", { class: "meet-tile-day", text: dayWord.format(when) }), el("span", { class: "meet-tile-num", text: dayNum.format(when) })),
+      el("span", { class: "bk-meet-text" },
+        el("b", { text: at < 0 ? `Last met ${meetDate.format(when)}` : `${today ? meetDay(m.meets_at) : "Next meeting"} · ${meetTime.format(when)}` }),
+        at < 0 ? null : el("span", { text: meetStripSub(m, i, list) })),
+      chevronIcon());
+  } else if (isModerator() && state.canWrite) {
+    meet = el("button", { class: "bk-meet", type: "button", "data-key": "book-plan", onclick: () => openMeetView({ kind: "plan", id: null }) },
+      el("span", { class: "meet-tile plain" }, svgIcon(ICONS.plus, 18, 1.8)),
+      el("span", { class: "bk-meet-text" }, el("b", { text: "Plan the first meeting" })),
+      chevronIcon());
+  }
+
+  const finish = isModerator() && state.canWrite
+    ? el("section", { class: "bk-finish", "aria-labelledby": "bk-finish-label" },
+        el("h2", { class: "mt-label", id: "bk-finish-label", text: "Done with it?" }),
+        finishHold(book, closeBookScreen))
+    : null;
+
+  bookBody.replaceChildren(
+    el("div", { class: "mt-top" }, back, edit),
+    el("div", { class: "mt-main" }, head, about, link, meet ? el("section", { class: "bk-section" }, el("h2", { class: "mt-label", text: "Meetings" }), meet) : null, finish));
+  // "Show more" only when the text is actually cut off.
+  const p = bookBody.querySelector(".bk-about.clamped p");
+  if (p) bookBody.querySelector(".bk-more").hidden = p.scrollHeight <= p.clientHeight + 1;
+  if (focusKey) bookBody.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
 
 // Plan, change or write a quote: the sheet opens above the screen with that view.
 function openMeetView(view) {
@@ -1748,11 +1880,12 @@ function renderMeeting() {
   const hero = el("div", { class: "mt-hero" },
     el("p", { class: "mt-label mt-gold", text: label }),
     el("h1", { id: "meeting-title", class: "mt-date", text: today ? book.title : meetDate.format(when) }),
-    !today ? el("p", { class: "mt-time", text: meetTime.format(when) }) : null,
+    !today ? el("p", { class: "mt-time", text: meetTime.format(when) }) : el("button", { class: "mt-booklink", type: "button", "data-key": "meet-book", onclick: () => swapScreens("book") }, el("span", { text: "About the book" }), chevronIcon()),
     today && hasRsvp(m) && (m.going || m.cant) ? el("p", { class: "mt-counts", text: rsvpCounts(m) }) : null);
-  const bookLine = today ? null : el("div", { class: "mt-bookline" },
+  const bookLine = today ? null : el("button", { class: "mt-bookline", type: "button", "data-key": "meet-book", "aria-haspopup": "dialog", "aria-label": `${book.title}: open the book`, onclick: () => swapScreens("book") },
     coverNode(book.cover_url, book.title, "cover mt-cover"),
-    el("div", {}, el("p", { class: "mt-label", text: `Meeting ${sel + 1} of ${list.length}` }), el("p", { class: "mt-book", text: book.title })));
+    el("div", { class: "mt-bookline-text" }, el("p", { class: "mt-label", text: `Meeting ${sel + 1} of ${list.length}` }), el("p", { class: "mt-book", text: book.title })),
+    chevronIcon());
 
   // Pages: where this meeting sits in the book. Each piece is a meeting you can tap.
   const few = list.length <= 4;

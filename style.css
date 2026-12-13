@@ -1694,6 +1694,47 @@ html.theme-fade::view-transition-new(root) {
 @media (min-width: 1080px) { .book-reading.has-meet .card-chev { top: calc(28px + 127px); } }
 @media (prefers-reduced-motion: reduce) { .meet-strip { transition: none; } .meet-strip:active { transform: none; } }
 
+/* ---------- the book screen ---------- */
+
+/* Shares the meeting screen's frame (.meeting, .meeting-body, .mt-top). */
+.bk-head { display: flex; align-items: flex-end; gap: 18px; padding: 14px 20px 0; }
+.cover.bk-cover { flex: none; width: 112px; height: 168px; padding: 8px; font-size: 12px; box-shadow: 0 10px 24px rgb(0 0 0 / 0.35); }
+.bk-meta { flex: 1; min-width: 0; padding-bottom: 2px; }
+.bk-title { margin: 10px 0 0; font-family: var(--serif); font-size: 30px; font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; color: #fffaf0; text-wrap: balance; overflow-wrap: anywhere; }
+.bk-author { margin: 8px 0 0; font-size: 16px; color: var(--m-ink-2); }
+.bk-pages { margin: 4px 0 0; font-size: 14px; color: var(--m-ink-3); font-variant-numeric: tabular-nums; }
+.bk-about { margin: 28px 20px 0; }
+.bk-about p { margin: 10px 0 0; font-size: 16px; line-height: 1.6; color: var(--m-ink-2); white-space: pre-line; overflow-wrap: anywhere; }
+.bk-about.clamped p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+.bk-more { margin: 4px 0 0 -4px; min-height: 40px; padding: 0 4px; border: 0; background: none; color: var(--m-gold); font: 600 14px var(--sans); cursor: pointer; }
+.bk-more[hidden] { display: none; }
+.bk-link { display: inline-block; margin: 8px 20px 0; min-height: 36px; line-height: 36px; color: var(--m-ink); font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgb(255 255 255 / 0.35); }
+.bk-section { margin: 28px 20px 0; }
+.bk-section .mt-label { margin-bottom: 10px; }
+.bk-meet {
+  width: 100%; min-height: 68px; padding: 10px 14px 10px 12px; display: flex; align-items: center; gap: 12px; text-align: left;
+  border: 0; border-radius: 14px; background: var(--m-card); color: var(--m-ink); font: inherit; cursor: pointer;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease;
+}
+.bk-meet:active { transform: scale(0.98); }
+@media (hover: hover) and (pointer: fine) { .bk-meet:hover { background: rgb(255 255 255 / 0.11); } }
+.bk-meet.today { background: var(--m-gold); color: #1a1612; }
+.bk-meet.today .card-chev { stroke: #1a1612; }
+.bk-meet-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bk-meet-text b { font-size: 15px; font-weight: 600; }
+.bk-meet-text span { font-size: 13px; color: var(--m-ink-2); font-variant-numeric: tabular-nums; }
+.bk-meet.today .bk-meet-text span { color: #3a2a10; }
+.bk-finish { margin: 36px 20px 0; padding-top: 20px; border-top: 1px solid var(--m-line); }
+.bk-finish .mt-label { margin-bottom: 12px; }
+.bk-finish .finish-act { margin: 0; }
+.bookscreen .hold { background: rgb(255 255 255 / 0.08); border-color: rgb(255 255 255 / 0.3); color: var(--m-ink); }
+.bookscreen .hold .face .check-icon { color: var(--m-gold); }
+.bookscreen .hold .fill { background: var(--m-gold); color: #1a1612; }
+.bookscreen .hold .fill .check-icon { color: #1a1612; }
+.bookscreen .hold:focus-visible { outline-color: var(--m-gold); }
+.bookscreen .hold-hint { color: var(--m-ink-3); }
+.bookscreen .hold-hint.nudge { color: var(--m-gold); }
+
 /* ---------- the meeting screen ---------- */
 
 /* Full screen and dark, whatever the look: the cover's colour, taken down until cream text always reads. */
@@ -1705,7 +1746,7 @@ html.theme-fade::view-transition-new(root) {
   background: var(--m-bg); color: var(--m-ink); overflow: hidden; flex-direction: column;
   opacity: 1; transform: none;
   transition: opacity 260ms var(--ease-out), transform 340ms var(--ease-out), background-color 300ms ease, overlay 340ms allow-discrete, display 340ms allow-discrete;
-  @starting-style { opacity: 0; transform: translateY(16px); }
+  @starting-style { opacity: 0; }
 }
 .meeting[open] { display: flex; }
 .meeting:not([open]) { display: none; }
@@ -1739,7 +1780,19 @@ html.theme-fade::view-transition-new(root) {
 }
 .mt-label { margin: 0; font: 600 12px/1 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--m-ink-3); }
 .mt-gold { color: var(--m-gold); }
-.mt-bookline { display: flex; align-items: center; gap: 12px; padding: 8px 20px 0; }
+.mt-bookline {
+  display: flex; align-items: center; gap: 12px; width: 100%; margin: 0; padding: 8px 20px 0; border: 0; background: none;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; transition: transform 160ms var(--ease-out);
+}
+.mt-bookline:active { transform: scale(0.98); }
+.mt-bookline-text { flex: 1; min-width: 0; }
+.mt-bookline .card-chev, .mt-booklink .card-chev, .bk-meet .card-chev { position: static; translate: none; flex: none; width: 16px; height: 16px; stroke: var(--m-ink-3); }
+.mt-booklink {
+  margin: 10px 0 0 -4px; min-height: 36px; padding: 0 4px; display: inline-flex; align-items: center; gap: 2px; border: 0; background: none;
+  color: var(--m-ink-2); font: 600 14px var(--sans); cursor: pointer;
+}
+.mt-booklink:active { transform: scale(0.97); }
+.cover.mt-cover, .cover.bk-cover { transform-origin: 0 0; }
 .cover.mt-cover { width: 36px; height: 54px; font-size: 6px; padding: 4px; flex: none; }
 .mt-book { margin: 5px 0 0; font-family: var(--serif); font-size: 16px; font-weight: 600; color: #fffaf0; }
 .mt-hero { padding: 20px 20px 0; }
