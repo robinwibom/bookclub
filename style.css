@@ -1967,7 +1967,8 @@ html.club-link #club-main[hidden] { display: block !important; }
 .photo-thumb { flex: none; overflow: hidden; background: var(--line); box-shadow: 0 0 0 1px var(--line), var(--shadow-xs); }
 .photo-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .photo-current.is-badge .photo-thumb { width: 88px; height: 88px; border-radius: 50%; }
-.photo-current.is-banner .photo-thumb { width: 140px; height: 56px; border-radius: 10px; }
+.photo-current.is-banner .photo-thumb { width: 100%; aspect-ratio: 5 / 2; border-radius: 12px; }
+.photo-current.is-banner .photo-actions { flex-basis: 100%; }
 .photo-actions { flex: 1 1 260px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; min-width: 0; }
 .photo-actions .sheet-remove { grid-column: 1 / -1; }
 .photo-action { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; font-size: 14px; padding: 7px 10px; white-space: nowrap; }
