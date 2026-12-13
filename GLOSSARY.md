@@ -13,10 +13,11 @@
 - **Report**: a club member's note to the admin about their club (a photo, its name or content, spam, something else). One open report per person per club; the admin sees counts and notes, never who sent them.
 - **Suspended club**: a club the admin has switched off after a report. Its members still see it on Your clubs and can leave it, but cannot open it or read or write anything in it, and its invite code stops working. Restoring it brings everything back.
 - **Temporary PIN**: a random PIN the admin hands over after a reset. The person must choose a new one at the next sign-in.
-- **Badge**: a symbol or a photo on the club colour. With no colour, a symbol sits on plain charcoal.
+- **Badge**: a symbol on the club colour, or a photo outlined in the club colour. With no colour, a symbol sits on plain charcoal and a photo has no outline.
 - **Banner**: the club's header. Tinted covers (read, then reading, then suggested), the plain colour, or a photo.
 - **Your clubs**: the first screen, listing your clubs.
 - **Invite link**: `?join=code`. It opens the club's invite page.
 - **Next meeting**: a session; what to read before the next meeting (PR 20).
-- **Meeting screen**: the full-screen dark page behind the date strip on the Reading now card. It shows one meeting at a time (the next one first) with its date, pages, quote or task, "Can you come?" and calendar buttons, every meeting of the book, and planning.
+- **Meeting screen**: the full-screen page behind the date strip on the Reading now card, in the app's theme. Every meeting of the book is a date tab along the top (a moderator's + plans another); below, one meeting at a time (the next one first) with its date and time, pages and how far into the book they reach, Add to calendar, the quote or task, and "Can you come?".
+- **Tonight's meeting**: on the meeting's day, the screen the Meeting screen's gold button opens. It shows the task, or the quotes (hidden until a moderator taps Show quotes, and Hide quotes puts them back), and Here tonight: the names of who said they're coming.
 - **Book screen**: the full-screen page for the book being read, opened from the book part of the Reading now card. It has the cover, description, the next meeting row, and for moderators Edit and the hold to finish. It and the Meeting screen swap places.
