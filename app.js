@@ -1848,8 +1848,7 @@ function renderMeeting() {
   const plan = isModerator() && state.canWrite;
   if (!book || (!list.length && !plan)) { closeMeeting(); return; }
   const focusKey = meetingBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
-  if (/^#[0-9a-f]{6}$/.test(book.cover_color ?? "")) meetingEl.style.setProperty("--cover", book.cover_color);
-  else meetingEl.style.removeProperty("--cover");
+  // The meeting screen keeps one fixed dark colour; only the book screen takes the cover's.
 
   const back = el("button", { class: "mt-back", type: "button", "data-key": "meet-back", onclick: closeMeeting },
     svgIcon(ICONS.back, 16, 1.7), el("span", { text: state.club?.name || "Back" }));
