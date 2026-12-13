@@ -3969,7 +3969,7 @@ function renderClubHead() {
   $("site-name").textContent = c.name;
   byId("club-name-small").textContent = c.name;
   byId("club-meta").textContent = memberLine(c.members || 0);
-  clubHead.classList.toggle("tappable", isOrganiser());
+  clubHead.classList.add("tappable");
   document.title = c.name;
 }
 // The fold runs in three overlapping parts as you scroll, so nothing is ever
@@ -4149,14 +4149,14 @@ byId("club-home").append(svgIcon(ICONS.back, 22, 2));
 byId("club-menu-btn").append(Object.assign(dotsIcon(), { style: "width: 22px; height: 22px; fill: currentColor" }));
 byId("club-home").addEventListener("click", () => goHome());
 byId("club-menu-btn").addEventListener("click", () => openMenu());
-// The banner itself is a button for organisers: the member count goes to Members and
-// anywhere else on it to Club settings. Readers and moderators can't open either, so
-// for them the banner stays inert. Back and ··· keep their own clicks.
+// The banner itself is a button. For organisers the member count goes to Members and
+// anywhere else on it to Club settings; for everyone else all of it goes to Members.
+// Back and ··· keep their own clicks.
 clubHead.addEventListener("click", (e) => {
-  if (!isOrganiser() || e.target.closest(".glyph-btn")) return;
+  if (!state.member || e.target.closest(".glyph-btn")) return;
   // Once the big name has faded out on scroll, its count can't be tapped any more.
   const onCount = e.target.closest("#club-meta") && Number(foldVars["--out"] || 0) < 0.5;
-  openClubTab(onCount ? "members" : "settings");
+  openClubTab(onCount || !isOrganiser() ? "members" : "settings");
 });
 
 /* Moving between Your clubs and a club */
@@ -4973,7 +4973,8 @@ function renderClubMenu() {
     el("div", { class: "club-navs" },
       navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); openResults(); }),
       navRow("invite", "Invite", ICONS.link),
-      ...(isOrganiser() ? [navRow("members", "Members", ICONS.person), navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
+      navRow("members", "Members", ICONS.person),
+      ...(isOrganiser() ? [navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
     el("div", { class: "member-field club-name-field" },
       el("label", { class: "member-label", for: "profile-name", text: "Your name here" }),
       el("div", { class: "field-inline" }, nameField, nameSave), nameMsg),
@@ -5918,7 +5919,7 @@ let pinRequests = [];
 async function loadMembers() {
   const [{ data, error }, asked] = await Promise.all([
     db.rpc("list_members", { p_club: clubId() }),
-    db.rpc("list_pin_requests", { p_club: clubId() }),
+    isOrganiser() ? db.rpc("list_pin_requests", { p_club: clubId() }) : Promise.resolve({ data: [] }),
   ]);
   if (clubTab !== "members") return;
   if (error) { byId("club-body").replaceChildren(el("p", { class: "rank-note", text: "Couldn't load the members." })); return; }
@@ -5952,12 +5953,12 @@ function membersList() {
   return (el("ul", { class: "lb-people club-list" }, ...clubMembers.map((m) =>
     el("li", {},
       el("button", { class: "lb-person club-person", type: "button", "data-key": `member-${m.id}`,
-        disabled: m.me, onclick: () => openMember(m) },
+        disabled: m.me || !isOrganiser(), onclick: () => openMember(m) },
         personAvatar(m),
         el("span", { class: "lb-main" }, el("span", { class: "slot-title", text: m.me ? `${m.name} (you)` : m.name })),
         m.locked ? el("span", { class: "role-tag locked", text: "Locked" }) : null,
         m.role !== "reader" ? el("span", { class: "role-tag " + m.role, text: ROLE_NAMES[m.role] }) : null,
-        m.me ? null : chevronIcon(),
+        m.me || !isOrganiser() ? null : chevronIcon(),
       )))));
 }
 
