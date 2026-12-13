@@ -4401,17 +4401,18 @@ function renderFlow() {
           el("span", { class: "club-tile-name", text: p.name }),
           el("span", { class: "club-tile-sub", text: clubSub(p) }))));
     body.replaceChildren(...(first ? [
-      el("p", { class: "join-lede", text: "Create your account" }),
+      el("p", { class: "join-lede", text: "Let's create your account" }),
       field("Username", usernameInput("join-username")),
       field("4-digit PIN", pinInput("join-pin")),
-      el("button", { class: "btn btn-quiet", type: "button", "data-key": "join-forgot", onclick: () => {
-        flow = { mode: "forgot" };
+      tile,
+      // Not the point of this screen, so it stays quiet. Typing an existing username and its PIN above also works.
+      el("button", { class: "btn btn-quiet btn-underlined", type: "button", "data-key": "join-signin", onclick: () => {
+        flow = { mode: "signin", code: f.code };
         renderFlow();
         joinEl.querySelector("input")?.focus();
-      } }, "Forgot PIN?"),
-      tile,
+      } }, "Sign in"),
     ] : [tile, !p.member ? field("Your name", nameInput("join-name", p.my_name || "")) : null].filter(Boolean)));
-    if (first) joinMessage("Already have an account? Use your username and PIN.");
+
   } else if (f.mode === "profile") {
     // Step one of starting a club: who you are. The club comes next.
     title.textContent = "Create your profile";
@@ -4581,7 +4582,7 @@ byId("join-form").addEventListener("submit", async (e) => {
     joinMessage(why, true, ERROR_FIELDS[data.error] || []);
     return;
   }
-  if (f.mode === "invite" && needPin) {
+  if ((f.mode === "invite" && needPin) || (f.mode === "signin" && f.code)) {
     // Signed in or signed up. On to your name in this club.
     await loadClubs().catch(() => {});
     if (!(await loadPreview(f.code))) { flow = { mode: "code" }; renderFlow(); joinMessage("That invite doesn't work anymore. Ask for a new link.", true, "join-code"); return; }
