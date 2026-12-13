@@ -1,5 +1,5 @@
 // Looks a read book up on Hardcover and stores its average rating, number of
-// ratings and page link on the book, and its page count if it has none yet. Only the club admin can call it.
+// ratings and page link on the book, and its page count if it has none yet. Only a moderator or organiser of the book's club can call it.
 // Needs the secret HARDCOVER_TOKEN (from hardcover.app, Settings, API).
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { bestMatch, bookUrl, bySlug, callerClient, preflight, reply, slugOf } from "../_shared/hardcover.ts";
@@ -7,9 +7,6 @@ import { bestMatch, bookUrl, bySlug, callerClient, preflight, reply, slugOf } fr
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return preflight();
   if (req.method !== "POST") return reply({ ok: false, error: "POST_ONLY" }, 405);
-
-  const { data: isAdmin } = await callerClient(req).rpc("is_admin");
-  if (isAdmin !== true) return reply({ ok: false, error: "NOT_ADMIN" }, 403);
 
   const token = Deno.env.get("HARDCOVER_TOKEN");
   if (!token) return reply({ ok: false, error: "NO_TOKEN" });
@@ -19,8 +16,12 @@ Deno.serve(async (req) => {
   if (!bookId) return reply({ ok: false, error: "NO_BOOK" }, 400);
 
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-  const { data: book } = await db.from("books").select("id,title,author,pages,hc_url").eq("id", bookId).maybeSingle();
+  const { data: book } = await db.from("books").select("id,club_id,title,author,pages,hc_url").eq("id", bookId).maybeSingle();
   if (!book) return reply({ ok: false, error: "NO_BOOK" }, 404);
+
+  // The same people who may move a book to Read: moderators and organisers of its club.
+  const { data: allowed } = await callerClient(req).rpc("is_moderator", { p_club: book.club_id });
+  if (allowed !== true) return reply({ ok: false, error: "NOT_ALLOWED" }, 403);
 
   try {
     // A book suggested from a link already names its Hardcover page: use that

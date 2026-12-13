@@ -139,7 +139,7 @@ async function load() {
     goHome();
     return;
   }
-  // The admin can read everyone's rows; keep only this member's own list.
+  // An organiser can read everyone's rows; keep only this member's own list.
   if (!rankSaving) {
     state.ranking = state.member
       ? (ranksRes.data || []).filter((r) => r.member_id === state.member.id).map((r) => r.book_id)
@@ -224,11 +224,11 @@ const finished = () => state.books
 // A book you suggested yourself, from this device or another one under your name.
 const isMine = (book) => book.added_by === state.me || !!state.member?.own_books?.includes(book.id);
 // Roles: reader (everyone), moderator (runs the current book, tidies
-// suggestions), admin (also sees who picked what, Members and History).
+// suggestions), organiser (also sees who picked what, Members and History).
 // The database checks every one of these; the app only hides what won't work.
-const role = () => state.member?.role || (state.member?.is_admin ? "admin" : "reader");
-const isModerator = () => role() === "moderator" || role() === "admin";
-const isAdmin = () => role() === "admin";
+const role = () => state.member?.role || "reader";
+const isModerator = () => role() === "moderator" || role() === "organiser";
+const isOrganiser = () => role() === "organiser";
 // Your own book, or any book for a moderator.
 const canEdit = (book) => state.canWrite && (isMine(book) || isModerator());
 // Suggestions you can put in your top 3: everyone's but your own.
@@ -543,7 +543,7 @@ function bookIcon(size = 17) {
 /* ---------- details sheet ---------- */
 
 // A bottom sheet on phones and a centred panel on larger screens: the book
-// details, your top 3 and the admin results all use it. Swipe down, tap
+// details, your top 3 and the organiser results all use it. Swipe down, tap
 // outside, press Escape or the handle to close.
 function bottomSheet(dialog, gripId, closeId, onClosed, onClosing) {
   let closeTimer;
@@ -803,18 +803,20 @@ function syncBrowse(book) {
 
 const canBrowse = () => sheet.open && !sheetEl.classList.contains("closing") && !browseNav.hidden;
 
+// Swaps what the sheet shows and moves between the two: the old content leaves
+// as a copy on top, the new one comes in, and the sheet grows or shrinks to
+// fit. dir 1 moves forward (the content goes left), -1 back (it goes right).
 // fromX: where the content already is, when a swipe hands over mid-drag.
-function browseTo(dir, fromX = 0) {
-  if (!canBrowse()) return false;
-  const order = boardOrder();
-  const next = order[order.indexOf(state.sheetId) + dir];
-  if (!next) return false;
+// Returns false, and shows nothing moving, when the change drew nothing new.
+function slideSheetContent(dir, change, fromX = 0) {
   const body = byId("sheet-body");
-
   // Stop anything still moving, so quick presses never stack.
   sheetEl.querySelector(".browse-ghost")?.remove();
+  sheetResize?.cancel();
+  if (!sheet.open || sheetEl.classList.contains("closing")) { change(); return true; }
   for (const a of [...body.getAnimations(), ...sheetEl.getAnimations()]) a.cancel();
   const fromH = sheetEl.offsetHeight;
+  const first = body.firstElementChild;
 
   // The old content stays on top as a copy and leaves while the new one comes in.
   let ghost = null;
@@ -830,11 +832,8 @@ function browseTo(dir, fromX = 0) {
     ghost.scrollTop = body.scrollTop;
   }
 
-  state.sheetId = next;
-  sheetArmedRemove = false;
-  sheetMenuOpen = false;
-  readersReveal = null;
-  renderSheet();
+  change();
+  if (body.firstElementChild === first) { ghost?.remove(); return false; }
   body.scrollTop = 0;
 
   if (reduceMotion.matches) {
@@ -843,7 +842,6 @@ function browseTo(dir, fromX = 0) {
   }
   const toH = sheetEl.offsetHeight;
   const timing = { duration: 360, easing: BROWSE_EASE };
-  // Forward moves the content left, back moves it right, like the keys.
   const shift = 28 * dir;
   // The old view is mostly gone before the new one is mostly there, so two
   // full sheets never sit on top of each other for long.
@@ -859,6 +857,32 @@ function browseTo(dir, fromX = 0) {
   ], { ...timing, delay: 60, fill: "backwards" });
   if (Math.abs(toH - fromH) > 1) sheetEl.animate({ height: [`${fromH}px`, `${toH}px`] }, timing);
   return true;
+}
+
+// A change inside one view (a section opening or closing): the sheet eases to
+// its new height instead of jumping.
+let sheetResize = null;
+function resizeSheet(change) {
+  sheetResize?.cancel();
+  const from = sheetEl.offsetHeight;
+  change();
+  const to = sheetEl.offsetHeight;
+  if (!sheet.open || reduceMotion.matches || Math.abs(to - from) < 2) return;
+  sheetResize = sheetEl.animate({ height: [`${from}px`, `${to}px`] }, { duration: 240, easing: BROWSE_EASE });
+}
+
+function browseTo(dir, fromX = 0) {
+  if (!canBrowse()) return false;
+  const order = boardOrder();
+  const next = order[order.indexOf(state.sheetId) + dir];
+  if (!next) return false;
+  return slideSheetContent(dir, () => {
+    state.sheetId = next;
+    sheetArmedRemove = false;
+    sheetMenuOpen = false;
+    readersReveal = null;
+    renderSheet();
+  }, fromX);
 }
 
 onKey("ArrowLeft", (e) => browseKey(e, -1));
@@ -1021,13 +1045,13 @@ function stopFinishHold() {
 function renderReadingSheet(book) {
   if (state.meetView?.kind === "plan") { renderPlanSheet(book, state.meetView); return; }
   if (state.meetView?.kind === "quote") { renderQuoteSheet(book, state.meetView); return; }
-  const admin = isModerator();
+  const moderating = isModerator();
   const since = book.started_at ? readingFor(book.started_at) : null;
   const hint = el("p", { class: "hold-hint", id: "finish-hint", "aria-live": "polite", text: "Hold to move it to Read" });
   const fillLabel = el("span", { text: "Finished it" });
   let hold = null;
 
-  if (admin && state.canWrite) {
+  if (moderating && state.canWrite) {
     const start = () => {
       if (finishTimer || finishDone) return;
       hold.classList.add("pressing");
@@ -1223,7 +1247,7 @@ function meetingsSection(book) {
   const add = plan
     ? el("button", { class: list.length ? "btn btn-quiet meet-add" : "meet-plan", type: "button", "data-key": "meet-add",
         onclick: () => showMeetView({ kind: "plan", id: null }) },
-        list.length ? "+ Plan a meeting" : "Plan the next meeting")
+        ...(list.length ? ["+ Plan a meeting"] : [svgIcon(ICONS.plus, 16, 1.8), el("span", { text: "Plan the next meeting" })]))
     : null;
   if (!list.length) {
     return el("section", { class: "meet-list", "aria-labelledby": "meet-label" },
@@ -1318,14 +1342,19 @@ function swipeMeetings(node) {
   node.addEventListener("pointercancel", () => { x0 = null; });
 }
 
+// Opening a plan or quote screen moves forward from the details, and leaving it
+// moves back, so the sheet reads as one place with screens in it.
 function showMeetView(view) {
-  state.meetView = view;
-  renderSheet();
-  sheetEl.querySelector("#sheet-body input, #sheet-body textarea, #sheet-body .btn-primary")?.focus({ preventScroll: true });
+  slideSheetContent(1, () => { state.meetView = view; renderSheet(); });
+  // The plan screen's date is already filled in, so focus waits on its title:
+  // a field lit up on arrival would be noise. Writing a quote starts typing.
+  const first = view.kind === "plan"
+    ? sheetEl.querySelector("#sheet-title")
+    : sheetEl.querySelector("#sheet-body input, #sheet-body textarea, #sheet-body .btn-primary");
+  first?.focus({ preventScroll: true });
 }
 function backToMeetings() {
-  state.meetView = null;
-  renderSheet();
+  slideSheetContent(-1, () => { state.meetView = null; renderSheet(); });
 }
 
 // "2026-12-18T19:00" for a datetime-local field, in local time.
@@ -1369,25 +1398,46 @@ function renderPlanSheet(book, view) {
   const d = view.draft;
   view.typing = true;
   const msg = el("p", { class: "field-error meet-msg", role: "status", text: view.error || "" });
-  const seg = (opts, key, cls = "") => el("div", { class: "seg " + cls, role: "group" },
-    ...opts.map(([value, label]) => el("button", { type: "button", "aria-pressed": String(d[key] === value),
-      onclick: () => { d[key] = value; renderPlanSheet(book, view); } }, label)));
+  // One pill slides under the chosen option. Picking changes the draft and the
+  // buttons in place (no redraw), so the pill can travel and focus stays put.
+  const seg = (opts, key, onPick) => {
+    const at = Math.max(0, opts.findIndex(([value]) => value === d[key]));
+    const group = el("div", { class: "seg seg-slide", role: "group", style: `--i: ${at}; --n: ${opts.length}` },
+      el("span", { class: "seg-thumb", "aria-hidden": "true" }),
+      ...opts.map(([value, label], i) => el("button", { type: "button", "aria-pressed": String(d[key] === value),
+        onclick: (e) => {
+          d[key] = value;
+          group.style.setProperty("--i", i);
+          for (const b of group.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === e.currentTarget));
+          onPick?.();
+        } }, label)));
+    return group;
+  };
   const num = (key, label) => el("label", { class: "meet-num" }, label,
     el("input", { type: "number", inputmode: "numeric", min: "1", value: String(d[key] ?? ""),
       oninput: (e) => { d[key] = e.target.value; } }));
 
-  let someone = null;
-  if (d.ask === "task") {
+  // Who has the task: only there when Ask is Someone, and it eases in and out.
+  const someoneSlot = el("div", { class: "meet-someone-slot" });
+  const buildSomeone = (enter) => {
     const people = el("div", { class: "meet-people", role: "group", "aria-label": "Who" });
     const fill = (members) => people.replaceChildren(...members.map((p) => el("button", {
       type: "button", class: "meet-person", "aria-pressed": String(d.member === p.id),
-      onclick: () => { d.member = p.id; renderPlanSheet(book, view); } }, p.name)));
+      onclick: (e) => {
+        d.member = p.id;
+        for (const b of people.children) b.setAttribute("aria-pressed", String(b === e.currentTarget));
+      } }, p.name)));
     if (meetMembers) fill(meetMembers);
     else loadMeetMembers().then((m) => { if (state.meetView === view) fill(m); });
-    someone = el("div", { class: "meet-someone" }, people,
+    return el("div", { class: "meet-someone" + (enter ? " settle-in" : "") }, people,
       el("label", {}, "To do", el("input", { type: "text", maxlength: "80", value: d.text, placeholder: "Lead the talk",
         oninput: (e) => { d.text = e.target.value; } })));
-  }
+  };
+  const showSomeone = () => resizeSheet(() => {
+    someoneSlot.replaceChildren(...(d.ask === "task" ? [buildSomeone(true)] : []));
+  });
+  // Drawn with the screen when it's already chosen; it only eases in when picked.
+  if (d.ask === "task") someoneSlot.append(buildSomeone(false));
 
   let removing = view.removing;
   const remove = editing ? el("button", { class: "btn btn-quiet meet-remove", type: "button", "data-key": "meet-remove",
@@ -1398,14 +1448,14 @@ function renderPlanSheet(book, view) {
 
   byId("sheet-body").replaceChildren(
     el("form", { class: "meet-form", onsubmit: (e) => { e.preventDefault(); saveMeeting(book, editing, view); } },
-      el("h2", { id: "sheet-title", text: editing ? "Meeting" : "Next meeting" }),
+      el("h2", { id: "sheet-title", tabindex: "-1", text: editing ? "Meeting" : "Next meeting" }),
       el("label", {}, "When", el("input", { type: "datetime-local", required: true, value: d.when,
         oninput: (e) => { d.when = e.target.value; } })),
       el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Read" }),
         seg([["pages", "Pages"], ["chapters", "Chapters"]], "unit"),
         el("div", { class: "meet-nums" }, num("from", "From"), num("to", "To"))),
       el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Ask" }),
-        seg([["none", "Nothing"], ["quote", "A quote"], ["task", "Someone"]], "ask", "seg-3"), someone),
+        seg([["none", "Nothing"], ["quote", "A quote"], ["task", "Someone"]], "ask", showSomeone), someoneSlot),
       msg,
       el("div", { class: "form-actions meet-actions" }, remove,
         el("button", { class: "btn btn-quiet", type: "button", onclick: backToMeetings }, "Cancel"),
@@ -1435,18 +1485,14 @@ async function saveMeeting(book, editing, view) {
   view.saving = false;
   if (error) return fail(String(error.message).includes("NOT_ALLOWED") ? "Only moderators can plan meetings." : "Couldn't save. Try again.");
   await loadMeetings();
-  state.meetView = null;
-  render();
-  renderSheet();
+  slideSheetContent(-1, () => { state.meetView = null; render(); renderSheet(); });
 }
 
 async function removeMeeting(book, m, view) {
   const { error } = await db.rpc("remove_session", { p_session: m.id });
   if (error) { view.error = "Couldn't remove it. Try again."; view.removing = false; renderPlanSheet(book, view); return; }
   await loadMeetings();
-  state.meetView = null;
-  render();
-  renderSheet();
+  slideSheetContent(-1, () => { state.meetView = null; render(); renderSheet(); });
 }
 
 // Bring a quote: write yours, and only then read everyone else's.
@@ -1479,8 +1525,10 @@ function renderQuoteSheet(book, view) {
         el("div", { class: "form-actions meet-actions" },
           m.shown ? null : el("button", { class: "btn btn-quiet", type: "button", onclick: () => {
             const own = (view.quotes || []).find((q) => q.mine);
-            Object.assign(view, { editing: true, text: own?.text || "", page: own?.page ?? "" });
-            renderQuoteSheet(book, view);
+            slideSheetContent(1, () => {
+              Object.assign(view, { editing: true, text: own?.text || "", page: own?.page ?? "" });
+              renderQuoteSheet(book, view);
+            });
           } }, "Change yours"),
           el("button", { class: "btn", type: "button", onclick: backToMeetings }, "Done")),
       ),
@@ -1497,9 +1545,11 @@ function renderQuoteSheet(book, view) {
         const { error } = await db.rpc("set_quote", { p_session: m.id, p_text: text, p_page: parseInt(view.page, 10) || null });
         if (error) { view.error = "Couldn't add it. Try again."; renderQuoteSheet(book, view); return; }
         await loadMeetings();
-        Object.assign(view, { editing: false, quotes: null, error: "", typing: false });
-        render();
-        renderSheet();
+        slideSheetContent(1, () => {
+          Object.assign(view, { editing: false, quotes: null, error: "", typing: false });
+          render();
+          renderSheet();
+        });
       } },
       el("h2", { id: "sheet-title", text: "Your quote" }),
       el("label", { class: "quote-field" }, el("span", { class: "sr-only", text: "Quote" }),
@@ -1513,7 +1563,8 @@ function renderQuoteSheet(book, view) {
       msg,
       el("div", { class: "form-actions meet-actions" },
         el("button", { class: "btn btn-quiet", type: "button", onclick: () => {
-          if (m.mine) { view.editing = false; renderQuoteSheet(book, view); } else backToMeetings();
+          if (m.mine) slideSheetContent(-1, () => { view.editing = false; renderQuoteSheet(book, view); });
+          else backToMeetings();
         } }, "Cancel"),
         el("button", { class: "btn btn-primary", type: "submit" }, m.mine ? "Save" : "Add quote")),
     ),
@@ -1951,7 +2002,7 @@ sheetEl.addEventListener("pointerdown", (e) => {
   if (sheetMenuOpen && !e.target.closest(".sheet-more")) setSheetMenu(false);
 });
 
-// Admin only: ask the hardcover-rating Edge Function to look the book up.
+// Moderators and organisers: ask the hardcover-rating Edge Function to look the book up.
 async function lookupHardcover(book) {
   const { data, error } = await db.functions.invoke("hardcover-rating", { body: { book_id: book.id } });
   if (!error && data?.ok) {
@@ -2013,7 +2064,7 @@ const candidateScore = (score) => (score == null ? "–" : String(score));
 // everyone's top 3, the leader preselected. Nothing happens until "Start reading".
 async function openPicker() {
   const { readers } = tallies();
-  const { data, error } = await db.rpc(isAdmin() ? "admin_results" : "club_results", { p_club: clubId() });
+  const { data, error } = await db.rpc(isOrganiser() ? "organiser_results" : "club_results", { p_club: clubId() });
   if (error) { toast("Couldn't load the results. Try again."); return; }
   // The results come in score order (ties go to more first picks); books they
   // don't know yet go last, newest first.
@@ -2764,7 +2815,11 @@ function personAvatar(p, cls = "") {
   }
   return node;
 }
-const clubColour = (c) => (/^#[0-9a-f]{6}$/.test(c?.colour || "") ? c.colour : CLUB_COLOURS[0]);
+// A club can have no colour (null), so a photo badge or banner isn't tinted. What is
+// drawn on a plain charcoal instead: the symbol badge, a banner of covers, the tile.
+const NO_COLOUR = "#3b342c";
+const hasColour = (c) => /^#[0-9a-f]{6}$/.test(c?.colour || "");
+const clubColour = (c) => (hasColour(c) ? c.colour : NO_COLOUR);
 
 // The badge: a symbol on the club colour, or a photo cut to a circle.
 // Small badges get a heavier stroke so the symbol still reads. The stroke is in
@@ -2783,7 +2838,7 @@ function clubBadge(c, size, cls = "club-badge") {
 // current read, then suggestions), tinted with the club colour so white text
 // stays readable. No covers: just the colour. A photo, if the club chose one.
 function bannerArt(c, coverWidth = 96) {
-  const art = el("div", { class: "banner-art", style: `--club: ${clubColour(c)}` });
+  const art = el("div", { class: `banner-art${hasColour(c) ? "" : " no-tint"}`, style: `--club: ${clubColour(c)}` });
   if (c.banner === "photo" && isPhotoUrl(c.banner_url)) {
     art.classList.add("is-photo");
     art.append(el("img", { class: "banner-photo", src: c.banner_url, alt: "", decoding: "async" }));
@@ -3063,18 +3118,21 @@ const pinInput = (id) => {
   return i;
 };
 
-function colourPicker(selected, onPick) {
+function colourPicker(selected, onPick, { none = false } = {}) {
+  const pick = (e, c) => {
+    for (const b of e.currentTarget.parentNode.children) b.setAttribute("aria-checked", String(b === e.currentTarget));
+    onPick(c);
+  };
   return el("div", { class: "swatches", role: "radiogroup", "aria-label": "Colour" },
+    none ? el("button", { type: "button", class: "swatch swatch-none", role: "radio", "aria-checked": String(selected == null),
+      "aria-label": "No colour", title: "No colour", onclick: (e) => pick(e, null) }) : null,
     ...CLUB_COLOURS.map((c) => el("button", { type: "button", class: "swatch", role: "radio", style: `--club: ${c}`,
-      "aria-checked": String(c === selected), "aria-label": c, onclick: (e) => {
-        for (const b of e.currentTarget.parentNode.children) b.setAttribute("aria-checked", String(b === e.currentTarget));
-        onPick(c);
-      } })));
+      "aria-checked": String(c === selected), "aria-label": c, onclick: (e) => pick(e, c) })));
 }
 function symbolPicker(selected, colour, onPick) {
   return el("div", { class: "symbols", role: "radiogroup", "aria-label": "Badge" },
     ...PICKER_SYMBOLS.map((s) => el("button", { type: "button", class: "symbol-pick", role: "radio",
-      "aria-checked": String(s === selected), "aria-label": SYMBOL_NAMES[s], style: `--club: ${colour}`, onclick: (e) => {
+      "aria-checked": String(s === selected), "aria-label": SYMBOL_NAMES[s], style: `--club: ${colour || NO_COLOUR}`, onclick: (e) => {
         for (const b of e.currentTarget.parentNode.children) b.setAttribute("aria-checked", String(b === e.currentTarget));
         onPick(s);
       } }, svgIcon(SYMBOLS[s], 19, 2.3, "", 24))));
@@ -3333,8 +3391,8 @@ const resultsSheet = bottomSheet(byId("results"), "results-grip", "results-close
 const ORD = ["", "1st", "2nd", "3rd"];
 
 async function openResults() {
-  // Members see scores only; who picked what stays with admins.
-  const { data, error } = await db.rpc(isAdmin() ? "admin_results" : "club_results", { p_club: clubId() });
+  // Members see scores only; who picked what stays with organisers.
+  const { data, error } = await db.rpc(isOrganiser() ? "organiser_results" : "club_results", { p_club: clubId() });
   if (error) { toast("Couldn't load the top candidates."); return; }
   renderLeaderboard(data || {});
   resultsSheet.show();
@@ -3397,14 +3455,14 @@ function renderLeaderboard({ books = [], people = null }) {
     full ? el("h3", { class: "rank-pool-title", text: people.length ? `People · ${done} of ${people.length} done` : "People" }) : null,
     !full ? null : people.length ? el("ul", { class: "lb-people" }, ...personRows)
       : el("p", { class: "rank-note", text: "Nobody has picked a name yet." }),
-    full && isAdmin() && people.some((p) => p.ranking.length)
+    full && isOrganiser() && people.some((p) => p.ranking.length)
       ? el("div", { class: "club-foot" },
           el("button", { class: "btn btn-quiet btn-sm sheet-remove", type: "button", "data-key": "clear-picks", onclick: clearPicks }, "Clear picks"))
       : null,
   ].filter(Boolean));
 }
 
-// A new round without starting a book. Admins only; the database checks too.
+// A new round without starting a book. Organisers only; the database checks too.
 async function clearPicks() {
   const ok = await confirmMove({ title: "Clear everyone's top 3?", points: [], ok: "Clear picks" });
   if (!ok) return;
@@ -3412,7 +3470,7 @@ async function clearPicks() {
   if (error) { toast("Couldn't clear the picks. Try again."); return; }
   state.ranking = [];
   lastSavedRanking = null;
-  const { data } = await db.rpc("admin_results", { p_club: clubId() });
+  const { data } = await db.rpc("organiser_results", { p_club: clubId() });
   if (data) renderLeaderboard(data);
   scheduleReload();
   toast("Picks cleared");
@@ -3426,7 +3484,7 @@ async function clearPicks() {
 // Every action is checked again in the database (supabase/clubs.sql).
 const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   (state.club ? byId("club-menu-btn") : byId("account-btn")).focus({ preventScroll: true }));
-const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", admin: "Admin" };
+const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", organiser: "Organiser" };
 const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", invite: "menu", crop: "settings" };
 let clubTab = "profile";
 let crop = null; // the photo being framed in Club settings, see openCrop
@@ -3546,7 +3604,7 @@ function renderClubMenu() {
     el("div", { class: "club-navs" },
       navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); openResults(); }),
       navRow("invite", "Invite", ICONS.link),
-      ...(isAdmin() ? [navRow("members", "Members", ICONS.person), navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
+      ...(isOrganiser() ? [navRow("members", "Members", ICONS.person), navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
     el("div", { class: "member-field club-name-field" },
       el("label", { class: "member-label", for: "profile-name", text: "Your name here" }),
       el("div", { class: "field-inline" }, nameField, nameSave), nameMsg),
@@ -3775,7 +3833,7 @@ async function renderInvite() {
   const share = navigator.share ? el("button", { class: "btn", type: "button", "data-key": "invite-share", onclick: () => {
     navigator.share({ title: state.club.name, url }).catch(() => {});
   } }, "Share") : null;
-  const renew = isAdmin() ? el("button", { class: "btn btn-quiet btn-sm" + (inviteArmed ? " sheet-remove armed" : ""), type: "button", "data-key": "invite-renew", onclick: async () => {
+  const renew = isOrganiser() ? el("button", { class: "btn btn-quiet btn-sm" + (inviteArmed ? " sheet-remove armed" : ""), type: "button", "data-key": "invite-renew", onclick: async () => {
     if (!inviteArmed) { inviteArmed = true; renderInvite(); return; }
     inviteArmed = false;
     const { error: err } = await db.rpc("renew_invite", { p_club: clubId() });
@@ -3800,7 +3858,7 @@ async function renderInvite() {
 let clubDraft = null;
 function renderSettings() {
   const c = state.club;
-  if (!clubDraft || clubDraft.id !== c.id) clubDraft = { id: c.id, name: c.name, colour: clubColour(c), badge: c.badge, symbol: c.symbol, badge_url: c.badge_url, banner: c.banner, banner_url: c.banner_url };
+  if (!clubDraft || clubDraft.id !== c.id) clubDraft = { id: c.id, name: c.name, colour: hasColour(c) ? c.colour : null, badge: c.badge, symbol: c.symbol, badge_url: c.badge_url, banner: c.banner, banner_url: c.banner_url };
   const d = clubDraft;
   const preview = el("div", { class: "settings-preview" });
   const paint = () => preview.replaceChildren(clubTile({ ...c, ...d, covers: c.covers }));
@@ -3840,7 +3898,7 @@ function renderSettings() {
     preview,
     el("div", { class: "member-field" }, el("label", { class: "member-label", for: "settings-name", text: "Name" }), nameField),
     el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Colour" }),
-      colourPicker(d.colour, (col) => { d.colour = col; symbols.querySelectorAll(".symbol-pick").forEach((b) => b.style.setProperty("--club", col)); sync(); })),
+      colourPicker(d.colour, (col) => { d.colour = col; symbols.querySelectorAll(".symbol-pick").forEach((b) => b.style.setProperty("--club", col || NO_COLOUR)); sync(); }, { none: true })),
     el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Badge" }),
       seg("badge", [["symbol", "Symbol"], ["photo", "Photo"]]),
       d.badge === "photo" ? photoBtn("badge") : symbols),
@@ -4242,7 +4300,7 @@ function dayLabel(iso) {
 function historyText(r) {
   const d = r.detail || {};
   const book = r.book ? `“${r.book}”` : "a book";
-  const role = (x) => (x === "admin" ? "an admin" : x === "moderator" ? "a moderator" : "a reader");
+  const role = (x) => (x === "organiser" ? "an organiser" : x === "moderator" ? "a moderator" : "a reader");
   const lines = {
     joined: ["joined"],
     suggested: ["suggested", book],

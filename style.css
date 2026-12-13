@@ -733,7 +733,7 @@ body.has-topbar { padding-bottom: 96px; }
 .pool-add:active { transform: scale(0.94); background: color-mix(in srgb, var(--ink) 12%, var(--surface)); }
 .pool-empty { font-size: 14px; color: var(--ink-3); padding: 8px 0; }
 
-/* ---------- leaderboard (admin) ---------- */
+/* ---------- leaderboard (organiser) ---------- */
 
 .lb-books, .lb-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .lb-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
@@ -1539,7 +1539,7 @@ html.theme-fade::view-transition-new(root) {
   flex: none; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
   color: var(--ink-2); background: var(--line);
 }
-.role-tag.admin { color: var(--star); background: var(--star-soft); }
+.role-tag.organiser { color: var(--star); background: var(--star-soft); }
 .role-tag.locked { color: #a3392b; background: #f7e1dc; }
 @media (prefers-color-scheme: dark) { [data-theme="paper"] .role-tag.locked { color: #f0907e; background: #4a2620; } }
 .club-foot { display: flex; justify-content: center; margin-top: 18px; }
@@ -1604,19 +1604,20 @@ html.theme-fade::view-transition-new(root) {
 }
 .sheet-remove { transition: transform 160ms var(--ease-out), background-color 180ms ease, color 150ms ease; }
 /* Role: one thumb slides under the chosen option instead of three buttons swapping colours. */
-.seg-3 { position: relative; isolation: isolate; }
-.seg-3 .seg-thumb {
-  position: absolute; z-index: -1; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 3);
+.seg-3, .seg-slide { position: relative; isolation: isolate; }
+.seg-slide { grid-template-columns: repeat(var(--n, 2), 1fr); }
+.seg-3 .seg-thumb, .seg-slide .seg-thumb {
+  position: absolute; z-index: -1; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / var(--n, 3));
   border-radius: 9px; background: var(--surface); box-shadow: var(--shadow-xs);
   transform: translateX(calc(100% * var(--i, 0)));
   transition: transform 260ms var(--calm);
 }
-.seg-3 button[aria-pressed="true"] { background: transparent; box-shadow: none; }
-.seg-3 button { transition: color 200ms ease; }
+.seg-3 button[aria-pressed="true"], .seg-slide button[aria-pressed="true"] { background: transparent; box-shadow: none; }
+.seg-3 button, .seg-slide button { transition: color 200ms ease; }
 @media (prefers-reduced-motion: reduce) {
   .club-nav:active, .club-person:active, .club-back:active { transform: none; }
   .settle-in { transform: none; @starting-style { opacity: 0; transform: none; } }
-  .seg-3 .seg-thumb { transition: none; }
+  .seg-3 .seg-thumb, .seg-slide .seg-thumb { transition: none; }
 }
 /* Name: Save sits inside the field's right end and fades in once the name changes. */
 .field-inline { position: relative; display: flex; }
@@ -1683,12 +1684,13 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .meet-btn { min-height: 44px; }
 .meet-add { margin: 6px 0 0 -8px; }
 .meet-plan {
-  display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px;
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 56px;
   font: inherit; font-size: 15px; font-weight: 500; color: var(--ink-2); cursor: pointer;
   background: transparent; border: 1.5px dashed var(--line); border-radius: 14px;
-  transition: color 150ms ease, border-color 150ms ease;
+  transition: transform 160ms var(--ease-out), color 150ms ease, border-color 150ms ease, background-color 150ms ease;
 }
-@media (hover: hover) and (pointer: fine) { .meet-plan:hover { color: var(--ink); border-color: var(--ink-3); } }
+.meet-plan:active { transform: scale(0.98); }
+@media (hover: hover) and (pointer: fine) { .meet-plan:hover { color: var(--ink); border-color: var(--ink-3); background: var(--star-soft); } }
 .meet-plan:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .finish-act.after-meet { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
 
@@ -1700,6 +1702,8 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .meet-nums { display: flex; gap: 12px; }
 .meet-num { flex: 0 0 120px; }
 .meet-someone { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+.meet-someone-slot:empty { display: none; }
+.meet-form h2:focus { outline: none; }
 .meet-people { display: flex; flex-wrap: wrap; gap: 8px; min-height: 40px; }
 .meet-person {
   min-height: 40px; padding: 0 14px; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer;
@@ -1726,7 +1730,10 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .quote.mine { background: var(--star-soft); border-color: transparent; }
 .quote blockquote { margin: 0 0 8px; font-family: var(--serif); font-size: 16px; line-height: 1.45; color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
 .quote-by { margin: 0; font-size: 13px; color: var(--ink-2); }
-@media (prefers-reduced-motion: reduce) { .meet-person, button.meet-row-head, .meet-plan { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .meet-person, button.meet-row-head, .meet-plan { transition: none; }
+  .meet-plan:active, .meet-person:active { transform: none; }
+}
 
 /* The sheet's path: each piece a button, tall enough to tap. */
 .meet-label-row { display: flex; justify-content: space-between; align-items: baseline; }
@@ -1762,7 +1769,7 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 
 /* The banner: two tilted rows of covers, tinted with the club colour, with a
    darker foot so the name reads on any cover. */
-.banner-art { position: absolute; inset: 0; overflow: hidden; background: var(--club); }
+.banner-art { position: absolute; inset: 0; overflow: hidden; background: var(--club); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .banner-rows {
   position: absolute; left: 0; top: -30px; display: flex; flex-direction: column; gap: 10px;
   transform: rotate(-6deg); transform-origin: 0 0;
@@ -1771,9 +1778,11 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .banner-row:nth-child(1) { margin-left: -30px; }
 .banner-row:nth-child(2) { margin-left: -80px; }
 .banner-row img { flex: none; object-fit: cover; border-radius: 4px; box-shadow: 0 6px 16px rgb(0 0 0 / 0.35); background: rgb(255 255 255 / 0.08); }
+.banner-art img { -webkit-user-drag: none; }
 .banner-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .banner-tint { position: absolute; inset: 0; background: var(--club); opacity: 0.55; }
 .banner-art.is-photo .banner-tint { opacity: 0.18; }
+.banner-art.is-photo.no-tint .banner-tint { opacity: 0; } /* a club with no colour: the photo as it is */
 .banner-scrim { position: absolute; inset: 0; background: linear-gradient(rgb(0 0 0 / 0.22), rgb(0 0 0 / 0) 28%, rgb(0 0 0 / 0) 45%, rgb(0 0 0 / 0.5)); }
 
 /* The badge: a symbol on the club colour, or a photo, in a circle. */
@@ -1835,6 +1844,9 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
    scroll. It sticks 88 px up, so only its foot stays; --t (0 to 1, set from the
    scroll) swaps the big name for a small centred one. */
 .club-hero {
+  /* Nothing in the banner is meant to be selected: a click or a tap there would otherwise
+     select the covers and wash the lower row in the browser's selection blue. */
+  user-select: none; -webkit-user-select: none;
   --t: 0; --out: 0; --in: 0; --cut: 0px;
   position: sticky; top: -88px; z-index: 30; height: 156px; color: #fff; margin-bottom: 22px;
   /* Folded, the strip lifts off the edges and floats: 8 px from the top, 10 px
@@ -1914,6 +1926,11 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
   display: grid; place-items: center; transition: transform 160ms var(--ease-out), box-shadow 150ms ease;
 }
 .swatch { border: 0; background: var(--club); }
+/* No colour: an empty circle with a slash through it. */
+.swatch-none {
+  --club: var(--ink-2); border: 1.5px solid var(--line);
+  background: linear-gradient(to top right, transparent calc(50% - 0.75px), var(--ink-3) calc(50% - 0.75px), var(--ink-3) calc(50% + 0.75px), transparent calc(50% + 0.75px));
+}
 .swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--club); }
 .symbol-pick { border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); }
 .symbol-pick[aria-checked="true"] { border-color: var(--club); background: var(--club); color: #f3ead6; }
