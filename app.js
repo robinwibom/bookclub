@@ -2266,8 +2266,9 @@ function renderMeetingProto(v, { book, list, sel, plan, top }) {
 
 function askBlocks(m, today, past, plan) {
   if (m.ask === "quote") {
-    if (m.shown) return quoteDeck(m);
-    return [today || past ? quoteStack(m, plan, past) : bringCard(m)];
+    // A past meeting's quotes are always out. On the day a moderator can put them away again.
+    if (m.shown || past) return [...quoteDeck(m), plan && today && m.shown ? el("div", { class: "hq-hide" }, mtButton("Hide quotes", { cls: "quiet", key: "meet-hide", onclick: () => hideQuotes(m) })) : null].filter(Boolean);
+    return [today ? quoteStack(m, plan, past) : bringCard(m)];
   }
   if (m.ask === "task") {
     const mine = askIsMine(m);
@@ -2372,18 +2373,23 @@ function quoteStack(m, plan, past) {
   const k = Math.max(Math.min(n, PROTO_STACK === 3 ? 2 : 5), 1);
   const fan = hiddenQuotes(PROTO_STACK, k, n);
   const cap = el("p", { class: "fd-cap", text: n === 0 ? "No quotes yet" : n === 1 ? "One quote, hidden" : `${n} quotes, hidden` });
-  const reveal = !plan || !n ? null : armed
-    ? el("div", { class: "mt-reveal" },
-        el("p", { class: "mt-reveal-ask", text: "Show them to everyone?" }),
-        el("div", { class: "mt-reveal-btns" },
-          mtButton("Not yet", { key: "meet-reveal-no", onclick: () => { state.meetRevealArmed = null; renderMeeting(); } }),
-          mtButton("Show them", { cls: "pri", key: "meet-reveal-go", onclick: () => showQuotes(m) })))
-    : el("div", { class: "mt-reveal" }, mtButton("Show quotes", { cls: "pri", key: "meet-reveal", onclick: () => { state.meetRevealArmed = m.id; renderMeeting(); } }));
+  // One tap: showing can be undone with Hide quotes, so it needs no confirm.
+  const reveal = !plan || !n ? null
+    : el("div", { class: "mt-reveal" }, mtButton("Show quotes", { cls: "pri", key: "meet-reveal", onclick: () => showQuotes(m) }));
   return el("section", { class: "mt-stackwrap fdwrap", "aria-label": "Quotes" },
     fan, cap,
     reveal,
     !plan && n ? el("p", { class: "mt-hint", text: "A moderator shows them at the meeting." }) : null,
     state.member && !past ? (m.mine ? ownQuoteCard(m, "Yours") : mtButton("Add your quote", { cls: "wide", key: "meet-quote", onclick: () => openMeetView({ kind: "quote", id: m.id }) })) : null);
+}
+
+// PROTOTYPE: needs a hide_quotes function in the database.
+async function hideQuotes(m) {
+  const { error } = await db.rpc("hide_quotes", { p_session: m.id });
+  if (error) { toast("Couldn't hide the quotes. Try again."); return; }
+  quotesBy.delete(m.id);
+  await loadMeetings();
+  render();
 }
 
 async function showQuotes(m) {

@@ -2712,3 +2712,5 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .hq-bubble b:nth-child(2) { animation-delay: 0.2s; } .hq-bubble b:nth-child(3) { animation-delay: 0.4s; }
 @keyframes hq-dot { 0%, 60%, 100% { opacity: 0.35; } 30% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .hq *, .hq-envelope, .hq-redq, .hq-ribbon, .hq-bubble, .hq-bubble b { animation: none !important; } }
+.hq-hide { display: flex; justify-content: center; margin-top: 8px; }
+.hq-hide .mt-btn { color: var(--m-ink-3); }
