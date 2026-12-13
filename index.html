@@ -18,13 +18,13 @@
     // the code has asked the database which club it is, so the page doesn't start blank.
     if (/[?&]club=/.test(location.search)) document.documentElement.classList.add("club-link");
   </script>
-  <link rel="modulepreload" href="app.js?v=20261213-2230">
+  <link rel="modulepreload" href="app.js?v=20261214-0600">
   <link rel="modulepreload" href="vendor/supabase.js?v=2.120.0">
   <link rel="modulepreload" href="config.js">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261213-2230">
+  <link rel="stylesheet" href="style.css?v=20261214-0600">
 </head>
 <body>
   <!-- Your clubs: every club you're in, then a way to start or join one. -->
@@ -91,10 +91,10 @@
               <textarea id="f-description" name="description" maxlength="5000" rows="4" placeholder="Fills in when you pick a book"></textarea>
             </label>
             <div id="hc-fields" class="hc-fields" hidden>
-              <label><span class="label-row"><span>Other rating <span class="optional">(0 to 5)</span></span><span id="f-hc-error" class="field-error" hidden>Use a number from 0 to 5.</span></span>
+              <label><span class="label-row"><span>Hardcover rating <span class="optional">(0 to 5)</span></span><span id="f-hc-error" class="field-error" hidden>Use a number from 0 to 5.</span></span>
                 <input id="f-hc-rating" inputmode="decimal" autocomplete="off" placeholder="3.87">
               </label>
-              <label><span class="label-row"><span>Other rating link <span class="optional">(optional)</span></span><span id="f-hc-link-error" class="field-error" hidden>Use a hardcover.app link.</span></span>
+              <label><span class="label-row"><span>Hardcover link <span class="optional">(optional)</span></span><span id="f-hc-link-error" class="field-error" hidden>Use a hardcover.app link.</span></span>
                 <input id="f-hc-link" maxlength="500" inputmode="url" autocomplete="off" placeholder="https://hardcover.app/books/…">
               </label>
               <button id="hc-lookup" class="btn btn-quiet btn-sm" type="button" hidden>Look up rating</button>
@@ -182,6 +182,16 @@
       <div id="shelf" class="shelf"></div>
     </section>
   </main>
+
+  <!-- The meeting screen: one meeting, full screen. The sheet below rises above it for planning and quotes. -->
+  <dialog id="meeting" class="meeting" aria-labelledby="meeting-title">
+    <div id="meeting-body" class="meeting-body"></div>
+  </dialog>
+
+  <!-- The book screen: the book being read, full screen. It and the meeting screen swap places. -->
+  <dialog id="bookscreen" class="meeting bookscreen" aria-labelledby="bookscreen-title">
+    <div id="bookscreen-body" class="meeting-body"></div>
+  </dialog>
 
   <dialog id="sheet" class="sheet" aria-labelledby="sheet-title">
     <div id="sheet-grip" class="sheet-grip">
@@ -281,7 +291,7 @@
     <form id="join-form" novalidate>
       <h2 id="join-title">Welcome</h2>
       <div id="join-body" class="join-body"></div>
-      <p id="join-msg" class="join-msg" aria-live="polite"></p>
+      <div class="join-msg-wrap"><div><p id="join-msg" class="join-msg" aria-live="polite"></p></div></div>
       <div class="confirm-actions">
         <button id="join-cancel" class="btn btn-quiet" type="button">Cancel</button>
         <button id="join-ok" class="btn btn-primary" type="submit">Continue</button>
@@ -293,11 +303,10 @@
     <form id="force-pin-form" novalidate>
       <h2 id="force-pin-title">Choose a new PIN</h2>
       <div class="join-body">
-        <p class="join-msg force-pin-note">You signed in with a temporary PIN. Pick your own before you carry on.</p>
-        <label>Temporary PIN <input id="force-pin-old" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••" class="pin-input"></label>
+        <p class="join-msg force-pin-note">You signed in with a temporary PIN. Choose your own before you carry on.</p>
         <label>New PIN <input id="force-pin-new" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••" class="pin-input"></label>
       </div>
-      <p id="force-pin-msg" class="join-msg" aria-live="polite"></p>
+      <div class="join-msg-wrap"><div><p id="force-pin-msg" class="join-msg" aria-live="polite"></p></div></div>
       <div class="confirm-actions">
         <button id="force-pin-out" class="btn btn-quiet" type="button">Log out</button>
         <button id="force-pin-ok" class="btn btn-primary" type="submit">Save</button>
@@ -357,6 +366,6 @@
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261213-2230"></script>
+  <script type="module" src="app.js?v=20261214-0600"></script>
 </body>
 </html>

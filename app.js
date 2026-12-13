@@ -408,6 +408,8 @@ function render() {
   prevCounts = rankOf;
   firstPaint = false;
   if (sheet.open) renderSheet();
+  if (meetingEl.open) renderMeeting();
+  if (bookEl.open) renderBookScreen();
   if (rankSheet.open) renderRankSheet();
   for (const fn of afterRender) fn();
   renderedSig = stateSig();
@@ -761,7 +763,6 @@ const sheet = bottomSheet(byId("sheet"), "sheet-grip", "sheet-close", () => {
   setSheetMore(null);
   finishDone = false;
   state.meetView = null;
-  state.meetSel = null;
   document.querySelector(`[data-key="open-${CSS.escape(id || "")}"]`)?.focus({ preventScroll: true });
 });
 const sheetEl = byId("sheet");
@@ -775,6 +776,8 @@ byId("sheet-grip").append(sheetMoreSlot);
 const setSheetMore = (node) => sheetMoreSlot.replaceChildren(...(node ? [node] : []));
 
 function openSheet(id, { prompt = false } = {}) {
+  // The book being read has a screen of its own, not a sheet.
+  if (state.books.find((b) => b.id === id)?.status === "reading") { openBookScreen(); return; }
   state.sheetId = id;
   state.meetView = null;
   state.sheetPrompt = prompt;
@@ -1163,7 +1166,7 @@ function readingCard(book) {
     : null;
   const colour = /^#[0-9a-f]{6}$/.test(book.cover_color ?? "") ? book.cover_color : null;
   if (book.cover_color == null) pickCoverColour(book);
-  const meet = meetTrack(book);
+  const meet = meetStrip(book);
   return el("article", {
       class: "book book-reading tinted" + (openBtn ? " can-open" : "") + (meet ? " has-meet" : ""), "data-id": book.id,
       style: colour ? `--cover: ${colour}` : null,
@@ -1246,88 +1249,69 @@ function stopFinishHold() {
   finishTimer = null;
 }
 
-function renderReadingSheet(book) {
-  if (state.meetView?.kind === "plan") { renderPlanSheet(book, state.meetView); return; }
-  if (state.meetView?.kind === "quote") { renderQuoteSheet(book, state.meetView); return; }
-  const moderating = isModerator();
-  const since = book.started_at ? readingFor(book.started_at) : null;
+// Hold to finish: the same gesture wherever it is drawn. `onDone` runs once the
+// fill is full, after a short beat to show "Moved to Read".
+function finishHold(book, onDone) {
   const hint = el("p", { class: "hold-hint", id: "finish-hint", "aria-live": "polite", text: "Hold to move it to Read" });
   const fillLabel = el("span", { text: "Finished it" });
   let hold = null;
-
-  if (moderating && state.canWrite) {
-    const start = () => {
-      if (finishTimer || finishDone) return;
-      hold.classList.add("pressing");
-      finishTimer = setTimeout(() => {
-        finishTimer = null;
-        finishDone = true;
-        hold.classList.remove("pressing");
-        hold.classList.add("done");
-        fillLabel.textContent = "Moved to Read";
-        hint.classList.remove("nudge");
-        hint.textContent = "";
-        setTimeout(() => {
-          closeSheet();
-          finishReading(book, { confirmed: true });
-        }, reduceMotion.matches ? 300 : 700);
-      }, FINISH_HOLD_MS);
-    };
-    const stop = () => {
-      if (!finishTimer) return;
-      stopFinishHold();
+  const start = () => {
+    if (finishTimer || finishDone) return;
+    hold.classList.add("pressing");
+    finishTimer = setTimeout(() => {
+      finishTimer = null;
+      finishDone = true;
       hold.classList.remove("pressing");
-      hint.textContent = "Keep holding until it fills";
-      hint.classList.add("nudge");
-    };
-    hold = el("button", {
-      class: "hold", type: "button", "data-key": "finish-hold", "aria-describedby": "finish-hint",
-      onpointerdown: (e) => { if (e.button !== 0) return; hold.setPointerCapture(e.pointerId); start(); },
-      onpointerup: stop,
-      onpointercancel: stop,
-      oncontextmenu: (e) => e.preventDefault(),
-      onkeydown: (e) => {
-        if (e.key !== " " && e.key !== "Enter") return;
-        e.preventDefault();
-        if (!e.repeat) start();
-      },
-      onkeyup: (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); stop(); } },
-      // Screen readers activate with a plain click and can't hold: ask instead.
-      onclick: (e) => {
-        if (e.detail !== 0 || finishTimer || finishDone) return;
-        closeSheet();
-        finishReading(book);
-      },
+      hold.classList.add("done");
+      fillLabel.textContent = "Moved to Read";
+      hint.classList.remove("nudge");
+      hint.textContent = "";
+      setTimeout(() => {
+        onDone();
+        finishReading(book, { confirmed: true });
+      }, reduceMotion.matches ? 300 : 700);
+    }, FINISH_HOLD_MS);
+  };
+  // The nudge is for a press the person let go of early. When the browser takes
+  // the touch over (a scroll), nothing was dropped, so the fill resets quietly.
+  const stop = (dropped) => {
+    if (!finishTimer) return;
+    stopFinishHold();
+    hold.classList.remove("pressing");
+    if (!dropped) return;
+    hint.textContent = "Keep holding until it fills";
+    hint.classList.add("nudge");
+  };
+  hold = el("button", {
+    class: "hold", type: "button", "data-key": "finish-hold", "aria-describedby": "finish-hint",
+    onpointerdown: (e) => { if (e.button !== 0) return; hold.setPointerCapture(e.pointerId); start(); },
+    onpointerup: () => stop(true),
+    onpointercancel: () => stop(false),
+    oncontextmenu: (e) => e.preventDefault(),
+    onkeydown: (e) => {
+      if (e.key !== " " && e.key !== "Enter") return;
+      e.preventDefault();
+      if (!e.repeat) start();
     },
-      el("span", { class: "face" }, checkIcon(), el("span", { text: "Finished it" })),
-      el("span", { class: "face fill", "aria-hidden": "true" }, checkIcon(), fillLabel),
-    );
-  }
+    onkeyup: (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); stop(true); } },
+    // Screen readers activate with a plain click and can't hold: ask instead.
+    onclick: (e) => {
+      if (e.detail !== 0 || finishTimer || finishDone) return;
+      onDone();
+      finishReading(book);
+    },
+  },
+    el("span", { class: "face" }, checkIcon(), el("span", { text: "Finished it" })),
+    el("span", { class: "face fill", "aria-hidden": "true" }, checkIcon(), fillLabel),
+  );
+  return el("div", { class: "finish-act" }, hold, hint);
+}
 
-  const edit = canEdit(book)
-    ? el("button", { class: "sheet-corner-edit", type: "button", "data-key": "sheet-edit",
-        onclick: () => { const b = book; closeSheet(); setTimeout(() => openForm(b), reduceMotion.matches ? 0 : 230); } },
-        pencilIcon(), el("span", { text: "Edit" }))
-    : null;
-
-  // With meetings to show, the sheet is about the book, so the title leads and
-  // Finished it waits at the bottom. Without, it asks the one question.
-  const meetings = meetingsSection(book);
-  const ask = hold && !meetings;
-  byId("sheet-body").replaceChildren(...[
-    edit,
-    el("div", { class: "finish-head" },
-      coverNode(book.cover_url, book.title, "cover finish-cover"),
-      el("div", { class: "finish-meta" },
-        el("h2", { id: "sheet-title", text: ask ? "Done with it?" : book.title }),
-        el("p", { class: "finish-sub", text: ask
-          ? [book.title, since].filter(Boolean).join(" · ")
-          : (book.started_at ? `Reading since ${fmt(dayMonth, book.started_at)}` : "Reading now") }),
-      ),
-    ),
-    meetings,
-    hold ? el("div", { class: "finish-act" + (meetings ? " after-meet" : "") }, hold, hint) : null,
-  ].filter(Boolean));
+// The sheet only draws planning and quotes for the book being read. The book
+// itself has its own screen (openBookScreen).
+function renderReadingSheet(book) {
+  if (state.meetView?.kind === "plan") { renderPlanSheet(book, state.meetView); return; }
+  if (state.meetView?.kind === "quote") { renderQuoteSheet(book, state.meetView); return; }
 }
 
 /* ---------- next meeting ---------- */
@@ -1396,66 +1380,51 @@ function personIcon() {
   return svg;
 }
 
-// One short line for the ask, on the card and in the sheet.
-function askLine(m, { counts = false } = {}) {
-  if (m.ask === "quote") {
-    if (m.shown) {
-      return el("p", { class: "meet-ask" }, quoteIcon(),
-        el("span", { text: m.quotes === 1 ? "1 quote" : `${m.quotes} quotes` }), quoteIcon(true));
-    }
-    const of = counts && state.memberCount ? ` · ${m.quotes} of ${state.memberCount}` : "";
-    if (m.mine) return el("p", { class: "meet-ask" }, checkIcon(), el("span", { text: "Your quote is in" + of }));
-    return el("p", { class: "meet-ask" }, quoteIcon(), el("span", { text: "Bring a quote" }), quoteIcon(true),
-      of ? el("span", { class: "meet-of", text: of.replace(" · ", "") }) : null);
-  }
-  if (m.ask === "task") {
-    const who = askIsMine(m) ? "You" : m.ask_name;
-    return el("p", { class: "meet-ask" + (askIsMine(m) ? " mine" : "") }, personIcon(),
-      el("span", { text: [who, m.ask_text].filter(Boolean).join(": ") }));
-  }
-  return null;
+// The Reading now card's way into the meeting screen: a date tile, when it is,
+// and what to read. A moderator with nothing planned is offered the first
+// meeting; a reader with none sees no strip.
+const dayWord = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
+const dayNum = new Intl.DateTimeFormat("en-GB", { day: "numeric" });
+function meetStripSub(m, i, list) {
+  const d = daysUntil(m.meets_at);
+  const range = meetRange(m, i, list);
+  const parts = [d === 0 ? null : d === 1 ? "Tomorrow" : `In ${d} days`];
+  parts.push(parts[0] ? range[0].toLowerCase() + range.slice(1) : range);
+  if (hasRsvp(m) && m.going > 0) parts.push(`${m.going} coming`);
+  return parts.filter(Boolean).join(" · ");
 }
-
-// The path through the book on the Reading now card: one piece per meeting,
-// what's been read soft, what to read now in gold, the rest faint.
-function meetTrack(book) {
+function meetStrip(book) {
   const list = state.meetings;
   const at = nextMeetingIndex();
-  if (!list.length) return null;
-  if (at < 0) return meetOverTrack(book);
+  const plan = isModerator() && state.canWrite;
+  if (!list.length) {
+    if (!plan) return null;
+    return el("button", { class: "meet-strip", type: "button", "data-key": "open-meeting", onclick: () => openMeetView({ kind: "plan", id: null }) },
+      el("span", { class: "meet-tile plain" }, svgIcon(ICONS.plus, 18, 1.8)),
+      el("span", { class: "meet-strip-text" }, el("span", { class: "meet-strip-title", text: "Plan the first meeting" })),
+      chevronIcon());
+  }
+  if (at < 0) {
+    const last = list[list.length - 1];
+    return el("button", { class: "meet-strip", type: "button", "data-key": "open-meeting", "aria-haspopup": "dialog", onclick: () => openMeeting() },
+      el("span", { class: "meet-tile plain" }, svgIcon(ICONS.calendar, 20, 1.4)),
+      el("span", { class: "meet-strip-text" },
+        el("span", { class: "meet-strip-title", text: `Last met ${meetDate.format(new Date(last.meets_at))}` }),
+        bookIsDone(book) ? el("span", { class: "meet-strip-sub", text: "Reached the last page" }) : plan ? el("span", { class: "meet-strip-sub", text: "Plan the next one" }) : null),
+      chevronIcon());
+  }
   const m = list[at];
-  const pieces = list.map((x, i) => ({
-    size: Math.max(1, x.to_n - meetFrom(x, i, list) + 1),
-    cls: i < at ? "done" : i === at ? "now" : "",
-  }));
-  const last = list[list.length - 1];
-  if (last.unit === "pages" && book.pages > last.to_n) pieces.push({ size: book.pages - last.to_n, cls: "rest" });
-  return el("div", { class: "meet" },
-    el("p", { class: "meet-head" },
-      el("span", { class: "meet-to", text: meetRange(m, at, list) }),
-      el("span", { class: "meet-day", text: meetDayText(m) })),
-    el("div", { class: "meet-track", "aria-hidden": "true" },
-      ...pieces.map((p) => el("span", { class: p.cls || null, style: `flex-grow: ${p.size}` }))),
-    askLine(m),
-  );
-}
-
-// Every meeting is over: the whole path is soft, and the card says when the
-// group last met. A moderator is told what to do next as plain text, since the
-// whole card is already one button.
-function meetOverTrack(book) {
-  const list = state.meetings;
-  const last = list[list.length - 1];
-  const pieces = list.map((x, i) => ({ size: Math.max(1, x.to_n - meetFrom(x, i, list) + 1), cls: "done" }));
-  if (last.unit === "pages" && book.pages > last.to_n) pieces.push({ size: book.pages - last.to_n, cls: "rest" });
-  const right = bookIsDone(book) ? "Reached the last page" : isModerator() && state.canWrite ? "Plan the next one" : null;
-  return el("div", { class: "meet" },
-    el("p", { class: "meet-head" },
-      el("span", { class: "meet-to meet-over", text: `Last met ${meetDate.format(new Date(last.meets_at))}` }),
-      right ? el("span", { class: bookIsDone(book) ? "meet-day" : "meet-to", text: right }) : null),
-    el("div", { class: "meet-track", "aria-hidden": "true" },
-      ...pieces.map((p) => el("span", { class: p.cls, style: `flex-grow: ${p.size}` }))),
-  );
+  const when = new Date(m.meets_at);
+  const today = daysUntil(m.meets_at) === 0;
+  return el("button", {
+      class: "meet-strip" + (today ? " today" : ""), type: "button", "data-key": "open-meeting", "aria-haspopup": "dialog",
+      "aria-label": `${today ? meetDay(m.meets_at) : "Next meeting"}, ${meetDate.format(when)}, ${meetTime.format(when)}. Opens the meeting`, onclick: () => openMeeting(),
+    },
+    el("span", { class: "meet-tile" }, el("span", { class: "meet-tile-day", text: dayWord.format(when) }), el("span", { class: "meet-tile-num", text: dayNum.format(when) })),
+    el("span", { class: "meet-strip-text" },
+      el("span", { class: "meet-strip-title", text: `${today ? meetDay(m.meets_at) : "Next meeting"} · ${meetTime.format(when)}` }),
+      el("span", { class: "meet-strip-sub", text: meetStripSub(m, at, list) })),
+    chevronIcon());
 }
 // The last meeting went all the way to the book's last page (only pages are
 // comparable: the book's chapters aren't known).
@@ -1486,11 +1455,13 @@ function nextMeetingOffer(book) {
 // saves the suggestion as it is; Change opens the form with it filled in.
 function meetOffer(book) {
   if (bookIsDone(book)) {
-    return el("p", { class: "meet-offer meet-offer-done", text: "That was the last of the book. Finish it below when you're done." });
+    return el("div", { class: "meet-offer meet-offer-done" },
+      el("p", { text: "That was the last of the book." }),
+      el("button", { class: "mt-btn wide", type: "button", "data-key": "meet-finish", onclick: () => swapScreens("book") }, "Finish the book"));
   }
   const o = nextMeetingOffer(book);
   const msg = el("p", { class: "field-error meet-msg", role: "status" });
-  const go = el("button", { class: "btn btn-primary", type: "button", "data-key": "meet-offer-go" }, "Plan it");
+  const go = el("button", { class: "mt-btn pri", type: "button", "data-key": "meet-offer-go" }, "Plan it");
   go.onclick = async () => {
     if (go.disabled) return;
     go.disabled = true;
@@ -1505,12 +1476,10 @@ function meetOffer(book) {
       return;
     }
     await loadMeetings();
-    // The new meeting is the last one. The offer is gone, so the sheet eases
-    // to its new height and the details settle in.
-    resizeSheet(() => { state.meetSel = state.meetings.length - 1; render(); renderSheet(); });
-    if (!reduceMotion.matches) {
-      sheetEl.querySelector(".meet-detail")?.animate({ opacity: [0, 1], transform: ["translateY(-4px)", "none"] }, { duration: 220, easing: MEET_EASE });
-    }
+    // The new meeting is the last one: the offer is gone and it takes the screen.
+    state.meetSel = state.meetings.length - 1;
+    render();
+    if (!reduceMotion.matches) meetingBody.querySelector(".mt-main")?.animate({ opacity: [0, 1], transform: ["translateY(-4px)", "none"] }, { duration: 220, easing: MEET_EASE });
   };
   return el("div", { class: "meet-offer" },
     el("p", { class: "meet-offer-label", text: "Next meeting" }),
@@ -1518,8 +1487,8 @@ function meetOffer(book) {
     el("p", { class: "meet-offer-range", text: meetRange({ unit: o.unit, from_n: o.from, to_n: o.to }, 0, []) }),
     msg,
     el("div", { class: "meet-offer-actions" }, go,
-      el("button", { class: "btn btn-quiet", type: "button", "data-key": "meet-offer-change",
-        onclick: () => showMeetView({ kind: "plan", id: null, draft: o.draft }) }, "Change")));
+      el("button", { class: "mt-btn quiet", type: "button", "data-key": "meet-offer-change",
+        onclick: () => openMeetView({ kind: "plan", id: null, draft: o.draft }) }, "Change")));
 }
 
 // The sheet's meetings: the same path as on the card, but each piece is a
@@ -1527,9 +1496,6 @@ function meetOffer(book) {
 // pages and its ask. It opens on the meeting coming up. Looking back is rare,
 // so the card itself stays still and carries no controls.
 const MEET_EASE = "cubic-bezier(0.33, 0, 0.2, 1)";
-// Extra rows under a meeting's details. Each entry gets (meeting, index) and
-// returns a node or null; they're drawn in this order, before Change.
-const meetDetailExtras = [];
 
 // "Can you come?": going or can't make it, shown as counts only, never names.
 // Only once the database sends counts (before the migration m.going is missing)
@@ -1537,10 +1503,7 @@ const meetDetailExtras = [];
 const hasRsvp = (m) => typeof m.going === "number";
 const rsvpCounts = (m) => [m.going > 0 ? `${m.going} coming` : null, m.cant > 0 ? `${m.cant} can't make it` : null].filter(Boolean).join(" · ");
 
-// The Reading now card's day, with the count after it when someone is coming.
-const meetDayText = (m) => meetDay(m.meets_at) + (hasRsvp(m) && m.going > 0 ? ` · ${m.going} coming` : "");
-
-meetDetailExtras.push((m) => {
+function rsvpRow(m) {
   if (!hasRsvp(m) || !state.member || daysUntil(m.meets_at) < 0) return null;
   const choices = [[true, "Going"], [false, "Can't make it"]];
   const counts = el("p", { class: "rsvp-counts", "aria-live": "polite" });
@@ -1554,11 +1517,11 @@ meetDetailExtras.push((m) => {
     counts.textContent = rsvpCounts(m);
   }
   sync();
-  return el("div", { class: "rsvp", role: "group", "aria-label": "Can you come?" },
+  return el("div", { class: "rsvp mt-rsvp", role: "group", "aria-label": "Can you come?" },
     el("p", { class: "rsvp-label", text: "Can you come?" }),
     el("div", { class: "rsvp-btns" }, ...buttons),
     counts);
-});
+}
 
 // Optimistic: the answer and counts change at once, and go back if saving fails.
 async function answerRsvp(m, next, sync) {
@@ -1568,8 +1531,9 @@ async function answerRsvp(m, next, sync) {
     if (to != null) m[to ? "going" : "cant"] += 1;
     m.rsvp = to;
     sync();
-    // The card behind the sheet shows the count too.
-    if (state.meetings[nextMeetingIndex()] === m) document.querySelectorAll(".meet-head .meet-day").forEach((n) => { n.textContent = meetDayText(m); });
+    // The card behind the screen shows the count too.
+    const list = state.meetings;
+    if (list[nextMeetingIndex()] === m) document.querySelectorAll(".meet-strip-sub").forEach((n) => { n.textContent = meetStripSub(m, list.indexOf(m), list); });
   };
   apply(prev, next);
   const { error } = await db.rpc("set_rsvp", { p_session: m.id, p_going: next });
@@ -1635,135 +1599,686 @@ function saveCalendar(btn, say, items, name) {
   say.textContent = "Calendar file ready";
   setTimeout(() => { btn.replaceChildren(...was); btn.style.minWidth = ""; say.textContent = ""; calBusy = false; }, 2000);
 }
-meetDetailExtras.push((m, i) => {
-  if (daysUntil(m.meets_at) < 0) return null;
-  const list = state.meetings;
-  const coming = list.map((x, n) => ({ m: x, i: n })).filter((x) => daysUntil(x.m.meets_at) >= 0);
-  const say = el("span", { class: "sr-only", role: "status" });
-  const day = meetDate.format(new Date(m.meets_at)).split(" ").slice(1).join("-").toLowerCase();
-  const slug = (current()?.title || "meeting").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "meeting";
-  const one = el("button", { class: "btn meet-btn cal-btn", type: "button", "data-key": "cal-one" }, "Add to calendar");
-  one.onclick = () => saveCalendar(one, say, [{ m, i }], `${slug}-${day}.ics`);
-  const all = coming.length > 1 ? el("button", { class: "btn btn-quiet meet-btn cal-btn", type: "button", "data-key": "cal-all" }, `Add all ${coming.length}`) : null;
-  if (all) all.onclick = () => saveCalendar(all, say, coming, `${slug}-meetings.ics`);
-  return el("div", { class: "cal-row" }, one, all, say);
-});
-function meetingsSection(book) {
-  const list = state.meetings;
-  const plan = isModerator() && state.canWrite;
-  if (!list.length && !plan) return null;
-  const add = plan
-    ? el("button", { class: list.length ? "btn btn-quiet meet-add" : "meet-plan", type: "button", "data-key": "meet-add",
-        onclick: () => showMeetView({ kind: "plan", id: null }) },
-        ...(list.length ? ["+ Plan a meeting"] : [svgIcon(ICONS.plus, 16, 1.8), el("span", { text: "Plan the next meeting" })]))
-    : null;
-  if (!list.length) {
-    return el("section", { class: "meet-list", "aria-labelledby": "meet-label" },
-      el("h3", { class: "meet-label", id: "meet-label", text: "Next meeting" }), add);
-  }
+/* ---------- the meeting screen ---------- */
+
+// The book's meetings on a screen of their own, in the app's theme: a date tab
+// for each, and one meeting at a time below (when, how far to read, the
+// calendar, the ask, can you come). On the day a button opens Tonight's
+// meeting, with the task or the quotes and who is coming. The Reading now card
+// keeps one line about the next meeting and opens this. Writing a quote,
+// planning and changing still happen in the sheet, which rises above this
+// screen and closes back to it.
+const meetingEl = byId("meeting");
+const meetingBody = byId("meeting-body");
+let meetingTimer = null;
+const quotesBy = new Map();       // meeting id -> its quotes, loaded when a deck is first drawn
+const quotesLoading = new Set();
+let deckEnter = null;             // the meeting whose quotes were just shown: its deck rises in
+
+
+function openMeeting(fromRect = coverRect()) {
+  if (!current()) return;
   const at = nextMeetingIndex();
-  if (state.meetSel == null || state.meetSel >= list.length) state.meetSel = at < 0 ? list.length - 1 : at;
-  const sel = state.meetSel;
-  const m = list[sel];
-  const st = (i) => (at < 0 || i < at ? "done" : i === at ? "now" : "next");
+  state.meetSel = at < 0 ? Math.max(0, state.meetings.length - 1) : at;
+  state.quoteIx = 0;
+  meetLive = false;
+  clearTimeout(meetingTimer);
+  meetingEl.classList.remove("closing", "leaving");
+  if (!meetingEl.open) meetingEl.showModal();
+  renderMeeting();
+  meetingBody.scrollTop = 0;
+  const cover = meetingBody.querySelector(".mt-cover");
+  if (cover) flyCover(meetingEl, cover, fromRect, cover.getBoundingClientRect(), FLY_IN);
+}
+function closeMeeting() {
+  if (!meetingEl.open || meetingEl.classList.contains("closing")) return;
+  meetingEl.classList.add("closing");
+  clearTimeout(meetingTimer);
+  const flies = flyCover(meetingEl, meetingBody.querySelector(".mt-cover"), null, cardCoverRect(), FLY_OUT);
+  meetingTimer = setTimeout(() => hideMeeting(true), reduceMotion.matches ? 150 : flies ? FLY_OUT.duration + 20 : 200);
+}
+function hideMeeting(focus) {
+  clearTimeout(meetingTimer);
+  if (flight?.el.parentNode === meetingEl) endFlight();
+  meetingEl.close();
+  state.meetSel = null;
+  if (focus) document.querySelector('[data-key="open-meeting"]')?.focus({ preventScroll: true });
+}
+meetingEl.addEventListener("cancel", (e) => { e.preventDefault(); closeMeeting(); });
 
-  const steps = el("div", { class: "meet-steps", role: "group", "aria-label": "Meetings" },
-    ...list.map((x, i) => el("button", {
-      type: "button", class: `meet-step ${st(i)}`, "aria-pressed": String(i === sel), "data-key": `meet-step-${x.id}`,
-      "aria-label": `${meetDate.format(new Date(x.meets_at))}, ${meetRange(x, i, list)}`,
-      style: `flex-grow: ${Math.max(1, x.to_n - meetFrom(x, i, list) + 1)}`,
-      onclick: () => pickMeeting(i),
-    }, el("span", { class: "meet-step-bar" }))));
+/* ---------- the book screen ---------- */
 
-  const when = new Date(m.meets_at);
-  // Quotes: add yours before the meeting; at the meeting a moderator shows
-  // everyone's; after it they stay open.
-  let act = null, reveal = null;
-  if (m.ask === "quote") {
-    const open = () => showMeetView({ kind: "quote", id: m.id });
-    if (m.shown) {
-      if (m.quotes) act = el("button", { class: "btn meet-btn", type: "button", "data-key": "meet-quote", onclick: open }, "See the quotes");
-    } else if (state.member) {
-      act = el("button", { class: "btn " + (m.mine ? "" : "btn-primary") + " meet-btn", type: "button", "data-key": "meet-quote", onclick: open },
-        m.mine ? "Your quote" : "Add your quote");
-    }
-    if (plan && !m.shown && m.quotes) {
-      reveal = el("button", { class: "btn btn-quiet meet-reveal", type: "button", "data-key": "meet-reveal",
-        onclick: () => {
-          if (state.meetRevealArmed !== m.id) { state.meetRevealArmed = m.id; renderSheet(); return; }
-          showQuotes(m);
-        } }, state.meetRevealArmed === m.id ? "Show them to everyone?" : "Show the quotes");
-    }
+// The book being read, full screen: cover, what it is about, the next meeting
+// and, for a moderator, the hold to finish. It shares its look with the meeting
+// screen, and the two swap places instead of stacking.
+const bookEl = byId("bookscreen");
+const bookBody = byId("bookscreen-body");
+let bookTimer = null;
+let bookAboutOpen = false;
+
+// Where the cover is now, on the card or on whichever screen is open, so the
+// next one can grow out of it.
+function coverRect() {
+  const src = flight?.el || (bookEl.open && bookBody.querySelector(".bk-cover")) || (meetingEl.open && meetingBody.querySelector(".mt-cover")) || document.querySelector(".book-reading .cover");
+  const r = src?.getBoundingClientRect();
+  return r && r.width ? r : null;
+}
+// The card's own cover, if it is on screen to fly to.
+function cardCoverRect() {
+  const r = document.querySelector(".book-reading .cover")?.getBoundingClientRect();
+  return r && r.width && r.bottom > 0 && r.top < innerHeight ? r : null;
+}
+
+// A cover flies between a card and a screen as a copy of the screen's cover, in the screen's top-layer
+// frame, so the fade of the screen's content never thins it. Only one flies at a time; a new flight
+// starts from wherever the last one had got to.
+let flight = null;
+const FLY_IN = { duration: 300, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
+const FLY_OUT = { duration: 240, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
+function endFlight() {
+  if (!flight) return;
+  flight.anim.cancel();
+  flight.el.remove();
+  flight = null;
+  document.documentElement.classList.remove("cover-flying");
+}
+// `from` is where the flight starts; leave it null to start from where the last flight had got to,
+// or from the screen's own cover. Returns whether a cover is flying.
+function flyCover(dialog, cover, from, to, timing) {
+  const here = flight?.el.getBoundingClientRect();
+  endFlight();
+  const base = cover?.getBoundingClientRect();
+  from = from || here || base;
+  if (!base?.width || !from || !to || reduceMotion.matches) return false;
+  const el = cover.cloneNode(true);
+  el.classList.add("cover-flight");
+  el.setAttribute("aria-hidden", "true");
+  Object.assign(el.style, { left: `${base.left}px`, top: `${base.top}px`, width: `${base.width}px`, height: `${base.height}px` });
+  const at = (r) => `translate(${r.left - base.left}px, ${r.top - base.top}px) scale(${r.width / base.width})`;
+  document.documentElement.classList.add("cover-flying");
+  dialog.append(el);
+  const anim = el.animate({ transform: [at(from), at(to)] }, { ...timing, fill: "forwards" });
+  flight = { el, anim };
+  anim.addEventListener("finish", () => { if (flight?.anim === anim) endFlight(); });
+  return true;
+}
+
+function openBookScreen(fromRect = coverRect()) {
+  if (!current()) return;
+  clearTimeout(bookTimer);
+  bookEl.classList.remove("closing", "leaving");
+  bookAboutOpen = false;
+  stopFinishHold();
+  finishDone = false;
+  if (!bookEl.open) bookEl.showModal();
+  renderBookScreen();
+  bookBody.scrollTop = 0;
+  const cover = bookBody.querySelector(".bk-cover");
+  if (cover) flyCover(bookEl, cover, fromRect, cover.getBoundingClientRect(), FLY_IN);
+}
+function closeBookScreen() {
+  if (!bookEl.open || bookEl.classList.contains("closing")) return;
+  bookEl.classList.add("closing");
+  clearTimeout(bookTimer);
+  const flies = flyCover(bookEl, bookBody.querySelector(".bk-cover"), null, cardCoverRect(), FLY_OUT);
+  bookTimer = setTimeout(() => hideBookScreen(true), reduceMotion.matches ? 150 : flies ? FLY_OUT.duration + 20 : 200);
+}
+function hideBookScreen(focus) {
+  clearTimeout(bookTimer);
+  stopFinishHold();
+  finishDone = false;
+  if (flight?.el.parentNode === bookEl) endFlight();
+  bookEl.close();
+  if (focus) document.querySelector('.book-reading [data-key^="open-"]:not([data-key="open-meeting"])')?.focus({ preventScroll: true });
+}
+bookEl.addEventListener("cancel", (e) => { e.preventDefault(); closeBookScreen(); });
+
+// One screen replaces the other: the new one fades in over the old, which goes
+// once it is covered. Back from either returns to the club.
+function swapScreens(to) {
+  const rect = coverRect();
+  if (to === "meeting") {
+    if (!current()) return;
+    openMeeting(rect);
+    bookEl.classList.add("leaving");
+    setTimeout(() => hideBookScreen(false), reduceMotion.matches ? 0 : 260);
+  } else {
+    openBookScreen(rect);
+    meetingEl.classList.add("leaving");
+    setTimeout(() => hideMeeting(false), reduceMotion.matches ? 0 : 260);
   }
-  const detail = el("div", { class: "meet-detail" + (st(sel) === "now" ? " now" : ""), "aria-live": "polite" },
-    el("p", { class: "meet-detail-day" },
-      el("span", { text: `${st(sel) === "now" ? meetDay(m.meets_at) : meetDate.format(when)} · ${meetTime.format(when)}` })),
-    el("p", { class: "meet-detail-range", text: meetRange(m, sel, list) }),
-    askLine(m, { counts: true }),
-    act,
-    reveal,
-    ...meetDetailExtras.map((extra) => extra(m, sel)),
-    plan ? el("button", { class: "btn btn-quiet btn-sm meet-change", type: "button", "data-key": "meet-change",
-      onclick: () => showMeetView({ kind: "plan", id: m.id }) }, "Change") : null,
-  );
-  swipeMeetings(detail);
-
-  return el("section", { class: "meet-list", "aria-labelledby": "meet-label" },
-    el("div", { class: "meet-label-row" },
-      el("h3", { class: "meet-label", id: "meet-label", text: "Meetings" }),
-      el("span", { class: "meet-count", text: `${sel + 1} of ${list.length}` })),
-    steps, detail, plan && at < 0 ? meetOffer(book) : null, add);
 }
 
-async function showQuotes(m) {
-  state.meetRevealArmed = null;
-  const { error } = await db.rpc("show_quotes", { p_session: m.id });
-  if (error) { toast("Couldn't show the quotes. Try again."); renderSheet(); return; }
-  await loadMeetings();
-  render();
-  showMeetView({ kind: "quote", id: m.id });
+function renderBookScreen() {
+  if (!bookEl.open) return;
+  // A live update mid-hold would redraw the button and drop the hold.
+  if (finishTimer || finishDone) return;
+  const book = current();
+  if (!book) { hideBookScreen(false); return; }
+  const focusKey = bookBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
+  if (/^#[0-9a-f]{6}$/.test(book.cover_color ?? "")) bookEl.style.setProperty("--cover", book.cover_color);
+  else bookEl.style.removeProperty("--cover");
+
+  const back = el("button", { class: "mt-back", type: "button", "data-key": "book-back", onclick: closeBookScreen },
+    svgIcon(ICONS.back, 16, 1.7), el("span", { text: state.club?.name || "Back" }));
+  const edit = canEdit(book)
+    ? mtButton("Edit", { cls: "quiet", key: "book-edit", onclick: () => {
+        closeBookScreen();
+        setTimeout(() => openForm(book), reduceMotion.matches ? 0 : 220);
+      } })
+    : null;
+
+  const pages = pagesText(book.pages);
+  const week = book.started_at ? `${readingWeek(book.started_at)} · since ${fmt(dayMonth, book.started_at)}` : "Reading now";
+  const head = el("div", { class: "bk-head" },
+    coverNode(book.cover_url, book.title, "cover bk-cover"),
+    el("div", { class: "bk-meta" },
+      el("p", { class: "mt-label mt-gold", text: week }),
+      el("h1", { id: "bookscreen-title", class: "bk-title", text: book.title }),
+      book.author ? el("p", { class: "bk-author", text: book.author }) : null,
+      pages ? el("p", { class: "bk-pages", text: pages }) : null));
+
+  let about = null;
+  if (book.description) {
+    const toggle = el("button", { class: "bk-more", type: "button", "data-key": "book-about-more", "aria-expanded": String(bookAboutOpen),
+      onclick: () => { bookAboutOpen = !bookAboutOpen; renderBookScreen(); } }, bookAboutOpen ? "Show less" : "Show more");
+    about = el("section", { class: "bk-about" + (bookAboutOpen ? "" : " clamped"), "aria-labelledby": "bk-about-label" },
+      el("h2", { class: "mt-label", id: "bk-about-label", text: "About the book" }),
+      el("p", { text: book.description }), toggle);
+  }
+  const link = book.link && isHttps(book.link)
+    ? el("a", { class: "bk-link", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" }) : null;
+
+  // The next meeting, one row; it opens the meeting screen.
+  const list = state.meetings;
+  const at = nextMeetingIndex();
+  let meet = null;
+  if (list.length) {
+    const i = at < 0 ? list.length - 1 : at;
+    const m = list[i];
+    const when = new Date(m.meets_at);
+    const today = at >= 0 && daysUntil(m.meets_at) === 0;
+    meet = el("button", { class: "bk-meet" + (today ? " today" : ""), type: "button", "data-key": "book-meeting", "aria-haspopup": "dialog", onclick: () => swapScreens("meeting") },
+      at < 0 ? el("span", { class: "meet-tile plain" }, svgIcon(ICONS.calendar, 20, 1.4))
+        : el("span", { class: "meet-tile" }, el("span", { class: "meet-tile-day", text: dayWord.format(when) }), el("span", { class: "meet-tile-num", text: dayNum.format(when) })),
+      el("span", { class: "bk-meet-text" },
+        el("b", { text: at < 0 ? `Last met ${meetDate.format(when)}` : `${today ? meetDay(m.meets_at) : "Next meeting"} · ${meetTime.format(when)}` }),
+        at < 0 ? null : el("span", { text: meetStripSub(m, i, list) })),
+      chevronIcon());
+  } else if (isModerator() && state.canWrite) {
+    meet = el("button", { class: "bk-meet", type: "button", "data-key": "book-plan", onclick: () => openMeetView({ kind: "plan", id: null }) },
+      el("span", { class: "meet-tile plain" }, svgIcon(ICONS.plus, 18, 1.8)),
+      el("span", { class: "bk-meet-text" }, el("b", { text: "Plan the first meeting" })),
+      chevronIcon());
+  }
+
+  const finish = isModerator() && state.canWrite
+    ? el("section", { class: "bk-finish", "aria-labelledby": "bk-finish-label" },
+        el("h2", { class: "mt-label", id: "bk-finish-label", text: "Done with it?" }),
+        finishHold(book, closeBookScreen),
+        // Picked by mistake, or the club changed its mind: a quiet way out, kept apart from the hold.
+        mtButton("Move back to suggestions", { cls: "quiet bk-unstart", key: "book-unstart", onclick: () => unstartReading(book) }))
+    : null;
+
+  bookBody.replaceChildren(
+    el("div", { class: "mt-top" }, back, edit),
+    el("div", { class: "mt-main" }, head, about, link, meet ? el("section", { class: "bk-section" }, el("h2", { class: "mt-label", text: "Meetings" }), meet) : null, finish));
+  // "Show more" only when the text is actually cut off.
+  const p = bookBody.querySelector(".bk-about.clamped p");
+  if (p) bookBody.querySelector(".bk-more").hidden = p.scrollHeight <= p.clientHeight + 1;
+  if (focusKey) bookBody.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
 }
 
-// Switching slides the details a little toward where the tapped piece sits,
-// so later meetings come from the right and earlier ones from the left.
-function pickMeeting(i) {
-  const from = state.meetSel;
-  if (i === from || i < 0 || i >= state.meetings.length) return;
-  state.meetSel = i;
-  state.meetRevealArmed = null;
+// Plan, change or write a quote: the sheet opens above the screen with that view.
+function openMeetView(view) {
+  const book = current();
+  if (!book) return;
+  state.sheetId = book.id;
+  state.sheetPrompt = false;
+  state.meetView = view;
+  sheetArmedRemove = false;
+  sheetMenuOpen = false;
+  revealPending = null;
   renderSheet();
-  const d = sheetEl.querySelector(".meet-detail");
-  sheetEl.querySelector(`.meet-step[aria-pressed="true"]`)?.focus({ preventScroll: true });
-  if (!d) return;
-  const dx = reduceMotion.matches ? 0 : (i > from ? 14 : -14);
-  d.animate({ opacity: [0, 1], transform: [`translateX(${dx}px)`, "none"] }, { duration: 240, easing: MEET_EASE });
-}
-
-function swipeMeetings(node) {
-  let x0 = null, y0 = 0;
-  node.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !e.target.closest("button")) { x0 = e.clientX; y0 = e.clientY; } });
-  node.addEventListener("pointerup", (e) => {
-    if (x0 == null) return;
-    const dx = e.clientX - x0, dy = e.clientY - y0;
-    x0 = null;
-    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) pickMeeting(state.meetSel + (dx < 0 ? 1 : -1));
-  });
-  node.addEventListener("pointercancel", () => { x0 = null; });
-}
-
-// Opening a plan or quote screen moves forward from the details, and leaving it
-// moves back, so the sheet reads as one place with screens in it.
-function showMeetView(view) {
-  slideSheetContent(1, () => { state.meetView = view; renderSheet(); });
-  // The plan screen's date is already filled in, so focus waits on its title:
-  // a field lit up on arrival would be noise. Writing a quote starts typing.
+  sheet.show();
+  // The plan form is already filled in, so focus waits on its title. Writing a quote starts typing.
   const first = view.kind === "plan"
     ? sheetEl.querySelector("#sheet-title")
     : sheetEl.querySelector("#sheet-body input, #sheet-body textarea, #sheet-body .btn-primary");
   first?.focus({ preventScroll: true });
 }
-function backToMeetings() {
-  slideSheetContent(-1, () => { state.meetView = null; renderSheet(); });
+// Leaving a view in the sheet closes the sheet, and the screen behind is already up to date.
+function backToMeetings() { closeSheet(); }
+
+function mtButton(label, { cls = "", key = null, onclick, icon = null } = {}) {
+  return el("button", { class: `mt-btn ${cls}`.trim(), type: "button", "data-key": key, onclick }, icon, label == null ? null : el("span", { text: label }));
+}
+
+const MEET_SLIDE = "cubic-bezier(0.23, 1, 0.32, 1)";
+
+// Change meeting from the date tabs (or a swipe): the page slides the way you moved.
+function pickMeeting(i) {
+  const list = state.meetings;
+  meetLive = false;
+  if (i === state.meetSel || i < 0 || i >= list.length) return;
+  const dir = i > state.meetSel ? 1 : -1;
+  state.meetSel = i;
+  state.quoteIx = 0;
+  renderMeeting();
+  meetingBody.scrollTop = 0;
+  meetingBody.querySelector('.mt-tab[aria-selected="true"]')?.focus({ preventScroll: true });
+  const page = meetingBody.querySelector(".mt-main");
+  if (page && !reduceMotion.matches) page.animate({ opacity: [0, 1], transform: [`translateX(${dir * 24}px)`, "none"] }, { duration: 240, easing: MEET_SLIDE });
+}
+
+// "Done", "Tonight", "Tomorrow", "In 5 days".
+function meetWhenLabel(m) {
+  const d = daysUntil(m.meets_at);
+  return d < 0 ? "Done" : d === 0 ? "Tonight" : d === 1 ? "Tomorrow" : `In ${d} days`;
+}
+
+// Every meeting as a date along the top; a moderator's + plans another.
+const monthFmt = new Intl.DateTimeFormat("en-GB", { month: "short" });
+function meetTabs(list, sel, plan) {
+  const at = nextMeetingIndex();
+  const tabs = el("div", { class: "mt-tabs", role: "tablist", "aria-label": "Meetings" },
+    ...list.map((x, i) => {
+      const when = new Date(x.meets_at);
+      const st = at < 0 || i < at ? "done" : i === at ? "next" : "later";
+      return el("button", { class: `mt-tab ${st}` + (i === sel ? " on" : ""), role: "tab", "aria-selected": String(i === sel), type: "button",
+        "data-key": `meet-tab-${x.id}`, "aria-label": `${meetDate.format(when)}, ${meetRange(x, i, list)}`, onclick: () => pickMeeting(i) },
+        el("span", { class: "mt-tab-day", text: dayWord.format(when) }),
+        el("span", { class: "mt-tab-num", text: dayNum.format(when) }),
+        el("span", { class: "mt-tab-mon", text: monthFmt.format(when) }));
+    }),
+    plan ? el("button", { class: "mt-tab mt-tab-add", type: "button", "data-key": "meet-add", "aria-label": "Plan a meeting", onclick: () => openMeetView({ kind: "plan", id: null }) }, svgIcon(ICONS.plus, 18, 1.8)) : null);
+  // Arrow keys move along the tabs.
+  tabs.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    pickMeeting(sel + (e.key === "ArrowLeft" ? -1 : 1));
+  });
+  requestAnimationFrame(() => { const on = tabs.querySelector(".on"); if (on) tabs.scrollLeft = on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2; });
+  return tabs;
+}
+
+// A sideways swipe on the page goes to the meeting before or after.
+function meetSwipe(page, sel) {
+  let x0 = null, y0 = 0;
+  page.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !e.target.closest(".mdeck-stage, button")) { x0 = e.clientX; y0 = e.clientY; } });
+  page.addEventListener("pointerup", (e) => {
+    if (x0 == null) return;
+    const dx = e.clientX - x0, dy = e.clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) pickMeeting(sel + (dx < 0 ? 1 : -1));
+  });
+  page.addEventListener("pointercancel", () => { x0 = null; });
+}
+
+// How far into the book the meeting reads to, as a small ring and a percentage.
+function progressRing(end) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 20 20");
+  svg.setAttribute("class", "mt-ring");
+  svg.setAttribute("aria-hidden", "true");
+  const circle = (cls, extra = {}) => {
+    const c = document.createElementNS(SVG_NS, "circle");
+    for (const [k, v] of Object.entries({ cx: 10, cy: 10, r: 8, class: cls, ...extra })) c.setAttribute(k, v);
+    return c;
+  };
+  const len = 2 * Math.PI * 8;
+  svg.append(circle("mt-ring-bg"), circle("mt-ring-fg", { "stroke-dasharray": `${(len * end) / 100} ${len}`, transform: "rotate(-90 10 10)" }));
+  return svg;
+}
+// The end of the meeting's reading as a share of the book, or null when the book has no page count.
+const bookShare = (m, book) => {
+  const total = Number(book.pages) || 0;
+  return m.unit === "pages" && total > 0 ? Math.max(0, Math.min(100, Math.round((m.to_n / total) * 100))) : null;
+};
+
+// One calendar button. With more than one meeting still to come it asks: this one, or all of them.
+function calendarButton(m, sel, list, book) {
+  if (daysUntil(m.meets_at) < 0) return null;
+  const when = new Date(m.meets_at);
+  const coming = list.map((x, n) => ({ m: x, i: n })).filter((x) => daysUntil(x.m.meets_at) >= 0);
+  const say = el("span", { class: "sr-only", role: "status" });
+  const day = meetDate.format(when).split(" ").slice(1).join("-").toLowerCase();
+  const slug = (book.title || "meeting").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "meeting";
+  const many = coming.length > 1;
+  const btn = el("button", { class: "mt-calbtn", type: "button", "data-key": "cal-one", "aria-haspopup": many ? "menu" : null, "aria-expanded": many ? "false" : null },
+    svgIcon(ICONS.calendar, 18, 1.4), "Add to calendar");
+  if (!many) {
+    btn.onclick = () => saveCalendar(btn, say, [{ m, i: sel }], `${slug}-${day}.ics`);
+    return el("div", { class: "mt-cal" }, btn, say);
+  }
+  const close = () => { menu.classList.remove("open"); btn.setAttribute("aria-expanded", "false"); document.removeEventListener("pointerdown", outside, true); };
+  const outside = (e) => { if (!menu.contains(e.target) && !btn.contains(e.target)) close(); };
+  const pick = (items, name) => { close(); saveCalendar(btn, say, items, name); btn.focus(); };
+  const menu = el("div", { class: "mt-menu", role: "menu", onkeydown: (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close(); btn.focus(); }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const items = [...menu.querySelectorAll("button")];
+        items[(items.indexOf(document.activeElement) + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+      }
+    } },
+    el("button", { role: "menuitem", type: "button", "data-key": "cal-this", onclick: () => pick([{ m, i: sel }], `${slug}-${day}.ics`) },
+      el("b", { text: "This meeting" }), el("span", { text: meetDate.format(when) })),
+    el("button", { role: "menuitem", type: "button", "data-key": "cal-all", onclick: () => pick(coming, `${slug}-meetings.ics`) },
+      el("b", { text: `All ${coming.length} meetings` }), el("span", { text: "Every meeting still to come" })));
+  btn.onclick = () => {
+    if (menu.classList.contains("open")) { close(); return; }
+    menu.classList.add("open");
+    btn.setAttribute("aria-expanded", "true");
+    document.addEventListener("pointerdown", outside, true);
+    menu.querySelector("button").focus({ preventScroll: true });
+  };
+  return el("div", { class: "mt-cal" }, btn, menu, say);
+}
+
+function renderMeeting() {
+  if (!meetingEl.open) return;
+  const book = current();
+  const list = state.meetings;
+  const plan = isModerator() && state.canWrite;
+  if (!book || (!list.length && !plan)) { closeMeeting(); return; }
+  const focusKey = meetingBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
+
+  const back = el("button", { class: "mt-back", type: "button", "data-key": "meet-back", onclick: closeMeeting },
+    svgIcon(ICONS.back, 16, 1.7), el("span", { text: state.club?.name || "Back" }));
+  const top = (right) => el("div", { class: "mt-top" }, back, right);
+
+  if (!list.length) {
+    meetingEl.classList.remove("is-today");
+    meetingBody.replaceChildren(top(null),
+      el("div", { class: "mt-empty" },
+        el("div", { class: "mt-empty-icon" }, svgIcon(ICONS.calendar, 34, 1.1)),
+        el("h1", { id: "meeting-title", class: "mt-empty-title", text: "No meeting yet" }),
+        el("p", { class: "mt-empty-text", text: "Plan the first one: the day, and how far to read." }),
+        mtButton("Plan the first meeting", { cls: "pri", key: "meet-add", onclick: () => openMeetView({ kind: "plan", id: null }) })));
+    return;
+  }
+
+  const sel = Math.min(Math.max(state.meetSel ?? 0, 0), list.length - 1);
+  state.meetSel = sel;
+  const m = list[sel];
+  const when = new Date(m.meets_at);
+  const days = daysUntil(m.meets_at);
+  const today = days === 0, past = days < 0;
+  const at = nextMeetingIndex();
+  meetingEl.classList.toggle("is-today", today);
+  if (!today) meetLive = false;
+  if (meetLive) { renderLiveMeeting(book, list, sel, plan, m); restoreFocus(focusKey); return; }
+
+  const bookLine = el("button", { class: "mt-bookline", type: "button", "data-key": "meet-book", "aria-haspopup": "dialog", "aria-label": `${book.title}: open the book`, onclick: () => swapScreens("book") },
+    coverNode(book.cover_url, book.title, "cover mt-cover"), el("span", { text: book.title }), chevronIcon());
+
+  const end = bookShare(m, book);
+  const range = meetRange(m, sel, list);
+  const sub = end == null
+    ? el("p", { class: "mt-sub", text: range })
+    : el("p", { class: "mt-sub" }, el("span", { text: range }), el("span", { class: "mt-sub-dot", text: "·" }),
+        progressRing(end), el("span", {}, el("b", { text: `${end}%` }), " of the book"));
+
+  const page = el("div", { class: "mt-main" },
+    el("div", { class: "mt-hero" },
+      el("p", { class: "mt-label mt-gold", text: meetWhenLabel(m) }),
+      el("h1", { id: "meeting-title", class: "mt-date" }, meetDate.format(when), el("span", { class: "mt-time", text: ` · ${meetTime.format(when)}` })),
+      sub,
+      calendarButton(m, sel, list, book)),
+    ...(today ? [liveEntry(m)] : askBlocks(m, today, past, plan)),
+    sel === at ? rsvpRow(m) : null,
+    plan && at < 0 && sel === list.length - 1 ? el("div", { class: "mt-offer" }, meetOffer(book)) : null);
+
+  const change = plan ? mtButton("Change", { cls: "quiet", key: "meet-change", onclick: () => openMeetView({ kind: "plan", id: m.id }) }) : null;
+  meetingBody.replaceChildren(top(change), bookLine, meetTabs(list, sel, plan), page);
+  meetSwipe(page, sel);
+  restoreFocus(focusKey);
+}
+function restoreFocus(key) {
+  if (key) meetingBody.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+}
+
+/* ---------- tonight's meeting ---------- */
+
+// On the day the meeting gets a screen of its own: what it is about (the task,
+// or the quotes) and who is coming.
+let meetLive = false;
+const rsvpNames = new Map(); // meeting id -> [{ name, going, mine }], loaded when tonight's meeting opens
+function openLiveMeeting(on) {
+  meetLive = on;
+  renderMeeting();
+  meetingBody.scrollTop = 0;
+  const main = meetingBody.querySelector(".mt-main");
+  if (main && !reduceMotion.matches) main.animate({ opacity: [0, 1], transform: [`translateX(${on ? 28 : -28}px)`, "none"] }, { duration: 260, easing: MEET_SLIDE });
+  meetingBody.querySelector(`[data-key="${on ? "live-back" : "meet-live"}"]`)?.focus({ preventScroll: true });
+}
+function liveEntry(m) {
+  const what = m.ask === "quote" ? (m.shown ? "The quotes are out" : "Quotes, hidden until the meeting")
+    : m.ask === "task" ? `${askIsMine(m) ? "Your" : `${m.ask_name}'s`} task` : "Just the reading";
+  return el("button", { class: "mt-live-entry", type: "button", "data-key": "meet-live", onclick: () => openLiveMeeting(true) },
+    el("span", { class: "mt-live-entry-text" }, el("b", { text: "Tonight's meeting" }), el("span", { text: what })),
+    svgIcon("M6 3.5L10.5 8 6 12.5", 20, 1.8));
+}
+const initials = (name) => name.trim().split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+const firstName = (name) => name.trim().split(/\s+/)[0];
+
+function renderLiveMeeting(book, list, sel, plan, m) {
+  const when = new Date(m.meets_at);
+  let people = rsvpNames.get(m.id);
+  if (people === undefined) {
+    rsvpNames.set(m.id, null);
+    db.rpc("session_rsvp_names", { p_session: m.id }).then(({ data, error }) => {
+      // Before the function is in the database, the list falls back to the counts.
+      rsvpNames.set(m.id, error ? false : data || []);
+      renderMeeting();
+    });
+  }
+  const back = el("button", { class: "mt-back", type: "button", "data-key": "live-back", onclick: () => openLiveMeeting(false) },
+    svgIcon(ICONS.back, 16, 1.7), el("span", { text: meetDate.format(when) }));
+
+  let who;
+  if (people) {
+    const going = people.filter((p) => p.going), cant = people.filter((p) => !p.going);
+    const face = (p) => el("li", { class: "mt-face" },
+      el("span", { class: "mt-ini", "aria-hidden": "true", text: initials(p.name) }),
+      el("span", { class: "mt-face-name", text: p.mine ? "You" : firstName(p.name) }));
+    who = el("section", { class: "mt-who", "aria-labelledby": "mt-who-label" },
+      el("h2", { class: "mt-label", id: "mt-who-label", text: going.length ? `Here tonight · ${going.length}` : "Here tonight" }),
+      going.length ? el("ul", { class: "mt-faces" }, ...going.map(face)) : el("p", { class: "mt-hint", text: "No one has said yet." }),
+      cant.length ? el("p", { class: "mt-cant", text: `Can't make it: ${cant.map((p) => (p.mine ? "you" : firstName(p.name))).join(", ")}` }) : null);
+  } else if (people === false && hasRsvp(m)) {
+    who = el("section", { class: "mt-who" }, el("h2", { class: "mt-label", text: "Here tonight" }), el("p", { class: "mt-hint", text: rsvpCounts(m) || "No one has said yet." }));
+  } else {
+    who = people === null ? el("section", { class: "mt-who", "aria-busy": "true" }, el("h2", { class: "mt-label", text: "Here tonight" })) : null;
+  }
+
+  let focus = null;
+  if (m.ask === "task") {
+    const mine = askIsMine(m);
+    const name = m.ask_name || "Someone";
+    focus = el("section", { class: "mt-task" },
+      el("p", { class: "mt-label", text: mine ? "Your task" : "Tonight's task" }),
+      el("div", { class: "mt-task-who" }, el("span", { class: "mt-ini big", "aria-hidden": "true", text: initials(name) }), el("b", { text: mine ? "You" : name })),
+      m.ask_text ? el("p", { class: "mt-task-text", text: m.ask_text }) : null);
+  } else if (m.ask === "quote") {
+    focus = el("div", { class: "mt-live-quotes" }, ...askBlocks(m, true, false, plan));
+  }
+  const end = bookShare(m, book);
+  const main = el("div", { class: "mt-main mt-live" },
+    el("div", { class: "mt-hero" },
+      el("p", { class: "mt-label mt-gold", text: `Tonight · ${meetTime.format(when)}` }),
+      el("h1", { id: "meeting-title", class: "mt-date", text: book.title }),
+      el("p", { class: "mt-sub", text: meetRange(m, sel, list) + (end == null ? "" : ` · up to ${end}% of the book`) })),
+    focus, who);
+  meetingBody.replaceChildren(el("div", { class: "mt-top" }, back, null), main);
+}
+
+// What the meeting asks for: a quote or a task. Before the day a quote is
+// something to bring; on the day it is a hidden stack, until a moderator shows
+// it; once shown it is a deck, one quote at a time. A past meeting's quotes are
+// always out.
+function askBlocks(m, today, past, plan) {
+  if (m.ask === "quote") {
+    // A past meeting's quotes are always out. On the day a moderator can put them away again.
+    if (m.shown || past) return [...quoteDeck(m), plan && today && m.shown ? el("div", { class: "hq-hide" }, mtButton("Hide quotes", { cls: "quiet", key: "meet-hide", onclick: () => hideQuotes(m) })) : null].filter(Boolean);
+    return [today ? quoteStack(m, plan, past) : bringCard(m)];
+  }
+  if (m.ask === "task") {
+    const mine = askIsMine(m);
+    return [el("section", { class: "mt-card mt-ask" },
+      el("p", { class: "mt-label", text: mine ? "Your task" : "Someone has a task" }),
+      el("p", { class: "mt-ask-title" }, personIcon(), el("span", { text: mine ? "You" : m.ask_name })),
+      m.ask_text ? el("p", { class: "mt-ask-text", text: m.ask_text }) : null)];
+  }
+  return [];
+}
+
+
+// The marks hug the words: the opening one hangs in the margin before the first
+// word, the closing one sits right after the last, never alone on a line.
+function wrapQuote(text, cls) {
+  const t = text.trim();
+  const cut = t.lastIndexOf(" ");
+  const head = cut > 0 ? t.slice(0, cut + 1) : "";
+  const last = cut > 0 ? t.slice(cut + 1) : t;
+  return el("blockquote", { class: "wq " + cls },
+    el("span", { class: "wq-open", "aria-hidden": "true", text: "\u201C" }), head,
+    el("span", { class: "wq-tail" }, last, el("span", { class: "wq-close", "aria-hidden": "true", text: "\u201D" })));
+}
+
+const quoteMarks = (text) => el("p", { class: "mt-ask-title" }, quoteIcon(), el("span", { text }), quoteIcon(true));
+
+function bringCard(m) {
+  if (m.mine && state.member) return ownQuoteCard(m, "Your quote for the meeting");
+  return el("section", { class: "mt-card mt-ask" },
+    el("p", { class: "mt-label", text: "Everyone brings" }),
+    quoteMarks("A quote"),
+    el("p", { class: "mt-ask-text", text: "A line that stayed with you, to read out at the meeting." }),
+    state.member ? mtButton("Add your quote", { cls: "pri", key: "meet-quote", onclick: () => openMeetView({ kind: "quote", id: m.id }) }) : null);
+}
+
+// Your own quote, shown as it will be read out, with a pencil to change it.
+const ownQuotes = new Map();
+function ownQuoteCard(m, label) {
+  let q = ownQuotes.get(m.id);
+  if (q === undefined) {
+    ownQuotes.set(m.id, null);
+    db.rpc("session_quotes", { p_session: m.id }).then(({ data }) => { ownQuotes.set(m.id, (data || []).find((x) => x.mine) || null); renderMeeting(); });
+  }
+  const edit = el("button", { class: "oq-edit", type: "button", "data-key": "meet-quote", "aria-label": "Edit your quote", onclick: () => editOwnQuote(m) }, pencilIcon());
+  return el("section", { class: "oq", "aria-label": label },
+    el("p", { class: "mt-label", text: label }),
+    el("figure", { class: "oq-card" }, edit,
+      q ? wrapQuote(q.text, "oq-text" + (q.text.length > 140 ? " long" : "")) : el("div", { class: "oq-skel" }),
+      q?.page ? el("figcaption", { class: "oq-by", text: `p. ${q.page}` }) : null));
+}
+
+async function editOwnQuote(m) {
+  const { data } = await db.rpc("session_quotes", { p_session: m.id });
+  const own = (data || []).find((q) => q.mine);
+  openMeetView({ kind: "quote", id: m.id, editing: true, text: own?.text || "", page: own?.page ?? "" });
+}
+
+
+// Quotes still hidden: two blurred, redacted quotes stand for all of them, with
+// the count below. A moderator shows them at the meeting with one tap; Hide
+// quotes puts them away again, so it needs no confirm.
+function hiddenQuotes(n) {
+  const widths = [[92, 70], [84, 96, 40]];
+  return el("div", { class: "hq" + (n ? "" : " empty"), "aria-hidden": "true" },
+    ...widths.map((lines, i) => el("div", { class: "hq-q", style: `--d: ${i * 60}ms` },
+      el("span", { class: "hq-mark", text: "\u201C" }),
+      el("div", { class: "hq-lines" }, ...lines.map((w) => el("i", { style: `width: ${w}%` }))))));
+}
+
+function quoteStack(m, plan, past) {
+  const n = m.quotes || 0;
+  return el("section", { class: "mt-stackwrap", "aria-label": "Quotes" },
+    hiddenQuotes(n),
+    el("p", { class: "hq-cap", text: n === 0 ? "No quotes yet" : n === 1 ? "One quote, hidden" : `${n} quotes, hidden` }),
+    plan && n ? el("div", { class: "mt-reveal" }, mtButton("Show quotes", { cls: "pri", key: "meet-reveal", onclick: () => showQuotes(m) })) : null,
+    !plan && n ? el("p", { class: "mt-hint", text: "A moderator shows them at the meeting." }) : null,
+    state.member && !past ? (m.mine ? ownQuoteCard(m, "Yours") : mtButton("Add your quote", { cls: "wide", key: "meet-quote", onclick: () => openMeetView({ kind: "quote", id: m.id }) })) : null);
+}
+
+async function hideQuotes(m) {
+  const { error } = await db.rpc("hide_quotes", { p_session: m.id });
+  if (error) { toast("Couldn't hide the quotes. Try again."); return; }
+  quotesBy.delete(m.id);
+  await loadMeetings();
+  render();
+}
+
+async function showQuotes(m) {
+  const { error } = await db.rpc("show_quotes", { p_session: m.id });
+  if (error) { toast("Couldn't show the quotes. Try again."); renderMeeting(); return; }
+  quotesBy.delete(m.id);
+  deckEnter = m.id;
+  state.quoteIx = 0;
+  await loadMeetings();
+  render();
+}
+
+// The quotes, one at a time. Each rises in with its own small reveal and the one
+// before it blurs away. Changing quote only flips classes, so it can be
+// interrupted at any moment and the transitions turn around from where they are.
+function quoteDeck(m) {
+  const quotes = quotesBy.get(m.id);
+  if (!quotes) {
+    if (!quotesLoading.has(m.id)) {
+      quotesLoading.add(m.id);
+      db.rpc("session_quotes", { p_session: m.id }).then(({ data, error }) => {
+        quotesLoading.delete(m.id);
+        if (error) return;
+        quotesBy.set(m.id, data || []);
+        renderMeeting();
+      });
+    }
+    return [el("section", { class: "mdeck", "aria-busy": "true", "aria-label": "Quotes" }, el("div", { class: "mdeck-stage mdeck-skel" }))];
+  }
+  const n = quotes.length;
+  if (!n) return [el("p", { class: "mt-hint", text: "No quotes were added." })];
+  let ix = Math.min(Math.max(state.quoteIx ?? 0, 0), n - 1);
+  const enter = deckEnter === m.id && !reduceMotion.matches;
+  if (deckEnter === m.id) deckEnter = null;
+
+  const cards = quotes.map((q) => el("figure", { class: "mq", "aria-hidden": "true" },
+    wrapQuote(q.text, "mq-text wq" + (q.text.length > 140 ? " long" : q.text.length > 80 ? " mid" : "")),
+    el("figcaption", { class: "mq-by" }, el("b", { text: q.mine ? "You" : q.name }), q.page ? ` · p. ${q.page}` : "")));
+  const stage = el("div", { class: "mdeck-stage", "aria-live": "polite" }, ...cards);
+  const dots = n <= 8 ? quotes.map((_, k) => el("button", { class: "mdeck-dot", type: "button", "aria-label": `Quote ${k + 1} of ${n}`, onclick: () => set(k) }, el("i"))) : [];
+  const prev = el("button", { class: "mdeck-arrow", type: "button", "aria-label": "Previous quote", onclick: () => set(ix - 1) }, svgIcon(ICONS.back, 18, 1.8));
+  const next = el("button", { class: "mdeck-arrow pri", type: "button", "aria-label": "Next quote", onclick: () => set(ix + 1) }, svgIcon("M6 3.5L10.5 8 6 12.5", 18, 1.8));
+  const count = el("span", { class: "mt-count", "aria-hidden": "true" });
+
+  function set(k) {
+    ix = Math.min(Math.max(k, 0), n - 1);
+    state.quoteIx = ix;
+    cards.forEach((c, j) => { c.classList.toggle("on", j === ix); c.classList.toggle("past", j < ix); c.setAttribute("aria-hidden", String(j !== ix)); });
+    dots.forEach((d, j) => d.classList.toggle("on", j === ix));
+    prev.disabled = ix === 0;
+    next.disabled = ix === n - 1;
+    count.textContent = `${ix + 1} of ${n}`;
+  }
+  // Swipe on touch; the buttons and dots cover the rest.
+  let x0 = null, y0 = 0;
+  stage.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") { x0 = e.clientX; y0 = e.clientY; } });
+  stage.addEventListener("pointerup", (e) => {
+    if (x0 == null) return;
+    const dx = e.clientX - x0, dy = e.clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) set(ix + (dx < 0 ? 1 : -1));
+  });
+  stage.addEventListener("pointercancel", () => { x0 = null; });
+
+  if (enter) { prev.disabled = next.disabled = true; requestAnimationFrame(() => requestAnimationFrame(() => set(ix))); } else set(ix);
+  return [
+    el("section", { class: "mdeck", "aria-label": "Quotes" },
+      el("div", { class: "mdeck-head" }, el("h2", { class: "mt-label", text: n === 1 ? "The quote" : "The quotes" }), n > 1 ? count : null),
+      stage,
+      n > 1 ? el("div", { class: "mdeck-nav" }, prev, el("div", { class: "mdeck-dots" }, ...dots), next) : null),
+  ];
 }
 
 // "2026-12-18T19:00" for a datetime-local field, in local time.
@@ -2134,14 +2649,21 @@ async function saveMeeting(book, editing, view) {
     if (first >= 0) state.meetSel = first;
     toast(`Planned ${rows.length} meetings`);
   }
-  slideSheetContent(-1, () => { state.meetView = null; render(); renderSheet(); });
+  // Show the meeting that was planned or changed, then close back to the screen.
+  const planned = state.meetings.findIndex((x) => +new Date(x.meets_at) === +rows[0].at);
+  if (!run && planned >= 0) state.meetSel = planned;
+  closeSheet();
+  render();
 }
 
 async function removeMeeting(book, m, view) {
   const { error } = await db.rpc("remove_session", { p_session: m.id });
   if (error) { view.error = "Couldn't remove it. Try again."; view.removing = false; renderPlanSheet(book, view); return; }
   await loadMeetings();
-  slideSheetContent(-1, () => { state.meetView = null; render(); renderSheet(); });
+  const next = nextMeetingIndex();
+  state.meetSel = next < 0 ? Math.max(0, state.meetings.length - 1) : next;
+  closeSheet();
+  render();
 }
 
 // Bring a quote: write yours, and only then read everyone else's.
@@ -2192,6 +2714,7 @@ function renderQuoteSheet(book, view) {
         const text = (view.text || "").trim();
         if (!text) { view.error = "Write the quote first."; renderQuoteSheet(book, view); return; }
         const { error } = await db.rpc("set_quote", { p_session: m.id, p_text: text, p_page: parseInt(view.page, 10) || null });
+        ownQuotes.delete(m.id);
         if (error) { view.error = "Couldn't add it. Try again."; renderQuoteSheet(book, view); return; }
         await loadMeetings();
         slideSheetContent(1, () => {
@@ -2472,7 +2995,7 @@ function starControl(book, value, onPick, { caption = "", trailing = null } = {}
   );
 }
 
-// One of the three numbers under the stars: You, Group, Other (Hardcover, linked).
+// One of the three numbers under the stars: You, Group, Hardcover (linked).
 function trioCell(label, value, cls = null, link = null) {
   return el("div", { class: "trio-cell" + (cls ? " " + cls : "") },
     el("p", { class: "trio-value" + (value == null ? " trio-none" : "") },
@@ -2511,7 +3034,7 @@ function renderReadSheet(book) {
       // heading and stars stay centred above it and nothing shifts on a pick.
       starControl(book, picked, pick, { caption: null }),
       el("button", { class: "btn btn-primary rate-vote", type: "button", "data-key": "rate-confirm",
-        disabled: picked == null, onclick: confirm }, picked == null ? "Vote" : `Vote ${scoreText(picked)}`),
+        disabled: picked == null, onclick: confirm }, picked == null ? "Vote" : `Vote ${scoreText(picked)} ${picked === 1 ? "star" : "stars"}`),
     ];
   } else {
     // The caption line names your score and carries its one action: Update
@@ -2538,7 +3061,7 @@ function renderReadSheet(book) {
     trio = el("div", { class: "rate-trio" + (reveal ? " reveal" : "") },
       trioCell("You", saved, "rate-you"),
       trioCell(club ? `Group · ${club.ratings}` : "Group", club?.average ?? null),
-      trioCell("Other", book.hc_rating, null, book.hc_url && isHttps(book.hc_url) ? book.hc_url : null),
+      trioCell("Hardcover", book.hc_rating, null, book.hc_url && isHttps(book.hc_url) ? book.hc_url : null),
     );
     // A negative delay starts a rebuilt cell at the point its animation had reached.
     if (reveal) [...trio.children].forEach((cell, i) => { cell.style.animationDelay = `${[0, 60, 110][i] - elapsed}ms`; });
@@ -2656,12 +3179,12 @@ async function lookupHardcover(book) {
   const { data, error } = await db.functions.invoke("hardcover-rating", { body: { book_id: book.id } });
   if (!error && data?.ok) {
     scheduleReload();
-    return { found: data, message: data.hc_rating != null ? `Other rating: ${oneDecimal(data.hc_rating)}.` : "Found it, but it has no other ratings yet." };
+    return { found: data, message: data.hc_rating != null ? `Hardcover rating: ${oneDecimal(data.hc_rating)}.` : "Found it on Hardcover, but it has no ratings there yet." };
   }
   const code = data?.error;
-  return { found: null, message: code === "NO_TOKEN" ? "Rating lookup isn't connected yet, so the other rating wasn't looked up."
-    : code === "NOT_FOUND" ? "Couldn't find its other rating. Type it in with Edit."
-    : "Couldn't look up its other rating. Try Look up rating from Edit." };
+  return { found: null, message: code === "NO_TOKEN" ? "Rating lookup isn't connected yet, so the Hardcover rating wasn't looked up."
+    : code === "NOT_FOUND" ? "Couldn't find it on Hardcover. Type its rating in with Edit."
+    : "Couldn't look up its Hardcover rating. Try Look up rating from Edit." };
 }
 
 /* ---------- reading ---------- */
@@ -2803,7 +3326,7 @@ async function finishReading(book, { confirmed: held = false } = {}) {
     toast("Couldn't move the book. Try again.");
     return;
   }
-  toast(`“${book.title}” moved to Read. Looking up its other rating…`);
+  toast(`“${book.title}” moved to Read. Looking up its Hardcover rating…`);
   toast(`“${book.title}” moved to Read. ${(await lookupHardcover(book)).message}`);
 }
 
@@ -2840,8 +3363,32 @@ $("move-back").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) e.currentTarget.close("cancel");
 });
 
+// The book being read goes back among the suggestions. Its meetings stay saved on the book, so
+// starting it again finds them; the top 3 lists cleared when it started are not brought back.
+async function unstartReading(book) {
+  if (!isModerator() || book.status !== "reading") return;
+  const meetings = state.meetings.length;
+  const confirmed = await confirmMove({
+    title: `Move “${book.title}” back to the suggestions?`,
+    points: [
+      "It stops being the book you're reading.",
+      meetings
+        ? `Its ${meetings === 1 ? "meeting stays" : `${meetings} meetings stay`} saved and come${meetings === 1 ? "s" : ""} back if you start it again.`
+        : "Anyone can put it in their top 3 again.",
+      "Top 3 lists cleared when it started stay cleared.",
+    ],
+    ok: "Move back",
+  });
+  if (!confirmed) return;
+  closeBookScreen();
+  await new Promise((r) => setTimeout(r, reduceMotion.matches ? 0 : 260));
+  moveBack(book, "suggested");
+}
+
 async function moveBack(book, to) {
-  if (!isModerator() || book.status !== "read") return;
+  if (!isModerator()) return;
+  // A read book can go either way; the book being read can only go back to the suggestions.
+  if (book.status === "reading" ? to !== "suggested" : book.status !== "read") return;
   if (to === "reading" && current()) return;
   const snapshot = state.books;
   const patch = to === "reading"
@@ -3430,7 +3977,7 @@ const SYMBOLS = {
 };
 const SYMBOL_NAMES = { book: "Book", moon: "Moon", cup: "Cup", leaf: "Leaf", star: "Star", bookmarked: "Marked book", bookmark: "Bookmark", glasses: "Glasses", feather: "Feather", sparkles: "Sparkles", wand: "Wand", rocket: "Rocket", telescope: "Telescope", swords: "Swords", crown: "Crown", ghost: "Ghost", heart: "Heart", puzzle: "Puzzle" };
 // What the badge picker offers, in this order. Wave, key and mountain were dropped and
-// supabase/badge_symbols.sql moves clubs off them; an unknown symbol draws as the book.
+// the database moved clubs off them (2026-12-13 baseline); an unknown symbol draws as the book.
 const PICKER_SYMBOLS = ["book", "bookmarked", "bookmark", "glasses", "feather", "moon", "star", "sparkles", "wand", "rocket", "telescope", "swords", "puzzle", "crown", "ghost", "heart", "cup", "leaf"];
 
 function svgIcon(d, size, stroke = 1.5, cls = "", grid = 16) {
@@ -3471,19 +4018,28 @@ const isPhotoUrl = (url) => typeof url === "string" && /^https:\/\/[a-z0-9]+\.su
 // fixed list of eight, all of them colours the pickers offer. Change an entry
 // only when a colour is retired, and keep its place, so only the people who had
 // that colour move.
+// A club can have no colour (null), so a photo badge or banner isn't tinted and its photo has no
+// outline. What is drawn on a plain charcoal instead: the symbol badge, a banner of covers, the tile.
+// A person can choose no colour too. That is saved as "none", because null means "never chose"
+// and gets a colour picked from the account id.
+const NO_COLOUR = "#3b342c";
 const DEFAULT_AVATAR_COLOURS = ["#7a3e22", "#22577a", "#3d5a40", "#6b3a5b", "#8a6a1f", "#b84f7a", "#9b3d3d", "#4a4e69"];
 const isProfilePhoto = (url) => typeof url === "string" && /^(blob:|https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/profile-photos\/)/.test(url);
+const personHasColour = (p) => p?.colour !== "none";
 function personColour(p) {
+  if (p?.colour === "none") return NO_COLOUR;
   if (/^#[0-9a-f]{6}$/.test(p?.colour || "")) return p.colour;
   let h = 0;
   for (const ch of String(p?.id || p?.name || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return DEFAULT_AVATAR_COLOURS[h % DEFAULT_AVATAR_COLOURS.length];
 }
-// The letter sits under the photo, so a slow photo fades in over it.
+// The letter sits under the photo, so a slow photo fades in over it. With a photo the
+// colour is a thin outline around it instead of a fill; with no colour there is no outline.
 function personAvatar(p, cls = "") {
-  const node = el("span", { class: `avatar is-coloured ${cls}`.trim(), "aria-hidden": "true", style: `--av: ${personColour(p)}`,
-    text: (p?.name || "?").slice(0, 1).toUpperCase() });
-  if (isProfilePhoto(p?.photo)) {
+  const photo = isProfilePhoto(p?.photo);
+  const node = el("span", { class: `avatar is-coloured${photo ? (personHasColour(p) ? " has-photo" : " has-photo no-ring") : ""} ${cls}`.trim(), "aria-hidden": "true",
+    style: `--av: ${personColour(p)}`, text: (p?.name || "?").slice(0, 1).toUpperCase() });
+  if (photo) {
     const img = el("img", { src: p.photo, alt: "", decoding: "async" });
     img.addEventListener("load", () => img.classList.add("is-loaded"));
     img.addEventListener("error", () => img.remove());
@@ -3492,9 +4048,6 @@ function personAvatar(p, cls = "") {
   }
   return node;
 }
-// A club can have no colour (null), so a photo badge or banner isn't tinted. What is
-// drawn on a plain charcoal instead: the symbol badge, a banner of covers, the tile.
-const NO_COLOUR = "#3b342c";
 const hasColour = (c) => /^#[0-9a-f]{6}$/.test(c?.colour || "");
 const clubColour = (c) => (hasColour(c) ? c.colour : NO_COLOUR);
 
@@ -3502,8 +4055,9 @@ const clubColour = (c) => (hasColour(c) ? c.colour : NO_COLOUR);
 // Small badges get a heavier stroke so the symbol still reads. The stroke is in
 // grid units: 2.1 on the 24 grid is about 1.9 px on a 44 px badge.
 function clubBadge(c, size, cls = "club-badge") {
-  const node = el("span", { class: cls, "aria-hidden": "true", style: `--club: ${clubColour(c)}; --size: ${size}px` });
-  if (c.badge === "photo" && isPhotoUrl(c.badge_url)) {
+  const photo = c.badge === "photo" && isPhotoUrl(c.badge_url);
+  const node = el("span", { class: photo ? `${cls} is-photo${hasColour(c) ? "" : " no-colour"}` : cls, "aria-hidden": "true", style: `--club: ${clubColour(c)}; --size: ${size}px` });
+  if (photo) {
     node.append(el("img", { src: c.badge_url, alt: "", loading: "lazy", decoding: "async" }));
   } else {
     node.append(svgIcon(SYMBOLS[c.symbol] || SYMBOLS.book, Math.round(size * 0.52), size <= 32 ? 2.6 : 2.1, "", 24));
@@ -3579,10 +4133,27 @@ function afterFreshClubs() {
     forgetClub(state.club.id);
     toast(`You're no longer in ${state.club.name}`);
     goHome();
+  } else if (state.club && state.clubs.find((c) => c.id === state.club.id)?.suspended) {
+    forgetClub(state.club.id);
+    toast(`${state.club.name} has been suspended`);
+    goHome();
   }
 }
 
+// A suspended club can't be opened. Its members see why and can leave it.
+function suspendedTile(c) {
+  return el("div", { class: "club-suspended", "data-key": `club-${c.slug}` },
+    el("div", { class: "club-suspended-head" },
+      clubBadge(c, 36, "club-badge ringed"),
+      el("div", { class: "club-suspended-words" },
+        el("strong", { class: "club-suspended-name", text: c.name }),
+        el("span", { class: "admin-sub", text: "Suspended" }))),
+    el("p", { class: "join-msg profile-note", text: "The admin suspended this club after a report. You can't open it, but you can leave it." }),
+    leaveBlock(c));
+}
+
 function clubTile(c) {
+  if (c.suspended) return suspendedTile(c);
   return el("button", { class: "club-tile", type: "button", "data-key": `club-${c.slug}`,
     style: `--club: ${clubColour(c)}`, onclick: () => enterClub(c) },
     bannerArt(c, 64),
@@ -3602,9 +4173,20 @@ function paintAccount() {
   acct.setAttribute("aria-label", "Profile");
 }
 
+// The first thing a stranger sees: what the app is for, in a headline and a line. It
+// fades up once; later redraws (a slow sign-in check, a theme change) keep it still.
+let helloSeen = false;
+function welcomeHello() {
+  const hello = el("section", { class: "hello" + (helloSeen ? " seen" : ""), "aria-labelledby": "hello-title" },
+    el("h2", { id: "hello-title", class: "hello-title", text: "Pick your next book, together." }),
+    el("p", { class: "hello-text", text: "A place for you and your friends to gather, share book recommendations and explore stories you'd never have picked alone." }));
+  helloSeen = true;
+  return hello;
+}
+
 function renderHome() {
   const signedIn = !!state.account;
-  byId("home-title").textContent = signedIn ? "Your clubs" : "Welcome";
+  byId("home-title").textContent = signedIn ? "Your clubs" : CONFIG.siteName;
   document.title = CONFIG.siteName;
   byId("account-btn").hidden = !signedIn;
   if (signedIn) paintAccount();
@@ -3614,11 +4196,12 @@ function renderHome() {
     items.push(el("button", { class: "club-cta", type: "button", "data-key": "club-start", onclick: openStart },
       svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Create or join a club" })));
   } else {
-    // No account on this browser yet: come in with a code, start a club, or sign in.
+    // No account on this browser yet: say what this is, then come in with a code, start a club, or sign in.
+    items.push(welcomeHello());
     items.push(el("div", { class: "welcome-actions" },
-      el("button", { class: "btn btn-primary", type: "button", "data-key": "welcome-join", onclick: () => openJoinFlow("code") }, "Join with a code"),
-      el("button", { class: "btn", type: "button", "data-key": "welcome-create", onclick: () => openJoinFlow("create") }, "Create a club"),
-      el("button", { class: "btn btn-quiet", type: "button", "data-key": "welcome-signin", onclick: () => openJoinFlow("signin") }, "I've been here")));
+      el("button", { class: "btn btn-primary", type: "button", "data-key": "welcome-join", onclick: () => openJoinFlow("code") }, "Join an existing club"),
+      el("button", { class: "btn", type: "button", "data-key": "welcome-create", "aria-label": "Start your own club", onclick: () => openJoinFlow("create") }, "Start your own"),
+      el("button", { class: "btn btn-quiet hello-signin", type: "button", "data-key": "welcome-signin", onclick: () => openJoinFlow("signin") }, "or sign in")));
   }
   byId("club-list").replaceChildren(...items);
   if (focusKey) document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
@@ -3641,7 +4224,7 @@ function renderClubHead() {
   $("site-name").textContent = c.name;
   byId("club-name-small").textContent = c.name;
   byId("club-meta").textContent = memberLine(c.members || 0);
-  clubHead.classList.toggle("tappable", isOrganiser());
+  clubHead.classList.add("tappable");
   document.title = c.name;
 }
 // The fold runs in three overlapping parts as you scroll, so nothing is ever
@@ -3706,125 +4289,129 @@ let settleTimer = 0;
 if ("onscrollend" in window) addEventListener("scrollend", () => { if (!glide) settleFold(); });
 else addEventListener("scroll", () => { clearTimeout(settleTimer); if (!glide) settleTimer = setTimeout(settleFold, 140); }, { passive: true });
 
-/* The banner stretches at the top of the page ----------------------------------
-   Pull past the top (wheel, trackpad or finger) or fling up into it and the banner
-   stretches, with the page below riding down with it, then settles back on a spring.
-   One value, `pull`, drives it; `nativePull` is the browser's own overscroll (older
-   iOS, scrollY < 0) and is followed 1:1 if the browser still does that. */
-const STRETCH = {
-  max: 120,         // px the banner can stretch at most (the rubber band flattens towards it)
-  hardness: 0.55,   // the rubber band's constant: lower is stiffer
-  wheel: 0.5,       // px of pull per px of wheel delta
-  leak: 0.18,       // s: wheel pull relaxes this fast unless more wheel arrives
-  kickFrom: 800,    // px/s: a fling arriving slower than this just stops
-  kick: 0.4,        // spring velocity per px/s of arriving fling
-  kickMax: 1500,    // px/s
-  stiffness: 200,   // spring: critically damped (damping = 2 * sqrt(stiffness)), settles in ~0.4 s
-  damping: 28.3,
+/* A calm give at the top of a club ------------------------------------------------
+   The whole page gives: the banner stretches from its top edge and the title and cards ride
+   down with it. Your finger, wheel or trackpad past the top does it 1:1 with rising resistance,
+   and a fling that arrives at the top does it by itself, more the faster it was going. It never
+   overshoots: it grows and eases back, once. Reduced motion turns it off. */
+const GIVE = {
+  max: 24,         // px the page can give at most
+  hardness: 0.55,  // the rubber band's constant for a pull: lower is stiffer
+  wheel: 0.5,      // px of pull per px of wheel delta
+  leak: 0.18,      // s: wheel pull relaxes this fast unless more wheel arrives
+  flingFrom: 300,  // px/s: a fling arriving slower than this just stops
+  flingScale: 2200,// px/s: a fling this far above flingFrom gets 63% of max
+  rise: 130,       // ms: a fling's stretch grows over this, easing out
+  fall: 520,       // ms: and eases back over this, easing in and out
+  release: 260,    // ms: letting go of a pull eases back over this, easing out
 };
-const stretchEls = [byId("club-banner"), clubHead.querySelector(".club-hero-inner"), byId("club-main")];
-let nativePull = 0, sawNative = false;
-let raw = 0, leaky = false, holding = false;   // input before the rubber band
-let pull = 0, pullVel = 0;                       // what is shown, px and px/s
-let stretchFrame = 0, stretchLast = 0, releaseTimer = 0;
-const stretchOn = () => !clubHead.hidden && !reduceMotion.matches && !sawNative;
-const stretchBand = (x) => STRETCH.max * (1 - 1 / (x * STRETCH.hardness / STRETCH.max + 1));
-const unrubber = (p) => (STRETCH.max / STRETCH.hardness) * (1 / (1 - Math.min(p, STRETCH.max * 0.99) / STRETCH.max) - 1);
-function requestStretch() { if (!stretchFrame) stretchFrame = requestAnimationFrame(stretchTick); }
-function releaseStretch() { holding = false; raw = 0; clearTimeout(releaseTimer); requestStretch(); }
-function paintStretch() {
-  const total = nativePull + pull;
-  if (total < 0.05) { for (const n of stretchEls) n.style.transform = ""; return; }
-  const [banner, inner, main] = stretchEls;
-  // The browser's own overscroll has already moved everything down by nativePull. The banner
-  // takes that back (its top stays on the screen's top) and grows by the whole stretch, from
-  // the top. Our own pull moves nothing by itself, so the title and the cards ride down by it.
-  banner.style.transform = `translateY(${-nativePull}px) scale(${1 + total / clubHead.offsetHeight})`;
-  inner.style.transform = main.style.transform = `translateY(${pull}px)`;
+const giveEls = [byId("club-banner"), clubHead.querySelector(".club-hero-inner"), byId("club-main")];
+let giveRaw = 0, giveLeaky = false, giveHeld = false;   // a pull in progress: input before the rubber band
+let giveShown = 0, giveFrom = 0, giveFromAt = -1;       // what is shown, px; an easing back from giveFrom since giveFromAt
+let giveHit = 0, giveHitAt = -1;                        // a fling's stretch: its height and when it arrived
+let giveFrame = 0, giveLast = 0, giveTimer = 0, giveApplied = -1;
+const giveOn = () => !clubHead.hidden && !reduceMotion.matches;
+const giveBand = (x) => GIVE.max * (1 - 1 / (x * GIVE.hardness / GIVE.max + 1));
+const giveUnband = (p) => (GIVE.max / GIVE.hardness) * (1 / (1 - Math.min(p, GIVE.max * 0.99) / GIVE.max) - 1);
+const giveOut = (u) => 1 - (1 - u) ** 3;
+function requestGive() { if (!giveFrame) giveFrame = requestAnimationFrame(giveTick); }
+function giveLetGo(now = performance.now()) {
+  if (!giveHeld) return;
+  giveHeld = false; giveRaw = 0; giveFrom = giveShown; giveFromAt = now;
+  clearTimeout(giveTimer); requestGive();
 }
-function stretchTick(now) {
-  stretchFrame = 0;
-  const dt = stretchLast ? Math.min(0.032, (now - stretchLast) / 1000) : 1 / 60;
-  stretchLast = now;
-  nativePull = scrollY < 0 ? -scrollY : 0;
-  if (nativePull) { sawNative = true; raw = pull = pullVel = 0; holding = false; }
-  else if (holding) {
-    if (scrollY >= 1 || !stretchOn()) releaseStretch();   // scrolled away: let go
-    else {
-      if (leaky) raw *= Math.exp(-dt / STRETCH.leak);
-      const next = stretchBand(raw);
-      pullVel = (next - pull) / dt;
-      pull = next;
-    }
+function giveGrab() {                                   // a hand takes over from whatever was moving
+  giveRaw = giveUnband(giveShown); giveHeld = true; giveFromAt = -1; giveHitAt = -1;
+}
+function givePaint(px, native) {
+  const key = px + native;
+  if (key === giveApplied) return;
+  giveApplied = key;
+  if (key < 0.05) { for (const n of giveEls) n.style.transform = ""; return; }
+  const [banner, inner, main] = giveEls;
+  // The banner grows from its top edge by the whole stretch. The browser's own overscroll (older
+  // iOS) has already moved everything down by `native`, and the banner takes that back; ours moves
+  // nothing by itself, so the title and cards ride down by it, keeping the gap under the banner.
+  banner.style.transform = `translateY(${-native}px) scale(${1 + key / clubHead.offsetHeight})`;
+  inner.style.transform = main.style.transform = `translateY(${px}px)`;
+}
+function giveTick(now) {
+  giveFrame = 0;
+  const dt = giveLast ? Math.min(0.032, (now - giveLast) / 1000) : 1 / 60;
+  giveLast = now;
+  if (giveHeld) {
+    if (scrollY >= 1 || !giveOn()) giveLetGo(now);
+    else { if (giveLeaky) giveRaw *= Math.exp(-dt / GIVE.leak); giveShown = giveBand(giveRaw); }
   }
-  if (!holding && (pull > 0 || pullVel > 0)) {            // springing home
-    pullVel += (-STRETCH.stiffness * pull - STRETCH.damping * pullVel) * dt;
-    pull += pullVel * dt;
-    if (pull < 0.05 && Math.abs(pullVel) < 5) pull = pullVel = 0;
-    if (pull < 0) pull = pullVel = 0;
+  if (!giveHeld && giveFromAt >= 0) {                   // easing back from a pull: fast at first, then settling
+    const u = Math.min(1, (now - giveFromAt) / GIVE.release);
+    giveShown = giveFrom * (1 - giveOut(u));
+    if (u >= 1) { giveShown = 0; giveFromAt = -1; }
   }
-  paintStretch();
-  if (holding || pull > 0 || pullVel > 0) requestStretch(); else stretchLast = 0;
+  if (!giveHeld && giveHitAt >= 0) {                    // a fling's stretch: out and back, one smooth hump
+    const ms = now - giveHitAt;
+    giveShown = ms < GIVE.rise ? giveHit * giveOut(ms / GIVE.rise)
+      : giveHit * (1 + Math.cos(Math.PI * Math.min(1, (ms - GIVE.rise) / GIVE.fall))) / 2;
+    if (ms >= GIVE.rise + GIVE.fall) { giveShown = 0; giveHitAt = -1; }
+  }
+  givePaint(giveShown, scrollY < 0 ? -scrollY : 0);
+  if (giveHeld || giveFromAt >= 0 || giveHitAt >= 0 || scrollY < 0) requestGive(); else giveLast = 0;
 }
 // Wheel and trackpad: only when already at the top and heading up.
 addEventListener("wheel", (e) => {
-  if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || !stretchOn()) return;
+  if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || !giveOn()) return;
   const d = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
   if (d < 0 && scrollY < 1) {
-    holding = leaky = true;
-    raw = Math.min(raw - d * STRETCH.wheel, STRETCH.max * 6);
-    clearTimeout(releaseTimer);
-    releaseTimer = setTimeout(releaseStretch, 90);
-    requestStretch();
+    if (!giveHeld) giveGrab();
+    giveLeaky = true;
+    giveRaw = Math.min(giveRaw - d * GIVE.wheel, GIVE.max * 8);
+    clearTimeout(giveTimer); giveTimer = setTimeout(() => giveLetGo(), 90);
+    requestGive();
   }
 }, { passive: true });
-// A finger: from the moment the page is at the top, pulling down stretches it. Catching it
-// mid-spring picks it up where it is.
-let touchAnchor = null, touchBase = 0;
-addEventListener("touchstart", (e) => {
-  touchAnchor = e.touches.length === 1 && scrollY < 1 ? e.touches[0].clientY : null;
-  touchBase = unrubber(pull);
-  if (touchAnchor !== null && pull > 0 && stretchOn()) { holding = true; leaky = false; raw = touchBase; requestStretch(); }
-}, { passive: true });
+// A finger: once the page is at the top, pulling down stretches it.
+let giveAnchor = null;
+addEventListener("touchstart", (e) => { giveAnchor = e.touches.length === 1 && scrollY < 1 ? e.touches[0].clientY : null; }, { passive: true });
 addEventListener("touchmove", (e) => {
-  if (e.touches.length !== 1 || !stretchOn()) return;
+  if (e.touches.length !== 1 || !giveOn()) return;
   const y = e.touches[0].clientY;
-  if (scrollY >= 1) { touchAnchor = null; return; }
-  if (touchAnchor === null) { touchAnchor = y; touchBase = 0; }
-  const dy = touchBase + y - touchAnchor;
-  if (dy > 0) { holding = true; leaky = false; raw = dy; requestStretch(); }
-  else { touchAnchor = y; touchBase = 0; if (holding) releaseStretch(); }
+  if (scrollY >= 1) { giveAnchor = null; return; }
+  if (giveAnchor === null || y < giveAnchor) giveAnchor = y;
+  if (y > giveAnchor) {
+    if (!giveHeld) { giveGrab(); giveAnchor = y - giveRaw; }   // picks up where the stretch was
+    giveLeaky = false; giveRaw = y - giveAnchor; requestGive();
+  } else if (giveHeld) giveLetGo();
 }, { passive: true });
-for (const type of ["touchend", "touchcancel"]) addEventListener(type, () => { touchAnchor = null; if (holding && !leaky) releaseStretch(); }, { passive: true });
-// A fling that arrives at the top at speed gives the spring a kick. Jumps (scrollTo(0, 0) on
-// changing view), a finger dragging, the fold's own glide and slow arrivals do not.
-let lastY = scrollY, lastScrollAt = 0, lastSpeed = 0, upRun = 0;
+for (const type of ["touchend", "touchcancel"]) addEventListener(type, () => { giveAnchor = null; if (giveHeld && !giveLeaky) giveLetGo(); }, { passive: true });
+// A fling that reaches the top at speed: the faster, the bigger the stretch, flattening towards
+// max. Jumps (scrollTo(0, 0) on changing view), a finger dragging, the fold's own glide and slow
+// arrivals give nothing.
+let giveLastY = scrollY, giveLastAt = 0, giveSpeed = 0, giveRun = 0;
 addEventListener("scroll", () => {
   const now = performance.now(), y = scrollY;
-  if (y < 0) { requestStretch(); return; }          // the browser's own overscroll: follow it
-  const dy = lastY - y, dtMs = now - lastScrollAt;
+  if (y < 0) { requestGive(); return; }                 // the browser's own overscroll: follow it
+  const dy = giveLastY - y, dtMs = now - giveLastAt;
   const smooth = dtMs > 0 && dtMs < 64 && Math.abs(dy) < 200;
-  if (y < 1 && lastY >= 1 && upRun >= 3 && lastSpeed > STRETCH.kickFrom && !fingers && !holding && !glide && stretchOn()) {
-    pullVel = Math.min(lastSpeed * STRETCH.kick, STRETCH.kickMax);
-    requestStretch();
+  if (y < 1 && giveLastY >= 1 && giveRun >= 3 && giveSpeed > GIVE.flingFrom && !fingers && !giveHeld && !glide && giveOn()) {
+    giveHit = GIVE.max * (1 - Math.exp(-(giveSpeed - GIVE.flingFrom) / GIVE.flingScale));
+    giveHitAt = now; giveFromAt = -1; requestGive();
   }
-  upRun = dy > 0 && smooth ? upRun + 1 : 0;
-  lastSpeed = smooth && dy > 0 ? dy / dtMs * 1000 : 0;
-  lastY = y; lastScrollAt = now;
+  giveRun = dy > 0 && smooth ? giveRun + 1 : 0;
+  giveSpeed = smooth && dy > 0 ? giveSpeed * 0.4 + (dy / dtMs * 1000) * 0.6 : 0;   // smoothed over a few frames
+  giveLastY = y; giveLastAt = now;
 }, { passive: true });
-
 byId("club-home").append(svgIcon(ICONS.back, 22, 2));
 byId("club-menu-btn").append(Object.assign(dotsIcon(), { style: "width: 22px; height: 22px; fill: currentColor" }));
 byId("club-home").addEventListener("click", () => goHome());
 byId("club-menu-btn").addEventListener("click", () => openMenu());
-// The banner itself is a button for organisers: the member count goes to Members and
-// anywhere else on it to Club settings. Readers and moderators can't open either, so
-// for them the banner stays inert. Back and ··· keep their own clicks.
+// The banner itself is a button. For organisers the member count goes to Members and
+// anywhere else on it to Club settings; for everyone else all of it goes to Members.
+// Back and ··· keep their own clicks.
 clubHead.addEventListener("click", (e) => {
-  if (!isOrganiser() || e.target.closest(".glyph-btn")) return;
+  if (!state.member || e.target.closest(".glyph-btn")) return;
   // Once the big name has faded out on scroll, its count can't be tapped any more.
   const onCount = e.target.closest("#club-meta") && Number(foldVars["--out"] || 0) < 0.5;
-  openClubTab(onCount ? "members" : "settings");
+  openClubTab(onCount || !isOrganiser() ? "members" : "settings");
 });
 
 /* Moving between Your clubs and a club */
@@ -3862,6 +4449,7 @@ function clearClub() {
 const endClubLink = () => document.documentElement.classList.remove("club-link");
 
 async function enterClub(c, { push = true } = {}) {
+  if (c.suspended) { toast(`${c.name} is suspended`); return; }
   endClubLink();
   clearClub();
   state.club = c;
@@ -3941,21 +4529,37 @@ byId("start-join").addEventListener("click", () => { startSheet.close(); openJoi
 /* Names, PINs and codes: one small dialog with a few steps */
 
 const joinEl = byId("join");
-let flow = null; // { mode: "code" | "invite" | "create" | "signin", code, preview, colour, symbol }
+let flow = null; // { mode: "code" | "invite" | "profile" | "create" | "signin", code, preview, colour, symbol }
 let afterJoin = null;
 
-function joinMessage(text, isError = false) {
+// A field that caused an error gets a red outline that fades in and then out.
+function flagField(...ids) {
+  for (const id of ids.flat()) {
+    const i = typeof id === "string" ? byId(id) : id;
+    if (!i) continue;
+    i.classList.remove("flag");
+    void i.offsetWidth;
+    i.classList.add("flag");
+    i.addEventListener("animationend", () => i.classList.remove("flag"), { once: true });
+  }
+}
+function joinMessage(text, isError = false, ...fields) {
+  if (isError) flagField(...fields);
   const m = byId("join-msg");
+  const wrap = m.closest(".join-msg-wrap");
+  // Hints and a change of step settle at once; only an error eases open.
+  if (!isError) wrap.classList.add("instant");
   m.textContent = text;
   m.classList.toggle("error", isError);
+  if (!isError) { void wrap.offsetHeight; wrap.classList.remove("instant"); }
 }
 const field = (label, input) => el("label", {}, label, input);
-const nameInput = (id, value = "") => el("input", { id, maxlength: "30", autocomplete: "nickname", placeholder: "Robin", value });
+const nameInput = (id, value = "") => el("input", { id, maxlength: "30", autocomplete: "nickname", placeholder: "Alex", value });
 // The username is how you sign in: lowercase letters, numbers, dot, dash, underscore.
 // Typing anything else is quietly dropped, so what you see is what gets sent.
 const USERNAME_RE = /^[a-z0-9._-]{3,20}$/;
 const usernameInput = (id) => {
-  const i = el("input", { id, maxlength: "20", autocomplete: "username", autocapitalize: "none", spellcheck: "false", placeholder: "robin" });
+  const i = el("input", { id, maxlength: "20", autocomplete: "username", autocapitalize: "none", spellcheck: "false", placeholder: "alex" });
   i.addEventListener("input", () => { i.value = i.value.toLowerCase().replace(/[^a-z0-9._-]/g, ""); });
   return i;
 };
@@ -3998,58 +4602,56 @@ function renderFlow() {
     title.textContent = "Join a club";
     ok.textContent = "Continue";
     body.replaceChildren(field("Invite code", el("input", { id: "join-code", maxlength: "60", autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "k7m2xq9p", value: f.code || "" })));
+    joinMessage("Ask your friends for an invite code.");
   } else if (f.mode === "invite") {
+    // Two steps for someone without an account: username and PIN (a new username makes an account,
+    // an existing one signs in), then the name they go by in this club.
     const p = f.preview;
-    title.textContent = p.member ? p.name : `Join ${p.name}`;
-    ok.textContent = p.member ? "Open" : "Join";
-    body.replaceChildren(...[
-      el("div", { class: "invite-tile", style: `--club: ${clubColour(p)}` }, bannerArt(p, 48),
-        el("span", { class: "club-tile-text" }, clubBadge(p, 40, "club-badge ringed"),
-          el("span", { class: "club-tile-words" },
-            el("span", { class: "club-tile-name", text: p.name }),
-            el("span", { class: "club-tile-sub", text: clubSub(p) })))),
-      p.member || signedIn ? null : field("Username", usernameInput("join-username")),
-      p.member || signedIn ? null : field("4-digit PIN", pinInput("join-pin")),
-      p.member ? null : field("Your name here", nameInput("join-name", signedIn ? p.my_name || "" : "")),
-      p.member || signedIn ? null : el("button", { class: "btn btn-quiet", type: "button", "data-key": "join-have-account", onclick: () => {
-        afterJoin = () => openJoinFlow("invite", { code: f.code });
-        flow = { mode: "signin" };
-        renderFlow();
-        joinEl.querySelector("input")?.focus();
-      } }, "Already have an account? Sign in"),
-    ].filter(Boolean));
-    if (!p.member && !signedIn) {
-      // The name you go by here follows the username until you type your own.
-      const u = byId("join-username"), n = byId("join-name");
-      u.addEventListener("input", () => { if (!n.dataset.touched) n.value = u.value; });
-      n.addEventListener("input", () => { n.dataset.touched = "1"; });
-      joinMessage("Your username and PIN sign you in on another phone. The username can't be changed and nobody else sees it. Don't reuse a PIN from anywhere else.");
-    }
+    const first = !p.member && !signedIn;
+    title.textContent = p.member ? p.name : first ? `Before joining ${p.name}` : "What do your friends call you?";
+    ok.textContent = p.member ? "Open" : first ? "Continue" : "Join";
+    const tile = el("div", { class: "invite-tile", style: `--club: ${clubColour(p)}` }, bannerArt(p, 48),
+      el("span", { class: "club-tile-text" }, clubBadge(p, 40, "club-badge ringed"),
+        el("span", { class: "club-tile-words" },
+          el("span", { class: "club-tile-name", text: p.name }),
+          el("span", { class: "club-tile-sub", text: clubSub(p) }))));
+    body.replaceChildren(...(first ? [
+      el("p", { class: "join-lede", text: "Let's create your account" }),
+      field("Username", usernameInput("join-username")),
+      field("4-digit PIN", pinInput("join-pin")),
+      tile,
+      // Not the point of this screen, so it stays quiet. Typing an existing username and its PIN above also works.
+      el("p", { class: "join-alt" }, "Already have an account? ",
+        el("button", { class: "link-underlined", type: "button", "data-key": "join-signin", onclick: () => {
+          flow = { mode: "signin", code: f.code };
+          renderFlow();
+          joinEl.querySelector("input")?.focus();
+        } }, "Sign in")),
+    ] : [tile, !p.member ? field("Your name", nameInput("join-name", p.my_name || "")) : null].filter(Boolean)));
+
+  } else if (f.mode === "profile") {
+    // Step one of starting a club: who you are. The club comes next.
+    title.textContent = "Create your profile";
+    ok.textContent = "Continue";
+    body.replaceChildren(field("Username", usernameInput("join-username")), field("4-digit PIN", pinInput("join-pin")));
   } else if (f.mode === "create") {
-    title.textContent = "Create a club";
+    title.textContent = "Start a club";
     ok.textContent = "Create";
     const preview = el("span", { class: "create-badge" });
     const paint = () => preview.replaceChildren(clubBadge({ colour: f.colour, symbol: f.symbol }, 44, "club-badge"));
     paint();
-    body.replaceChildren(...[
+    body.replaceChildren(
       el("div", { class: "create-name" }, preview,
         field("Club name", el("input", { id: "create-name", maxlength: "40", autocomplete: "off", placeholder: "Sci-fi Sundays", value: f.name || "" }))),
       el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Colour" }),
         colourPicker(f.colour, (c) => { f.colour = c; paint(); body.querySelectorAll(".symbol-pick").forEach((b) => b.style.setProperty("--club", c)); })),
       el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Badge" }),
-        symbolPicker(f.symbol, f.colour, (s) => { f.symbol = s; paint(); })),
-      // Someone new makes their account here, so they give a username and PIN now.
-      // Everyone then gets to choose their name for this club on the next screen.
-      signedIn ? null : field("Username", usernameInput("join-username")),
-      signedIn ? null : field("4-digit PIN", pinInput("join-pin")),
-    ].filter(Boolean));
-    if (!signedIn) joinMessage("Your username and PIN sign you in on another phone. The username can't be changed and nobody else sees it. Don't reuse a PIN from anywhere else.");
-  } else if (f.mode === "yourname") {
-    // The club exists by now. This only sets the name you go by in it.
-    title.textContent = "Your name here";
-    ok.textContent = "Done";
-    byId("join-cancel").textContent = "Skip";
-    body.replaceChildren(field(`What should ${f.clubName} call you?`, nameInput("join-name", f.myName || "")));
+        symbolPicker(f.symbol, f.colour, (s) => { f.symbol = s; paint(); })));
+  } else if (f.mode === "myname") {
+    // Step two of starting a club: the name your friends see. The club details come next.
+    title.textContent = "What do your friends call you?";
+    ok.textContent = "Continue";
+    body.replaceChildren(field("Your name", nameInput("join-name", f.myName || "")));
   } else if (f.mode === "forgot") {
     title.textContent = "Forgot your PIN?";
     ok.textContent = "Ask my organisers";
@@ -4069,15 +4671,17 @@ function renderFlow() {
         renderFlow();
         joinEl.querySelector("input")?.focus();
       } }, "Forgot PIN?"));
-    joinMessage("Your username, not the name you go by in a club. It's in Profile on a phone you're already signed in on.");
   }
 }
 
 async function openJoinFlow(mode, { code = "" } = {}) {
-  flow = { mode, code, colour: CLUB_COLOURS[1], symbol: "book" };
+  // Starting a club takes an account: someone new makes their profile first, then the club.
+  // Either way the name your friends see comes before the club details.
+  if (mode === "create") mode = state.account ? "myname" : "profile";
+  flow = { mode, code, colour: CLUB_COLOURS[1], symbol: "book", myName: mode === "myname" ? state.clubs[0]?.name_here || "" : "" };
   if (mode === "invite") {
     const ok = await loadPreview(code);
-    if (!ok) { flow.mode = "code"; renderFlow(); joinMessage(previewLimited ? FLOW_ERRORS.RATE_LIMITED : "That invite doesn't work anymore. Ask for a new link.", true); }
+    if (!ok) { flow.mode = "code"; renderFlow(); joinMessage(previewLimited ? FLOW_ERRORS.RATE_LIMITED : "That invite doesn't work anymore. Ask for a new link.", true, "join-code"); }
   } else renderFlow();
   if (!joinEl.open) joinEl.showModal();
   joinEl.querySelector("input")?.focus();
@@ -4104,18 +4708,15 @@ function openJoin(action) {
 
 byId("join-cancel").addEventListener("click", () => { afterJoin = null; joinEl.close(); });
 joinEl.addEventListener("click", (e) => { if (e.target === joinEl) { afterJoin = null; joinEl.close(); } });
-// Leaving the name screen any way at all (Skip, Escape, a tap outside) still lands you in the new club.
-joinEl.addEventListener("close", () => {
-  if (flow?.mode !== "yourname") return;
-  const slug = flow.slug;
-  flow = null;
-  openClubBySlug(slug);
-});
-
 // How long a PIN lock lasts: 15 minutes, then 1 hour, then 24 hours.
 const lockedText = (min) => {
   const t = !min ? "a while" : min >= 1440 ? "24 hours" : min > 60 ? `${Math.ceil(min / 60)} hours` : min === 60 ? "1 hour" : `${min} minutes`;
   return `Too many wrong PINs. Wait ${t} and try again.`;
+};
+const ERROR_FIELDS = {
+  NAME_TAKEN: "join-name", BAD_YOUR_NAME: "join-name", BAD_NAME: "create-name",
+  USERNAME_TAKEN: "join-username", BAD_USERNAME: "join-username", BAD_PIN: "join-pin",
+  WRONG_USERNAME_OR_PIN: ["join-username", "join-pin"], LOCKED: ["join-username", "join-pin"], BAD_CODE: "join-code",
 };
 const FLOW_ERRORS = {
   NAME_TAKEN: "Unfortunately, that name is taken.",
@@ -4128,7 +4729,15 @@ const FLOW_ERRORS = {
   BAD_YOUR_NAME: "Your name can be up to 30 characters.",
   BAD_PIN: "The PIN needs exactly 4 digits.",
   BAD_CODE: "That code doesn't match a club. Check it and try again.",
+  TOO_MANY_CLUBS: "You can be in up to 3 clubs. Leave one first.",
 };
+
+// A new username makes an account; one that exists signs in with its PIN.
+async function signInOrUp(username, pin) {
+  const made = await db.rpc("create_account", { p_username: username, p_pin: pin });
+  if (made.data?.error !== "USERNAME_TAKEN") return made;
+  return db.rpc("claim_member", { p_username: username, p_pin: pin });
+}
 
 byId("join-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -4136,23 +4745,23 @@ byId("join-form").addEventListener("submit", async (e) => {
   if (!f) return;
   const val = (id) => byId(id)?.value.trim() ?? "";
   const btn = byId("join-ok");
-  const needPin = !state.account && (f.mode === "create" || f.mode === "signin" || (f.mode === "invite" && !f.preview.member));
+  const needPin = !state.account && (f.mode === "profile" || f.mode === "signin" || (f.mode === "invite" && !f.preview.member));
   const username = val("join-username").toLowerCase();
   if (f.mode === "code") {
     // A pasted link works as well as the code itself.
     const raw = val("join-code");
     const code = (raw.match(/[?&]join=([a-z0-9]+)/i)?.[1] || raw).toLowerCase();
-    if (!code) { joinMessage("Add the code first.", true); return; }
+    if (!code) { joinMessage("Add the code first.", true, "join-code"); return; }
     btn.disabled = true;
     const ok = await loadPreview(code);
     btn.disabled = false;
-    if (!ok) joinMessage(previewLimited ? FLOW_ERRORS.RATE_LIMITED : FLOW_ERRORS.BAD_CODE, true);
+    if (!ok) previewLimited ? joinMessage(FLOW_ERRORS.RATE_LIMITED, true) : joinMessage(FLOW_ERRORS.BAD_CODE, true, "join-code");
     else joinEl.querySelector("input")?.focus();
     return;
   }
   if (f.mode === "invite" && f.preview.member) { joinEl.close(); await openClubBySlug(f.preview.slug); return; }
   if (f.mode === "forgot") {
-    if (!USERNAME_RE.test(username)) { joinMessage(FLOW_ERRORS.BAD_USERNAME, true); byId("join-username").focus(); return; }
+    if (!USERNAME_RE.test(username)) { joinMessage(FLOW_ERRORS.BAD_USERNAME, true, "join-username"); byId("join-username").focus(); return; }
     btn.disabled = true;
     const { data, error } = await db.rpc("request_pin_reset", { p_username: username });
     btn.disabled = false;
@@ -4162,37 +4771,44 @@ byId("join-form").addEventListener("submit", async (e) => {
     return;
   }
   if (f.mode === "forgot-sent") { afterJoin = null; joinEl.close(); return; }
-  if (f.mode === "yourname") {
+  if (f.mode === "myname") {
     const name = val("join-name");
-    if (!name) { joinMessage("Add your name first.", true); byId("join-name").focus(); return; }
-    if (name !== f.myName) {
-      btn.disabled = true;
-      const { data, error } = await db.rpc("rename_member", { p_club: f.clubId, p_name: name });
-      btn.disabled = false;
-      if (error || !data) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
-      if (!data.ok) { joinMessage(data.error === "NAME_TAKEN" ? FLOW_ERRORS.NAME_TAKEN : FLOW_ERRORS.BAD_YOUR_NAME, true); return; }
-    }
-    joinEl.close(); // opens the club
+    if (!name) { joinMessage("Add your name first.", true, "join-name"); byId("join-name").focus(); return; }
+    flow = { mode: "create", myName: name, colour: CLUB_COLOURS[1], symbol: "book" };
+    renderFlow();
+    joinEl.querySelector("input")?.focus();
     return;
   }
-  if (f.mode === "create" && !val("create-name")) { joinMessage("Give the club a name first.", true); byId("create-name").focus(); return; }
-  if (needPin && !USERNAME_RE.test(username)) { joinMessage(FLOW_ERRORS.BAD_USERNAME, true); byId("join-username").focus(); return; }
-  if (needPin && !/^\d{4}$/.test(val("join-pin"))) { joinMessage(FLOW_ERRORS.BAD_PIN, true); byId("join-pin").focus(); return; }
+  if (f.mode === "create" && !val("create-name")) { joinMessage("Give the club a name first.", true, "create-name"); byId("create-name").focus(); return; }
+  if (needPin && !USERNAME_RE.test(username)) { joinMessage(FLOW_ERRORS.BAD_USERNAME, true, "join-username"); byId("join-username").focus(); return; }
+  if (needPin && !/^\d{4}$/.test(val("join-pin"))) { joinMessage(FLOW_ERRORS.BAD_PIN, true, "join-pin"); byId("join-pin").focus(); return; }
+  if (f.mode === "invite" && !needPin && !f.preview.member && !val("join-name")) { joinMessage("Add your name first.", true, "join-name"); byId("join-name").focus(); return; }
 
   btn.disabled = true;
   const pin = needPin ? val("join-pin") : null;
   const { data, error } =
-    f.mode === "invite" ? await db.rpc("join_club", { p_code: f.code, p_name: val("join-name") || null, p_pin: pin, p_username: needPin ? username : null })
-    : f.mode === "create" ? await db.rpc("create_club", { p_name: val("create-name"), p_colour: f.colour, p_symbol: f.symbol, p_display_name: val("join-name") || null, p_pin: pin, p_username: needPin ? username : null })
+    f.mode === "profile" ? await db.rpc("create_account", { p_username: username, p_pin: pin })
+    : f.mode === "invite" ? (needPin ? await signInOrUp(username, pin) : await db.rpc("join_club", { p_code: f.code, p_name: val("join-name"), p_pin: null, p_username: null }))
+    : f.mode === "create" ? await db.rpc("create_club", { p_name: val("create-name"), p_colour: f.colour, p_symbol: f.symbol, p_display_name: f.myName || null, p_pin: pin, p_username: needPin ? username : null })
     : await db.rpc("claim_member", { p_username: username, p_pin: pin });
   btn.disabled = false;
   if (error || !data) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
-  if (!data.ok) { joinMessage(data.error === "LOCKED" ? lockedText(data.minutes) : FLOW_ERRORS[data.error] || "Something went wrong. Try again.", true); return; }
-  if (f.mode === "create" && state.account) {
-    // On to the second screen: the club is made, now your name in it.
+  if (!data.ok) {
+    const why = data.error === "LOCKED" ? lockedText(data.minutes) : FLOW_ERRORS[data.error] || "Something went wrong. Try again.";
+    joinMessage(why, true, ERROR_FIELDS[data.error] || []);
+    return;
+  }
+  if ((f.mode === "invite" && needPin) || (f.mode === "signin" && f.code)) {
+    // Signed in or signed up. On to your name in this club.
     await loadClubs().catch(() => {});
-    const mine = state.clubs.find((c) => c.slug === data.slug);
-    flow = { mode: "yourname", slug: data.slug, clubId: data.id, clubName: val("create-name"), myName: mine?.name_here || "" };
+    if (!(await loadPreview(f.code))) { flow = { mode: "code" }; renderFlow(); joinMessage("That invite doesn't work anymore. Ask for a new link.", true, "join-code"); return; }
+    joinEl.querySelector("input")?.focus();
+    return;
+  }
+  if (f.mode === "profile") {
+    // The profile exists and this phone is signed in. On to your name.
+    await loadClubs().catch(() => {});
+    flow = { mode: "myname", myName: "" };
     renderFlow();
     joinEl.querySelector("input")?.focus();
     return;
@@ -4381,7 +4997,7 @@ async function clearPicks() {
 // One sheet with depth. On Your clubs it's your Profile (PIN, log out). In a
 // club, ··· opens the club menu: Top candidates, Invite and your name there for
 // everyone; Members, History and Club settings for people who manage the club.
-// Every action is checked again in the database (supabase/clubs.sql).
+// Every action is checked again in the database (supabase/2026-12-13-baseline.sql).
 const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   (state.club ? byId("club-menu-btn") : byId("account-btn")).focus({ preventScroll: true }), null, () => {
   if (!settingsOpen() || !settingsChanged()) return true;
@@ -4497,8 +5113,7 @@ async function removeClubPhotos(id) {
 }
 
 // Leave this club: asks what it would do, says so, and needs a second tap.
-function leaveBlock() {
-  const club = state.club;
+function leaveBlock(club = state.club) {
   const panel = el("div", { class: "danger-panel settle-in", hidden: true });
   const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
   const open = el("button", { class: "btn btn-quiet danger", type: "button", "data-key": "leave-club" }, "Leave this club");
@@ -4537,6 +5152,53 @@ function leaveBlock() {
   return el("div", { class: "member-field leave-field" }, open, panel, msg);
 }
 
+// Report this club: a reason and an optional note go to the admin. Nobody in the club sees who.
+const REPORT_REASONS = [["photo", "A photo"], ["content", "Its name or what's written"], ["spam", "Spam"], ["other", "Something else"]];
+function reportBlock() {
+  const club = state.club;
+  const panel = el("div", { class: "danger-panel report-panel settle-in", hidden: true });
+  const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  const open = el("button", { class: "btn btn-quiet", type: "button", "data-key": "report-club" }, "Report this club");
+  open.addEventListener("click", () => {
+    let reason = null;
+    const note = el("textarea", { maxlength: "300", rows: "3", placeholder: "Add a note (optional)", "aria-label": "Note for the admin" });
+    const send = el("button", { class: "btn btn-primary is-idle", type: "button", "data-key": "report-send", disabled: true }, "Send report");
+    const chips = REPORT_REASONS.map(([key, label]) => {
+      const b = el("button", { class: "btn btn-sm", type: "button", "aria-pressed": "false", "data-key": `report-${key}` }, label);
+      b.addEventListener("click", () => {
+        reason = key;
+        for (const c of chips) { const on = c === b; c.setAttribute("aria-pressed", String(on)); c.classList.toggle("btn-primary", on); }
+        send.disabled = false;
+        send.classList.remove("is-idle");
+      });
+      return b;
+    });
+    const cancel = el("button", { class: "btn btn-quiet", type: "button", onclick: () => { panel.hidden = true; open.hidden = false; say(msg, ""); } }, "Cancel");
+    send.addEventListener("click", async () => {
+      if (!reason) return;
+      send.disabled = true;
+      const { data, error } = await db.rpc("report_club", { p_club: club.id, p_reason: reason, p_note: note.value.trim() || null });
+      if (error || !data?.ok) {
+        send.disabled = false;
+        say(msg, data?.error === "RATE_LIMITED" ? FLOW_ERRORS.RATE_LIMITED : "Couldn't send. Try again.", true);
+        return;
+      }
+      panel.hidden = true;
+      open.hidden = false;
+      say(msg, "");
+      toast("Thanks. The admin will look at it.");
+    });
+    open.hidden = true;
+    panel.hidden = false;
+    panel.replaceChildren(
+      el("p", { class: "join-msg profile-note", text: "What's the problem? The admin reads it. Nobody in the club sees who reported." }),
+      el("div", { class: "report-reasons", role: "group", "aria-label": "Reason" }, ...chips),
+      note,
+      el("div", { class: "pin-request-actions" }, cancel, send));
+  });
+  return el("div", { class: "member-field leave-field" }, open, panel, msg);
+}
+
 function renderClubMenu() {
   const m = state.member;
   if (!m) return;
@@ -4570,10 +5232,12 @@ function renderClubMenu() {
     el("div", { class: "club-navs" },
       navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); openResults(); }),
       navRow("invite", "Invite", ICONS.link),
-      ...(isOrganiser() ? [navRow("members", "Members", ICONS.person), navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
+      navRow("members", "Members", ICONS.person),
+      ...(isOrganiser() ? [navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
     el("div", { class: "member-field club-name-field" },
       el("label", { class: "member-label", for: "profile-name", text: "Your name here" }),
       el("div", { class: "field-inline" }, nameField, nameSave), nameMsg),
+    reportBlock(),
     leaveBlock(),
   ]);
 }
@@ -4605,6 +5269,7 @@ function renderProfile() {
       pinSave.disabled = false;
       say(pinMsg, data?.error === "WRONG_PIN" ? "That's not your current PIN."
         : data?.error === "LOCKED" ? lockedText(data.minutes) : "Couldn't save. Try again.", true);
+      if (data?.error === "WRONG_PIN" || data?.error === "LOCKED") flagField(oldPin);
       return;
     }
     oldPin.value = ""; newPin.value = "";
@@ -4612,7 +5277,6 @@ function renderProfile() {
   });
   const pinOpenBtn = el("button", { class: "btn", type: "button", "data-key": "profile-pin-open", onclick: () => { pinOpen = true; renderProfile(); byId("profile-pin-old")?.focus(); } }, "Change PIN");
 
-  // Your username signs you in on another phone. It can't be changed and nobody else sees it.
   const usernameText = el("span", { class: "profile-username", text: state.username || "" });
   if (state.username === undefined) {
     db.rpc("my_username").then(({ data }) => { state.username = data || null; usernameText.textContent = state.username || ""; });
@@ -4627,11 +5291,10 @@ function renderProfile() {
     el("div", { class: "profile-hero" }),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "Colour" }),
-      colourPicker(personColour(accountPerson()), pickProfileColour)),
+      colourPicker(state.profile.colour === "none" ? null : personColour(accountPerson()), (c) => pickProfileColour(c ?? "none"), { none: true })),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "Username" }),
-      usernameText,
-      el("p", { class: "join-msg profile-note", text: "Signs you in on another phone. It can't be changed, and nobody else sees it." })),
+      usernameText),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "PIN" }),
       pinOpen ? el("div", { class: "member-pin settle-in" }, oldPin, newPin, pinSave) : pinOpenBtn,
@@ -4669,13 +5332,14 @@ function deleteSection() {
   pin.addEventListener("input", () => { pin.value = pin.value.replace(/\D/g, "").slice(0, 4); });
   const go = el("button", { class: "btn danger-fill", type: "button", "data-key": "delete-go" }, "Delete everything");
   go.addEventListener("click", async () => {
-    if (!/^\d{4}$/.test(pin.value)) { say(msg, "Enter your 4-digit PIN.", true); return; }
+    if (!/^\d{4}$/.test(pin.value)) { say(msg, "Enter your 4-digit PIN.", true); flagField(pin); return; }
     go.disabled = true;
     const { data: chk } = await db.rpc("delete_check", { p_pin: pin.value });
     if (!chk?.ok) {
       go.disabled = false;
       say(msg, chk?.error === "WRONG_PIN" ? "That's not your PIN." : chk?.error === "LOCKED" ? lockedText(chk.minutes)
         : chk?.error === "IS_ADMIN" ? "The admin account can't be deleted here." : "Couldn't check. Try again.", true);
+      if (chk?.error === "WRONG_PIN" || chk?.error === "LOCKED") flagField(pin);
       return;
     }
     if (chk.blocking.length) { deleteInfo = chk; renderProfile(); return; }
@@ -4744,7 +5408,7 @@ function paintProfileHero() {
 
 async function pickProfileColour(colour) {
   const before = state.profile.colour;
-  if (colour === personColour(accountPerson())) return;
+  if (colour === (state.profile.colour ?? personColour(accountPerson()))) return;
   state.profile = { ...state.profile, colour };
   paintProfileHero();
   paintAccount();
@@ -4755,8 +5419,9 @@ async function pickProfileColour(colour) {
     state.profile = { ...state.profile, colour: before };
     paintProfileHero();
     paintAccount();
+    const now = state.profile.colour === "none" ? null : personColour(accountPerson());
     byId("club-body")?.querySelectorAll(".swatches .swatch").forEach((b) =>
-      b.setAttribute("aria-checked", String(b.style.getPropertyValue("--club").trim() === personColour(accountPerson()))));
+      b.setAttribute("aria-checked", String(b.classList.contains("swatch-none") ? now == null : b.style.getPropertyValue("--club").trim() === now)));
   }
   const msg = photoMsg();
   if (msg) say(msg, "Couldn't save the colour. Try again.", true);
@@ -4864,6 +5529,7 @@ async function logOut() {
    picks or ratings. A new PIN is shown once and the person has to replace it when they sign in. */
 const ADMIN_OPEN_MS = 14 * 60 * 1000;
 let adminRequests = [];
+let adminReports = { reports: [], suspended: [] }; // open reports by club, and the clubs that are suspended
 let adminFound = null; // { username, created_at, clubs } for the account just looked up
 let adminTemp = null;  // { username, pin }: a reset PIN, shown once
 const dayShort = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -4901,9 +5567,10 @@ async function renderAdmin() {
   if (Date.now() >= state.adminUntil) { renderAdminLock(); return; }
   if (!adminRequests.loaded) {
     byId("club-body").replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
-    const { data } = await adminCall("admin_requests");
+    const [{ data }, { data: rep }] = await Promise.all([adminCall("admin_requests"), adminCall("admin_reports")]);
     if (clubTab !== "admin" || Date.now() >= state.adminUntil) return;
     adminRequests = Object.assign(data || [], { loaded: true });
+    adminReports = rep || { reports: [], suspended: [] };
   }
   const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
   const reset = async (username) => {
@@ -4945,6 +5612,43 @@ async function renderAdmin() {
             el("span", { class: "admin-sub", text: `${r.status === "confirmed" ? "An organiser confirmed" : "No organiser can confirm"} · ${dayShort.format(new Date(r.at))}` })),
           armButton("New PIN", "Sure?", () => reset(r.username), `admin-reset-${r.username}`))))
       : el("p", { class: "join-msg profile-note", text: "No one is waiting." })));
+  const REASON_LABELS = Object.fromEntries(REPORT_REASONS);
+  const reload = () => { adminRequests = []; return renderAdmin(); };
+  const suspend = (id, on) => async () => {
+    const { data } = await adminCall("admin_suspend_club", { p_club: id, p_suspend: on });
+    if (!data?.ok) { say(msg, "Couldn't change that club. Try again.", true); return; }
+    await reload();
+  };
+  parts.push(el("div", { class: "member-field" },
+    el("span", { class: "member-label", text: "Reports" }),
+    adminReports.reports.length
+      ? el("ul", { class: "admin-list" }, ...adminReports.reports.map((r) => el("li", { class: "admin-card" },
+          el("strong", { class: "admin-name", text: r.name }),
+          el("span", { class: "admin-sub", text: `${r.count} ${r.count === 1 ? "report" : "reports"} · ${r.members} ${r.members === 1 ? "member" : "members"} · latest ${dayShort.format(new Date(r.latest))}${r.suspended ? " · suspended" : ""}` }),
+          el("span", { class: "admin-sub", text: Object.entries(r.reasons || {}).map(([k, n]) => `${REASON_LABELS[k] || k} ×${n}`).join(", ") }),
+          ...(r.notes || []).map((n) => el("p", { class: "admin-note", text: `“${n}”` })),
+          el("div", { class: "pin-request-actions" },
+            ...(r.suspended ? [] : [armButton("Suspend club", "Suspend?", suspend(r.id, true), `admin-suspend-${r.id}`)]),
+            ...(r.photos ? [armButton("Remove photos", "Remove?", async () => {
+              await removeClubPhotos(r.id);
+              const { data } = await adminCall("admin_clear_club_photos", { p_club: r.id });
+              if (!data?.ok) { say(msg, "Couldn't remove the photos. Try again.", true); return; }
+              await reload();
+            }, `admin-photos-${r.id}`)] : []),
+            el("button", { class: "btn btn-quiet", type: "button", "data-key": `admin-dismiss-${r.id}`, onclick: async () => {
+              const { data } = await adminCall("admin_resolve_reports", { p_club: r.id });
+              if (!data?.ok) { say(msg, "Couldn't dismiss. Try again.", true); return; }
+              await reload();
+            } }, "Dismiss")))))
+      : el("p", { class: "join-msg profile-note", text: "No open reports." })));
+  if (adminReports.suspended.length) {
+    parts.push(el("div", { class: "member-field" },
+      el("span", { class: "member-label", text: "Suspended clubs" }),
+      el("ul", { class: "admin-list" }, ...adminReports.suspended.map((c) => el("li", { class: "admin-row" },
+        el("span", { class: "admin-row-text" }, el("strong", { text: c.name }),
+          el("span", { class: "admin-sub", text: `Since ${dayShort.format(new Date(c.at))}` })),
+        armButton("Restore", "Restore?", suspend(c.id, false), `admin-restore-${c.id}`))))));
+  }
   parts.push(el("div", { class: "member-field" },
     el("span", { class: "member-label", text: "Find an account" }),
     el("div", { class: "field-inline" }, find, findBtn),
@@ -4986,7 +5690,7 @@ async function renderAdmin() {
   }
   parts.push(msg);
   parts.push(el("div", { class: "club-foot" },
-    el("button", { class: "btn btn-quiet", type: "button", "data-key": "admin-lock", onclick: () => { state.adminUntil = 0; adminFound = null; adminTemp = null; adminRequests = []; renderAdmin(); } }, "Lock")));
+    el("button", { class: "btn btn-quiet", type: "button", "data-key": "admin-lock", onclick: () => { state.adminUntil = 0; adminFound = null; adminTemp = null; adminRequests = []; adminReports = { reports: [], suspended: [] }; renderAdmin(); } }, "Lock")));
   byId("club-body").replaceChildren(...parts);
 }
 
@@ -5020,29 +5724,30 @@ function renderAdminLock() {
 const forcePinEl = byId("force-pin");
 function openForcedPin() {
   if (forcePinEl.open) return;
-  for (const id of ["force-pin-old", "force-pin-new"]) byId(id).value = "";
+  byId("force-pin-new").value = "";
   byId("force-pin-msg").textContent = "";
   forcePinEl.showModal();
-  byId("force-pin-old").focus();
+  byId("force-pin-new").focus();
 }
-for (const id of ["force-pin-old", "force-pin-new"]) {
-  byId(id).addEventListener("input", (e) => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); });
-}
+byId("force-pin-new").addEventListener("input", (e) => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); });
 forcePinEl.addEventListener("cancel", (e) => e.preventDefault());
 byId("force-pin-out").addEventListener("click", () => { forcePinEl.close(); logOut(); });
+// Signing in with the temporary PIN already proved who this is, so only the new PIN is asked for.
 byId("force-pin-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const old = byId("force-pin-old").value, next = byId("force-pin-new").value;
+  const next = byId("force-pin-new").value;
   const msg = byId("force-pin-msg");
-  if (!/^\d{4}$/.test(old) || !/^\d{4}$/.test(next)) { say(msg, "Both PINs need exactly 4 digits.", true); return; }
-  if (old === next) { say(msg, "Pick a PIN that's different from the temporary one.", true); return; }
+  if (!/^\d{4}$/.test(next)) { say(msg, "The PIN needs exactly 4 digits.", true); flagField("force-pin-new"); return; }
   byId("force-pin-ok").disabled = true;
-  const { data, error } = await db.rpc("change_pin", { p_old: old, p_new: next });
+  const { data, error } = await db.rpc("set_new_pin", { p_new: next });
   byId("force-pin-ok").disabled = false;
+  // Already replaced (another tab, or an earlier try that went through): nothing left to ask.
+  if (!error && data?.error === "NOT_REQUIRED") { forcePinEl.close(); return; }
   if (error || !data?.ok) {
-    say(msg, data?.error === "WRONG_PIN" ? "That's not the temporary PIN."
-      : data?.error === "LOCKED" ? lockedText(data.minutes)
+    say(msg, data?.error === "LOCKED" ? lockedText(data.minutes)
+      : data?.error === "RATE_LIMITED" ? FLOW_ERRORS.RATE_LIMITED
       : data?.error === "SAME_PIN" ? "Pick a PIN that's different from the temporary one." : "Couldn't save. Try again.", true);
+    if (data?.error === "LOCKED" || data?.error === "SAME_PIN") flagField("force-pin-new");
     return;
   }
   forcePinEl.close();
@@ -5475,7 +6180,7 @@ let pinRequests = [];
 async function loadMembers() {
   const [{ data, error }, asked] = await Promise.all([
     db.rpc("list_members", { p_club: clubId() }),
-    db.rpc("list_pin_requests", { p_club: clubId() }),
+    isOrganiser() ? db.rpc("list_pin_requests", { p_club: clubId() }) : Promise.resolve({ data: [] }),
   ]);
   if (clubTab !== "members") return;
   if (error) { byId("club-body").replaceChildren(el("p", { class: "rank-note", text: "Couldn't load the members." })); return; }
@@ -5509,12 +6214,12 @@ function membersList() {
   return (el("ul", { class: "lb-people club-list" }, ...clubMembers.map((m) =>
     el("li", {},
       el("button", { class: "lb-person club-person", type: "button", "data-key": `member-${m.id}`,
-        disabled: m.me, onclick: () => openMember(m) },
+        disabled: m.me || !isOrganiser(), onclick: () => openMember(m) },
         personAvatar(m),
         el("span", { class: "lb-main" }, el("span", { class: "slot-title", text: m.me ? `${m.name} (you)` : m.name })),
         m.locked ? el("span", { class: "role-tag locked", text: "Locked" }) : null,
         m.role !== "reader" ? el("span", { class: "role-tag " + m.role, text: ROLE_NAMES[m.role] }) : null,
-        m.me ? null : chevronIcon(),
+        m.me || !isOrganiser() ? null : chevronIcon(),
       )))));
 }
 
@@ -5738,10 +6443,10 @@ function renderStats({ grow = false } = {}) {
       pick("Favourite", best),
       worst ? pick("Least favourite", worst) : null) : null,
     el("div", { class: "stats-compare-head" },
-      el("h3", { class: "rank-pool-title", text: "Group and Other" }),
+      el("h3", { class: "rank-pool-title", text: "Group and Hardcover" }),
       el("span", { class: "stats-key", "aria-hidden": "true" },
         el("span", { class: "stats-swatch group" }), "Group",
-        el("span", { class: "stats-swatch other" }), "Other")),
+        el("span", { class: "stats-swatch other" }), "Hardcover")),
     el("ol", { class: "stats-rows" + (grow ? " grow" : "") }, ...rows),
   );
 }
@@ -5870,15 +6575,17 @@ function parsePages() {
   const raw = form.pages.value.replace(/[\s,]/g, "");
   const value = raw === "" ? null : Number(raw);
   const bad = value != null && !(/^\d+$/.test(raw) && value >= 1 && value <= 20000);
-  return { value, bad };
+  return { value, bad, missing: value == null };
 }
 
-// A new suggestion needs a book picked (a search match or an imported link), or
-// manual details that stand on their own. An edit only needs its title.
+// A book needs a title and a page count (the meeting screen shows how far into the
+// book each meeting reads). A new suggestion also needs a book picked (a search
+// match or an imported link), or manual details that stand on their own.
 function canSubmit() {
   const title = form.title.value.trim();
   if (!title || title.length > 200 || isLinkText(title) || form.linking) return false;
-  if (parsePages().bad) return false;
+  const { bad, missing } = parsePages();
+  if (bad || missing) return false;
   if (state.editingId) return true;
   return !!form.pickedBy || form.detailsOpen;
 }
@@ -5892,7 +6599,9 @@ function setStatus(text) {
 function refreshStatus() {
   const empty = !form.title.value.trim();
   // The link tip is for the start; someone adding details by hand isn't pasting one.
-  $("title-status").textContent = statusText || (empty && !form.detailsOpen ? "Tip: you can also paste a Goodreads or Hardcover link." : "");
+  // A picked or typed book with no page count yet says what's missing, since Suggest stays off.
+  const needsPages = !empty && form.detailsOpen && !form.linking && parsePages().missing;
+  $("title-status").textContent = statusText || (needsPages ? "Add the page count to continue." : empty && !form.detailsOpen ? "Tip: you can also paste a Goodreads or Hardcover link." : "");
 }
 
 function openForm(book = null) {
@@ -6086,7 +6795,8 @@ async function lookupCover(title, author, settled = false) {
   if (!enoughTyped(title) && !settled) return;
   showCover("Finding a cover…", true);
   // Hardcover (through book-search) knows a title from its start and forgives
-  // typos; Open Library, with exact titles only, stands in when it can't answer.
+  // typos; Open Library, with exact titles only, stands in when it can't answer
+  // (the token is reset, Hardcover is down, or it has no such book).
   let found = null;
   let reached = false;
   if (enoughTyped(title)) {
@@ -6096,14 +6806,19 @@ async function lookupCover(title, author, settled = false) {
     if (data?.ok) found = { title: data.title || null, cover: isCoverUrl(data.cover_url) ? data.cover_url : null, author: data.author || null,
       pages: data.pages || null, description: data.description || null, hcUrl: data.hc_url || null };
   }
-  if (!found && !reached) {
+  // Open Library also answers when Hardcover has no such book, or knows it without a cover.
+  if (!found || !found.cover) {
     try {
-      found = await openLibraryMatch(title, author);
+      const ol = await openLibraryMatch(title, author);
+      if (!found) found = ol;
+      else if (ol?.cover) found = { ...found, cover: ol.cover };
     } catch {
       if (seq !== form.lookupSeq) return;
-      form.coverKey = null;
-      showCover(settled ? "Couldn't look for a cover. You can still suggest it." : "");
-      return;
+      if (!found && !reached) {
+        form.coverKey = null;
+        showCover(settled ? "Couldn't look for a cover. You can still suggest it." : "");
+        return;
+      }
     }
     if (seq !== form.lookupSeq) return;
   }
