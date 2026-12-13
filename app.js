@@ -1643,20 +1643,23 @@ function openMeeting(fromRect = coverRect()) {
   state.quoteIx = 0;
   state.meetRevealArmed = null;
   clearTimeout(meetingTimer);
-  meetingEl.classList.remove("closing");
+  meetingEl.classList.remove("closing", "leaving");
   if (!meetingEl.open) meetingEl.showModal();
   renderMeeting();
   meetingBody.scrollTop = 0;
-  flipCover(meetingBody.querySelector(".mt-cover"), fromRect);
+  const cover = meetingBody.querySelector(".mt-cover");
+  if (cover) flyCover(meetingEl, cover, fromRect, cover.getBoundingClientRect(), FLY_IN);
 }
 function closeMeeting() {
   if (!meetingEl.open || meetingEl.classList.contains("closing")) return;
   meetingEl.classList.add("closing");
   clearTimeout(meetingTimer);
-  meetingTimer = setTimeout(() => hideMeeting(true), reduceMotion.matches ? 0 : 200);
+  const flies = flyCover(meetingEl, meetingBody.querySelector(".mt-cover"), null, cardCoverRect(), FLY_OUT);
+  meetingTimer = setTimeout(() => hideMeeting(true), reduceMotion.matches ? 150 : flies ? FLY_OUT.duration + 20 : 200);
 }
 function hideMeeting(focus) {
   clearTimeout(meetingTimer);
+  if (flight?.el.parentNode === meetingEl) endFlight();
   meetingEl.close();
   state.meetSel = null;
   if (focus) document.querySelector('[data-key="open-meeting"]')?.focus({ preventScroll: true });
@@ -1676,40 +1679,75 @@ let bookAboutOpen = false;
 // Where the cover is now, on the card or on whichever screen is open, so the
 // next one can grow out of it.
 function coverRect() {
-  const src = (bookEl.open && bookBody.querySelector(".bk-cover")) || (meetingEl.open && meetingBody.querySelector(".mt-cover")) || document.querySelector(".book-reading .cover");
+  const src = flight?.el || (bookEl.open && bookBody.querySelector(".bk-cover")) || (meetingEl.open && meetingBody.querySelector(".mt-cover")) || document.querySelector(".book-reading .cover");
   const r = src?.getBoundingClientRect();
   return r && r.width ? r : null;
 }
-function flipCover(target, from) {
-  if (!target || !from || reduceMotion.matches) return;
-  const to = target.getBoundingClientRect();
-  if (!to.width) return;
-  target.animate({ transform: [`translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})`, "none"] },
-    { duration: 300, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+// The card's own cover, if it is on screen to fly to.
+function cardCoverRect() {
+  const r = document.querySelector(".book-reading .cover")?.getBoundingClientRect();
+  return r && r.width && r.bottom > 0 && r.top < innerHeight ? r : null;
+}
+
+// A cover flies between a card and a screen as a copy of the screen's cover, in the screen's top-layer
+// frame, so the fade of the screen's content never thins it. Only one flies at a time; a new flight
+// starts from wherever the last one had got to.
+let flight = null;
+const FLY_IN = { duration: 300, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
+const FLY_OUT = { duration: 240, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
+function endFlight() {
+  if (!flight) return;
+  flight.anim.cancel();
+  flight.el.remove();
+  flight = null;
+  document.documentElement.classList.remove("cover-flying");
+}
+// `from` is where the flight starts; leave it null to start from where the last flight had got to,
+// or from the screen's own cover. Returns whether a cover is flying.
+function flyCover(dialog, cover, from, to, timing) {
+  const here = flight?.el.getBoundingClientRect();
+  endFlight();
+  const base = cover?.getBoundingClientRect();
+  from = from || here || base;
+  if (!base?.width || !from || !to || reduceMotion.matches) return false;
+  const el = cover.cloneNode(true);
+  el.classList.add("cover-flight");
+  el.setAttribute("aria-hidden", "true");
+  Object.assign(el.style, { left: `${base.left}px`, top: `${base.top}px`, width: `${base.width}px`, height: `${base.height}px` });
+  const at = (r) => `translate(${r.left - base.left}px, ${r.top - base.top}px) scale(${r.width / base.width})`;
+  document.documentElement.classList.add("cover-flying");
+  dialog.append(el);
+  const anim = el.animate({ transform: [at(from), at(to)] }, { ...timing, fill: "forwards" });
+  flight = { el, anim };
+  anim.addEventListener("finish", () => { if (flight?.anim === anim) endFlight(); });
+  return true;
 }
 
 function openBookScreen(fromRect = coverRect()) {
   if (!current()) return;
   clearTimeout(bookTimer);
-  bookEl.classList.remove("closing");
+  bookEl.classList.remove("closing", "leaving");
   bookAboutOpen = false;
   stopFinishHold();
   finishDone = false;
   if (!bookEl.open) bookEl.showModal();
   renderBookScreen();
   bookBody.scrollTop = 0;
-  flipCover(bookBody.querySelector(".bk-cover"), fromRect);
+  const cover = bookBody.querySelector(".bk-cover");
+  if (cover) flyCover(bookEl, cover, fromRect, cover.getBoundingClientRect(), FLY_IN);
 }
 function closeBookScreen() {
   if (!bookEl.open || bookEl.classList.contains("closing")) return;
   bookEl.classList.add("closing");
   clearTimeout(bookTimer);
-  bookTimer = setTimeout(() => hideBookScreen(true), reduceMotion.matches ? 0 : 200);
+  const flies = flyCover(bookEl, bookBody.querySelector(".bk-cover"), null, cardCoverRect(), FLY_OUT);
+  bookTimer = setTimeout(() => hideBookScreen(true), reduceMotion.matches ? 150 : flies ? FLY_OUT.duration + 20 : 200);
 }
 function hideBookScreen(focus) {
   clearTimeout(bookTimer);
   stopFinishHold();
   finishDone = false;
+  if (flight?.el.parentNode === bookEl) endFlight();
   bookEl.close();
   if (focus) document.querySelector('.book-reading [data-key^="open-"]:not([data-key="open-meeting"])')?.focus({ preventScroll: true });
 }
@@ -1722,9 +1760,11 @@ function swapScreens(to) {
   if (to === "meeting") {
     if (!current()) return;
     openMeeting(rect);
+    bookEl.classList.add("leaving");
     setTimeout(() => hideBookScreen(false), reduceMotion.matches ? 0 : 260);
   } else {
     openBookScreen(rect);
+    meetingEl.classList.add("leaving");
     setTimeout(() => hideMeeting(false), reduceMotion.matches ? 0 : 260);
   }
 }

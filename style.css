@@ -1757,9 +1757,10 @@ html.theme-fade::view-transition-new(root) {
   --m-paper: #fffaf0; --m-paper-ink: #2a211b; --m-paper-ink-2: #6b5c4e; --m-mark: #c8790d;
   margin: 0; padding: 0; width: 100%; max-width: none; height: 100%; max-height: none; border: 0;
   background: var(--m-bg); color: var(--m-ink); overflow: hidden; flex-direction: column;
-  opacity: 1; transform: none;
-  transition: opacity 260ms var(--ease-out), transform 340ms var(--ease-out), background-color 300ms ease, overlay 340ms allow-discrete, display 340ms allow-discrete;
-  @starting-style { opacity: 0; }
+  /* Opening: the colour comes in first and covers the page, then the content fades up over it,
+     so the two screens' text is never on show at once. The cover flies in on its own (flyCover). */
+  transition: background-color 180ms var(--ease-out);
+  @starting-style { background-color: transparent; }
 }
 /* The meeting screen wears the app's theme; only the book screen takes the cover's colour. */
 .meeting:not(.bookscreen) {
@@ -1774,12 +1775,20 @@ html.theme-fade::view-transition-new(root) {
 .meeting:not(.bookscreen) .mt-card, .meeting:not(.bookscreen) .mt-extras .rsvp, .meeting:not(.bookscreen) .mt-extras .cal-btn:not(.btn-quiet) { box-shadow: var(--shadow-xs); }
 .meeting[open] { display: flex; }
 .meeting:not([open]) { display: none; }
-.meeting.closing { opacity: 0; transform: translateY(10px); transition-duration: 180ms; }
+/* Closing runs the other way, quicker: the content goes, then the colour lifts off the page. */
+.meeting.closing { background-color: transparent; transition: background-color 200ms var(--ease-out) 60ms; }
 .meeting::backdrop { background: transparent; }
 .meeting-body {
   flex: 1; min-height: 0; width: 100%; max-width: 560px; margin: 0 auto; overflow-y: auto; overscroll-behavior: contain;
   padding-bottom: max(32px, env(safe-area-inset-bottom)); font-family: var(--sans);
+  opacity: 1; transition: opacity 200ms var(--ease-out) 80ms;
+  @starting-style { opacity: 0; }
 }
+.meeting.closing .meeting-body, .meeting.leaving .meeting-body { opacity: 0; transition: opacity 120ms var(--ease-out); }
+/* The cover that flies between a card and a screen: a copy of the screen's own cover, laid out where that one sits. */
+.cover-flight { position: fixed; margin: 0; pointer-events: none; transform-origin: 0 0; z-index: 1; }
+/* While it flies, the covers at both ends sit out, so there is only ever one. */
+.cover-flying .book-reading .cover, .cover-flying .meeting .cover:not(.cover-flight) { visibility: hidden; }
 .meeting-body :focus-visible { outline: 2px solid var(--m-gold); outline-offset: 2px; }
 .mt-top { display: flex; align-items: center; justify-content: space-between; padding: max(10px, env(safe-area-inset-top)) 8px 0; }
 .mt-back {
@@ -1963,7 +1972,8 @@ html.theme-fade::view-transition-new(root) {
 .mt-empty-text { margin: 10px 0 24px; font-size: 16px; line-height: 1.5; color: var(--m-ink-2); }
 
 @media (prefers-reduced-motion: reduce) {
-  .meeting, .meeting.closing { transition: opacity 150ms ease !important; transform: none !important; }
+  .meeting, .meeting.closing { transition: background-color 150ms ease !important; }
+  .meeting-body, .meeting.closing .meeting-body, .meeting.leaving .meeting-body { transition: opacity 150ms ease !important; }
   .mq, .mq.on, .mq-open, .mq-close, .mq-text, .mq-by { transition: opacity 150ms ease !important; transform: none !important; filter: none !important; }
   .mt-btn, .mt-back, .mt-plan, .mdeck-arrow { transition: none; }
   .mt-btn:active, .mt-back:active, .mt-plan:active, .mdeck-arrow:active { transform: none; }
