@@ -2542,3 +2542,28 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .mt-extras.pf-cal { padding: 0; }
 .pf-page .mdeck, .pf-page .mt-extras.pf-rsvp, .pf-page > section, .pf-page .mt-stackwrap { margin-left: -16px; margin-right: -16px; }
 .pf-page .mt-card { margin-left: -4px; margin-right: -4px; }
+
+/* G: quiet card, calendar as a corner icon, RSVP outside */
+.pg-card { position: relative; }
+.pg-corner { position: absolute; top: 14px; right: 14px; }
+.pg-corner .cal-btn.pg-calicon { width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; border-radius: 12px; border: 1px solid var(--m-edge); background: none; color: var(--m-ink-2); font-size: 0; gap: 0; }
+.pg-corner .cal-btn.pg-calicon svg { color: var(--m-ink-2); }
+.pg-rsvp { padding: 18px 20px 4px; }
+.pg-rsvp .rsvp, .pi-rsvp .rsvp { margin: 0; padding: 0; background: none; box-shadow: none; }
+.pg-rsvp .rsvp-label, .pi-rsvp .rsvp-label, .ph-card .rsvp-label { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--m-ink-3); }
+.pg-rsvp .rsvp-btn, .pi-rsvp .rsvp-btn, .ph-card .rsvp-btn { color: var(--m-ink); background: transparent; border: 1px solid var(--m-edge); font-weight: 600; }
+.pg-rsvp .rsvp-btn[aria-pressed="true"], .pi-rsvp .rsvp-btn[aria-pressed="true"], .ph-card .rsvp-btn[aria-pressed="true"] { background: var(--m-gold-faint); border-color: var(--m-gold); }
+.pg-rsvp .rsvp-counts, .pi-rsvp .rsvp-counts, .ph-card .rsvp-counts { color: var(--m-ink-3); }
+
+/* H: the card asks */
+.ph-q { margin: 10px 0 0; font-family: var(--serif); font-size: 30px; font-weight: 600; line-height: 1.1; color: var(--m-head); }
+.ph-card .rsvp { margin: 16px 0 0; padding: 0; background: none; box-shadow: none; }
+.mt-extras.ph-cal { padding: 4px 16px 0; }
+.ph-cal .cal-btn { background: none !important; box-shadow: none !important; min-height: 44px !important; padding: 0 4px !important; }
+
+/* I: no card */
+.pi-hero { padding: 20px 20px 4px; }
+.pi-hero .pe-date { font-size: 40px; }
+.mt-extras.pi-cal { padding: 8px 0 0; margin-left: -4px; }
+.pi-cal .cal-btn { background: none !important; box-shadow: none !important; min-height: 40px !important; padding: 0 4px !important; color: var(--m-ink-2) !important; }
+.pi-rsvp { padding: 24px 20px 0; }

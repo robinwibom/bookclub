@@ -1930,7 +1930,7 @@ function renderMeeting() {
 // it; once shown it is a deck, one quote at a time.
 /* ---------- PROTOTYPE: meeting screen layouts (throwaway, never merge) ---------- */
 // ?variant=A|B|C|D picks a layout; the bar at the bottom and ← → cycle them.
-const PROTO_VARIANTS = [["A", "Today's screen"], ["B", "Timeline"], ["C", "Pager"], ["D", "Invitation"], ["E", "Tabs + invitation"], ["F", "Date rail"]];
+const PROTO_VARIANTS = [["A", "Today's screen"], ["B", "Timeline"], ["C", "Pager"], ["D", "Invitation"], ["E", "Tabs + invitation"], ["F", "Date rail"], ["G", "E, quiet card"], ["H", "E, card asks"], ["I", "E, no card"]];
 let protoV = (new URLSearchParams(location.search).get("variant") || "A").toUpperCase();
 if (!PROTO_VARIANTS.some(([k]) => k === protoV)) protoV = "A";
 function protoGo(dir) {
@@ -2074,6 +2074,44 @@ function renderMeetingProto(v, { book, list, sel, plan, top }) {
         rsvp ? el("div", { class: "mt-extras pf-rsvp" }, rsvp) : null);
       meetingBody.replaceChildren(top(change), el("div", { class: "pf-head" }, small, protoTabs(list, sel, plan, { rail: true })), page);
     }
+    protoSwipe(page, sel);
+  } else if (v === "G" || v === "H" || v === "I") {
+    // E with less in the top card. G: only when and what; I: no card at all; H: the card is the question.
+    const when = new Date(m.meets_at);
+    const ex = extras();
+    const rsvp = ex.find((n) => n.classList?.contains("rsvp"));
+    const cal = ex.find((n) => !n.classList?.contains("rsvp"));
+    const small = el("button", { class: "pe-book", type: "button", "data-key": "meet-book", onclick: () => swapScreens("book") },
+      coverNode(book.cover_url, book.title, "cover mt-cover"), el("span", { text: book.title }), chevronIcon());
+    const label = el("p", { class: "mt-label mt-gold", text: protoWhenLabel(m) });
+    const date = el("h1", { id: "meeting-title", class: "pe-date", text: meetDate.format(when) });
+    const sub = el("p", { class: "pd-sub", text: `${meetTime.format(when)} · ${meetRange(m, sel, list)}` });
+    let page;
+    if (v === "G") {
+      const calIcon = cal ? cal.querySelector('[data-key="cal-one"]') : null;
+      calIcon?.classList.add("pg-calicon"); calIcon?.setAttribute("aria-label", "Add to calendar");
+      page = el("div", { class: "mt-main pe-page pg" },
+        el("section", { class: "pd-card pe-card pg-card" }, calIcon ? el("div", { class: "pg-corner" }, calIcon) : null, label, date, sub),
+        rsvp ? el("div", { class: "pg-rsvp" }, rsvp) : null,
+        ...askBlocks(m, today, past, plan));
+    } else if (v === "H") {
+      rsvp?.querySelector(".rsvp-label")?.remove();
+      page = el("div", { class: "mt-main pe-page ph" },
+        el("section", { class: "pd-card pe-card ph-card" },
+          el("p", { class: "mt-label mt-gold", text: `${protoWhenLabel(m)} · ${meetTime.format(when)}` }),
+          el("h1", { id: "meeting-title", class: "ph-q", text: rsvp ? "Can you come?" : meetDate.format(when) }),
+          el("p", { class: "pd-sub", text: meetRange(m, sel, list) }),
+          rsvp || null),
+        cal ? el("div", { class: "mt-extras ph-cal" }, cal) : null,
+        ...askBlocks(m, today, past, plan));
+    } else {
+      page = el("div", { class: "mt-main pe-page pi" },
+        el("div", { class: "pi-hero" }, label, date, sub,
+          cal ? el("div", { class: "mt-extras pi-cal" }, cal) : null),
+        ...askBlocks(m, today, past, plan),
+        rsvp ? el("div", { class: "pi-rsvp" }, rsvp) : null);
+    }
+    meetingBody.replaceChildren(top(change), small, protoTabs(list, sel, plan), page);
     protoSwipe(page, sel);
   } else {
     // Invitation: one card says when, where in the book, and asks if you're coming.
