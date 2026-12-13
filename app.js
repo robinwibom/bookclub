@@ -18,6 +18,9 @@ const skeletons = Object.fromEntries(["reading", "board"].map((id) => [id, [...b
 const state = {
   me: null,          // this browser's anonymous user id
   account: null,     // this browser's account id, once it has joined or started a club
+  isAdmin: undefined,  // whether this account is the service admin, asked once for Profile
+  adminUntil: 0,       // until when the Admin screen stays open after the PIN was re-entered (ms)
+  pinChecked: false,   // whether a temporary PIN has been looked for since this account appeared
   username: undefined, // your own username, loaded once for Profile (null: none yet)
   profile: { colour: null, photo: null }, // your own avatar: a chosen colour (null: picked from your id) and a photo URL
   clubs: [],         // every club this account is in (my_clubs), with your name and role there
@@ -387,7 +390,9 @@ function render() {
   // Suggestions in the order chosen above the board. Rankings stay private, so they never set the order.
   const sorted = sortSuggestions(suggestions());
   const nodes = sorted.map((book) =>
-    state.formOpen && state.editingId === book.id ? formCard : card(book, rankOf.get(book.id) || 0, readers.get(book.id) || 0));
+    state.formOpen && state.editingId === book.id ? formCard : cardFor(book, rankOf.get(book.id) || 0, readers.get(book.id) || 0));
+  const shown = new Set(sorted.map((b) => b.id));
+  for (const id of cardCache.keys()) if (!shown.has(id)) cardCache.delete(id);
   if (state.formOpen && !state.editingId) nodes.unshift(formCard);
   else if (state.canWrite) nodes.unshift(addCard());
   placeNodes($("board"), nodes);
@@ -569,6 +574,34 @@ function bookText(book, { pitch = true } = {}) {
   ];
 }
 
+// A card that hasn't changed is the same element on the next redraw, so the browser
+// keeps its remembered height (see content-visibility on .board > .book). A new
+// element reads as one card high until it is seen, and the page jumps under you
+// every time a tap redraws the board. The rank badge is the one part that changes
+// on its own, so it is updated in place.
+const cardCache = new Map();
+function cardFor(book, rank, readCount) {
+  const sig = JSON.stringify([book, readCount, state.canWrite, isMine(book)]);
+  const hit = cardCache.get(book.id);
+  if (hit?.sig === sig) {
+    syncRank(hit.node, book, rank);
+    return hit.node;
+  }
+  const node = card(book, rank, readCount);
+  cardCache.set(book.id, { sig, node });
+  return node;
+}
+
+function syncRank(node, book, rank) {
+  const btn = node.querySelector(".rank-btn");
+  if (!btn || Number(btn.dataset.rank || 0) === rank) return;
+  btn.dataset.rank = rank || "";
+  btn.classList.toggle("ranked", !!rank);
+  btn.title = rank ? `Number ${rank} in your top 3` : "Add to your top 3";
+  btn.setAttribute("aria-label", rank ? `Number ${rank} in your top 3: ${book.title}. Open your top 3.` : `Add ${book.title} to your top 3`);
+  btn.querySelector(".count").textContent = rank ? String(rank) : "+";
+}
+
 function card(book, rank, readCount) {
   // The whole card opens the details sheet. The rank button sits
   // above that layer, so tapping it never opens the sheet.
@@ -586,9 +619,11 @@ function card(book, rank, readCount) {
         class: "rank-btn" + (rank ? " ranked" : ""),
         type: "button",
         "data-key": `rank-${book.id}`,
+        "data-rank": rank || "",
         "aria-label": rank ? `Number ${rank} in your top 3: ${book.title}. Open your top 3.` : `Add ${book.title} to your top 3`,
         title: rank ? `Number ${rank} in your top 3` : "Add to your top 3",
-        onclick: () => (rank ? openRankSheet() : addToRanking(book.id)),
+        // Reads the badge as it is now: the card outlives the rank it was drawn with.
+        onclick: (e) => (e.currentTarget.dataset.rank ? openRankSheet() : addToRanking(book.id)),
       }, el("span", { class: "count", text: rank ? String(rank) : "+" }))
     : null;
 
@@ -678,7 +713,7 @@ function bottomSheet(dialog, gripId, closeId, onClosed, onClosing, canClose) {
   let start = null;
   const grip = byId(gripId);
   grip.addEventListener("pointerdown", (e) => {
-    if (!matchMedia("(max-width: 719px)").matches || e.target.closest("button")) return;
+    if (!matchMedia("(max-width: 719px)").matches || e.target.closest("button, .sheet-more")) return;
     start = { y: e.clientY, t: performance.now() };
     grip.setPointerCapture(e.pointerId);
     dialog.classList.add("dragging");
@@ -712,6 +747,7 @@ const sheet = bottomSheet(byId("sheet"), "sheet-grip", "sheet-close", () => {
   state.sheetPrompt = false;
   stopFinishHold();
   sheetMenuOpen = false;
+  setSheetMore(null);
   finishDone = false;
   state.meetView = null;
   state.meetSel = null;
@@ -719,6 +755,13 @@ const sheet = bottomSheet(byId("sheet"), "sheet-grip", "sheet-close", () => {
 });
 const sheetEl = byId("sheet");
 let sheetArmedRemove = false;
+
+// The corner "⋯" lives in the sheet's header, not in the content. The content
+// slides when you flip between books, and a transformed parent would carry the
+// button along with it. Here it stays put beside the close button.
+const sheetMoreSlot = el("div", { class: "sheet-more-slot" });
+byId("sheet-grip").append(sheetMoreSlot);
+const setSheetMore = (node) => sheetMoreSlot.replaceChildren(...(node ? [node] : []));
 
 function openSheet(id, { prompt = false } = {}) {
   state.sheetId = id;
@@ -728,8 +771,10 @@ function openSheet(id, { prompt = false } = {}) {
   sheetMenuOpen = false;
   revealPending = null;
   readersReveal = "rise";
+  sheetEl.style.removeProperty("--browse-h");
   renderSheet();
   sheet.show();
+  fitBrowseHeight();
   fitAbout();
   sheetEl.querySelector('[data-key="sheet-rank"], [data-key="rate-stars"], [data-key="finish-hold"]')?.focus({ preventScroll: true });
 }
@@ -755,7 +800,7 @@ function renderSheet() {
   if (!book) { if (sheet.open) closeSheet(); return; }
   syncBrowse(book);
   if (book.status === "read") { renderReadSheet(book); return; }
-  if (book.status === "reading") { renderReadingSheet(book); return; }
+  if (book.status === "reading") { setSheetMore(null); renderReadingSheet(book); return; }
 
   const { rankOf, readers, iRead } = tallies();
   const rank = rankOf.get(book.id) || 0;
@@ -798,8 +843,8 @@ function renderSheet() {
   const pages = pagesText(book.pages);
 
   // replaceChildren would print a null child as the word "null", so drop empty parts first.
+  setSheetMore(more);
   byId("sheet-body").replaceChildren(...[
-    more,
     el("div", { class: "sheet-head" },
       coverWithReaders(book, readCount, "cover cover-lg sheet-cover", takeReadersReveal()),
       el("div", { class: "sheet-meta" },
@@ -842,13 +887,39 @@ function aboutBook(book, { lines = 0 } = {}) {
         aboutOpenFor = open ? null : book.id;
         // Grow or shrink in place: the sheet's edge glides instead of jumping.
         const from = sheetEl.offsetHeight;
+        // Flipping between books, the sheet keeps its set height; it only grows when this text needs more room.
+        const fixed = parseFloat(sheetEl.style.getPropertyValue("--browse-h"));
+        if (fixed) sheetEl.style.removeProperty("--browse-h");
         renderSheet();
+        // Opening grows it if needed; closing returns it to the height every book shares.
+        if (fixed) sheetEl.style.setProperty("--browse-h", open ? `${sheetEl.dataset.baseH}px` : `${Math.max(fixed, sheetEl.offsetHeight)}px`);
         const to = sheetEl.offsetHeight;
         if (!reduceMotion.matches && Math.abs(to - from) > 1) {
           sheetEl.animate({ height: [`${from}px`, `${to}px`] }, { duration: 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
         }
       } }, open ? "Show less" : "Show more") : null,
   );
+}
+
+// While you flip between suggestions on a phone the sheet keeps one height, the tallest of them,
+// and the buttons sit at its bottom. Then the arrows at the top stay where the thumb is, instead
+// of moving with each book's amount of text. (Desktop has room to let the height follow the
+// book; there the top edge is fixed instead, see style.css.) Measured by drawing every book once,
+// right after the sheet is shown and before anything is painted.
+function fitBrowseHeight() {
+  if (browseNav.hidden) return;
+  const keep = state.sheetId;
+  let tallest = 0;
+  for (const id of boardOrder()) {
+    state.sheetId = id;
+    renderSheet();
+    tallest = Math.max(tallest, sheetEl.offsetHeight);
+  }
+  state.sheetId = keep;
+  readersReveal = "rise";
+  renderSheet();
+  sheetEl.dataset.baseH = tallest;
+  sheetEl.style.setProperty("--browse-h", `${tallest}px`);
 }
 
 // A clamped description that already fits needs no "Show more". Only measurable
@@ -893,6 +964,7 @@ function syncBrowse(book) {
   const order = book.status === "suggested" ? boardOrder() : [];
   const i = order.indexOf(book.id);
   browseNav.hidden = i < 0 || order.length < 2;
+  sheetEl.classList.toggle("browsing", !browseNav.hidden);
   if (browseNav.hidden) return;
   browseCount.textContent = `${i + 1} of ${order.length}`;
   browsePrev.disabled = i === 0;
@@ -925,7 +997,11 @@ function slideSheetContent(dir, change, fromX = 0) {
     ghost.classList.add("browse-ghost");
     ghost.setAttribute("aria-hidden", "true");
     ghost.inert = true;
-    Object.assign(ghost.style, { top: `${body.offsetTop}px`, width: `${body.offsetWidth}px`, height: `${body.offsetHeight}px` });
+    // Held where it was, like the content that replaces it, so only the sheet's edge moves: pinned to the
+    // bottom, or to the top when flipping on desktop, where the sheet hangs from a fixed top edge.
+    Object.assign(ghost.style, { width: `${body.offsetWidth}px`, height: `${body.offsetHeight}px` });
+    if (hangsFromTop()) ghost.style.top = `${body.offsetTop}px`;
+    else ghost.style.bottom = "0";
     sheetEl.append(ghost);
     ghost.scrollTop = body.scrollTop;
   }
@@ -953,8 +1029,27 @@ function slideSheetContent(dir, change, fromX = 0) {
     { opacity: 0, offset: 0.12 },
     { transform: "none", opacity: 1 },
   ], { ...timing, delay: 60, fill: "backwards" });
-  if (Math.abs(toH - fromH) > 1) sheetEl.animate({ height: [`${fromH}px`, `${toH}px`] }, timing);
+  if (Math.abs(toH - fromH) > 1) glideSheetEdge(fromH, toH, timing);
   return true;
+}
+
+// The sheet's edge glides to the new height while the content stays where it
+// will end up, pinned to the bottom: the buttons never move, and the header
+// rides the edge. Without this the new content hangs from the top of a box
+// that is still the old size, so everything below the title (the buttons
+// above all) starts off in the wrong place and slides in.
+const phoneSheet = matchMedia("(max-width: 719px)");
+// Flipping between suggestions on desktop: the top edge stays put and the content hangs from it.
+const hangsFromTop = () => !phoneSheet.matches && sheetEl.classList.contains("browsing");
+function glideSheetEdge(from, to, timing) {
+  const anim = sheetEl.animate({ height: [`${from}px`, `${to}px`] }, timing);
+  if (hangsFromTop()) return;
+  // Taller than the sheet may grow, the content scrolls inside it, so there is no bottom to pin to.
+  const most = parseFloat(getComputedStyle(sheetEl).maxHeight);
+  if (!(Math.max(from, to) < most - 1)) return;
+  sheetEl.classList.add("gliding");
+  const done = () => sheetEl.classList.remove("gliding");
+  anim.finished.then(done, done);
 }
 
 // A change inside one view (a section opening or closing): the sheet eases to
@@ -2465,9 +2560,9 @@ function renderReadSheet(book) {
   // so they sit behind a quiet corner button instead of on the sheet itself.
   const more = state.canWrite && !prompt && (isModerator() || canEdit(book)) ? readMenu(book) : null;
 
+  setSheetMore(more);
   byId("sheet-body").replaceChildren(...[
-    more,
-    el("div", { class: "sheet-head read-head" },
+    el("div", { class: "sheet-head read-head" + (more ? " has-more" : "") },
       // "Read by" helps pick a book few have read, so a read book's cover goes without it.
       coverNode(book.cover_url, book.title, "cover cover-lg sheet-cover"),
       el("div", { class: "sheet-meta" },
@@ -3424,6 +3519,11 @@ async function loadClubs() {
   if (error) throw error;
   rememberClubs(data);
   applyClubs(data);
+  // A temporary PIN from the admin has to be replaced, also when the page is reopened later.
+  if (state.account && !state.pinChecked) {
+    state.pinChecked = true;
+    db.rpc("must_change_pin").then(({ data: must }) => { if (must === true) openForcedPin(); });
+  }
 }
 
 function applyClubs(data) {
@@ -3596,6 +3696,7 @@ function clearClub() {
   renderedSig = null;
   freshSeen = false;
   coverKeep.clear();
+  cardCache.clear();
   state.books = [];
   state.marks = [];
   state.member = null;
@@ -3743,6 +3844,7 @@ function renderFlow() {
   const ok = byId("join-ok");
   joinMessage("");
   byId("join-cancel").textContent = "Cancel";
+  byId("join-cancel").hidden = false;
   if (f.mode === "code") {
     title.textContent = "Join a club";
     ok.textContent = "Continue";
@@ -3799,10 +3901,25 @@ function renderFlow() {
     ok.textContent = "Done";
     byId("join-cancel").textContent = "Skip";
     body.replaceChildren(field(`What should ${f.clubName} call you?`, nameInput("join-name", f.myName || "")));
+  } else if (f.mode === "forgot") {
+    title.textContent = "Forgot your PIN?";
+    ok.textContent = "Ask my organisers";
+    body.replaceChildren(field("Username", usernameInput("join-username")));
+    joinMessage("We ask the organisers of your clubs to check it's you. Once one confirms, the admin sends you a temporary PIN.");
+  } else if (f.mode === "forgot-sent") {
+    title.textContent = "Forgot your PIN?";
+    ok.textContent = "Done";
+    byId("join-cancel").hidden = true;
+    body.replaceChildren(el("p", { class: "join-msg forgot-sent", text: "If that account exists, its organisers have been asked. Once one confirms it's you, the admin sends you a temporary PIN, and you choose your own when you sign in." }));
   } else {
     title.textContent = "Welcome back";
     ok.textContent = "Sign in";
-    body.replaceChildren(field("Username", usernameInput("join-username")), field("4-digit PIN", pinInput("join-pin")));
+    body.replaceChildren(field("Username", usernameInput("join-username")), field("4-digit PIN", pinInput("join-pin")),
+      el("button", { class: "btn btn-quiet", type: "button", "data-key": "join-forgot", onclick: () => {
+        flow = { mode: "forgot" };
+        renderFlow();
+        joinEl.querySelector("input")?.focus();
+      } }, "Forgot PIN?"));
     joinMessage("Your username, not the name you go by in a club. It's in Profile on a phone you're already signed in on.");
   }
 }
@@ -3811,14 +3928,16 @@ async function openJoinFlow(mode, { code = "" } = {}) {
   flow = { mode, code, colour: CLUB_COLOURS[1], symbol: "book" };
   if (mode === "invite") {
     const ok = await loadPreview(code);
-    if (!ok) { flow.mode = "code"; renderFlow(); joinMessage("That invite doesn't work anymore. Ask for a new link.", true); }
+    if (!ok) { flow.mode = "code"; renderFlow(); joinMessage(previewLimited ? FLOW_ERRORS.RATE_LIMITED : "That invite doesn't work anymore. Ask for a new link.", true); }
   } else renderFlow();
   if (!joinEl.open) joinEl.showModal();
   joinEl.querySelector("input")?.focus();
 }
 
+let previewLimited = false; // the last invite lookup was refused for too many wrong codes
 async function loadPreview(code) {
   const { data, error } = await db.rpc("club_preview", { p_code: code });
+  previewLimited = /RATE_LIMITED/.test(error?.message || "");
   if (error || !data) return false;
   flow.mode = "invite";
   flow.code = code;
@@ -3844,12 +3963,18 @@ joinEl.addEventListener("close", () => {
   openClubBySlug(slug);
 });
 
+// How long a PIN lock lasts: 15 minutes, then 1 hour, then 24 hours.
+const lockedText = (min) => {
+  const t = !min ? "a while" : min >= 1440 ? "24 hours" : min > 60 ? `${Math.ceil(min / 60)} hours` : min === 60 ? "1 hour" : `${min} minutes`;
+  return `Too many wrong PINs. Wait ${t} and try again.`;
+};
 const FLOW_ERRORS = {
   NAME_TAKEN: "Unfortunately, that name is taken.",
   WRONG_USERNAME_OR_PIN: "That username and PIN don't match. Check both and try again.",
   USERNAME_TAKEN: "That username is taken. Try another.",
   BAD_USERNAME: "A username is 3 to 20 characters: letters, numbers, dots, dashes and underscores.",
-  LOCKED: "Too many wrong PINs. Wait 15 minutes and try again.",
+  LOCKED: "Too many wrong PINs. Wait a while and try again.",
+  RATE_LIMITED: "Too many tries from this phone. Wait a few minutes and try again.",
   BAD_NAME: "Names can be up to 30 characters.",
   BAD_YOUR_NAME: "Your name can be up to 30 characters.",
   BAD_PIN: "The PIN needs exactly 4 digits.",
@@ -3872,11 +3997,22 @@ byId("join-form").addEventListener("submit", async (e) => {
     btn.disabled = true;
     const ok = await loadPreview(code);
     btn.disabled = false;
-    if (!ok) joinMessage(FLOW_ERRORS.BAD_CODE, true);
+    if (!ok) joinMessage(previewLimited ? FLOW_ERRORS.RATE_LIMITED : FLOW_ERRORS.BAD_CODE, true);
     else joinEl.querySelector("input")?.focus();
     return;
   }
   if (f.mode === "invite" && f.preview.member) { joinEl.close(); await openClubBySlug(f.preview.slug); return; }
+  if (f.mode === "forgot") {
+    if (!USERNAME_RE.test(username)) { joinMessage(FLOW_ERRORS.BAD_USERNAME, true); byId("join-username").focus(); return; }
+    btn.disabled = true;
+    const { data, error } = await db.rpc("request_pin_reset", { p_username: username });
+    btn.disabled = false;
+    if (error || !data?.ok) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
+    flow = { mode: "forgot-sent" };
+    renderFlow();
+    return;
+  }
+  if (f.mode === "forgot-sent") { afterJoin = null; joinEl.close(); return; }
   if (f.mode === "yourname") {
     const name = val("join-name");
     if (!name) { joinMessage("Add your name first.", true); byId("join-name").focus(); return; }
@@ -3902,7 +4038,7 @@ byId("join-form").addEventListener("submit", async (e) => {
     : await db.rpc("claim_member", { p_username: username, p_pin: pin });
   btn.disabled = false;
   if (error || !data) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
-  if (!data.ok) { joinMessage(FLOW_ERRORS[data.error] || "Something went wrong. Try again.", true); return; }
+  if (!data.ok) { joinMessage(data.error === "LOCKED" ? lockedText(data.minutes) : FLOW_ERRORS[data.error] || "Something went wrong. Try again.", true); return; }
   if (f.mode === "create" && state.account) {
     // On to the second screen: the club is made, now your name in it.
     await loadClubs().catch(() => {});
@@ -3915,6 +4051,7 @@ byId("join-form").addEventListener("submit", async (e) => {
   joinEl.close();
   flow = null;
   await loadClubs().catch(() => {});
+  if (data.must_change_pin) { state.pinChecked = true; openForcedPin(); }
   if (data.slug) await openClubBySlug(data.slug);
   else if (state.club) await load().catch(() => {});
   const action = afterJoin;
@@ -4103,7 +4240,7 @@ const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   return false;
 });
 const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", organiser: "Organiser" };
-const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", invite: "menu", crop: "settings" };
+const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", invite: "menu", crop: "settings", admin: "profile" };
 let clubTab = "profile";
 let crop = null; // the photo being framed in Club settings, see openCrop
 let clubMembers = [];
@@ -4115,7 +4252,7 @@ function setClubTab(tab) {
   if (tab !== "crop" && crop) { crop.done(); crop = null; }
   clubTab = tab;
   byId("club-title").textContent = {
-    profile: "Profile", menu: state.club?.name || "", members: "Members", history: "History", settings: "Club settings", invite: "Invite",
+    profile: "Profile", admin: "Admin", menu: state.club?.name || "", members: "Members", history: "History", settings: "Club settings", invite: "Invite",
     crop: crop?.key === "badge" ? "Badge photo" : "Banner photo",
   }[tab];
   byId("club-back").hidden = !TAB_PARENT[tab];
@@ -4150,6 +4287,7 @@ function goTo(tab) {
     byId("club-body").replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
     (tab === "members" ? loadMembers() : loadHistory());
   } else if (tab === "invite") renderInvite();
+  else if (tab === "admin") renderAdmin();
   else if (tab === "settings") { clubDraft = null; renderSettings(); }
   byId("club-back").focus({ preventScroll: true });
 }
@@ -4263,7 +4401,7 @@ function renderProfile() {
     if (error || !data?.ok) {
       pinSave.disabled = false;
       say(pinMsg, data?.error === "WRONG_PIN" ? "That's not your current PIN."
-        : data?.error === "LOCKED" ? "Too many wrong PINs. Wait 15 minutes and try again." : "Couldn't save. Try again.", true);
+        : data?.error === "LOCKED" ? lockedText(data.minutes) : "Couldn't save. Try again.", true);
       return;
     }
     oldPin.value = ""; newPin.value = "";
@@ -4275,6 +4413,11 @@ function renderProfile() {
   const usernameText = el("span", { class: "profile-username", text: state.username || "" });
   if (state.username === undefined) {
     db.rpc("my_username").then(({ data }) => { state.username = data || null; usernameText.textContent = state.username || ""; });
+  }
+
+  if (state.isAdmin === undefined) {
+    state.isAdmin = false;
+    db.rpc("is_admin").then(({ data }) => { if (data === true) { state.isAdmin = true; if (clubTab === "profile" && !state.club) renderProfile(); } });
   }
 
   byId("club-body").replaceChildren(...[
@@ -4290,6 +4433,7 @@ function renderProfile() {
       el("span", { class: "member-label", text: "PIN" }),
       pinOpen ? el("div", { class: "member-pin settle-in" }, oldPin, newPin, pinSave) : pinOpenBtn,
       pinOpen ? pinMsg : null),
+    state.isAdmin ? el("div", { class: "club-navs" }, navRow("admin", "Admin", ICONS.person)) : null,
     el("div", { class: "club-foot" },
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "log-out", onclick: logOut }, "Log out")),
   ].filter(Boolean));
@@ -4450,11 +4594,195 @@ async function logOut() {
   clubSheet.close();
   state.account = null;
   state.username = undefined;
+  state.isAdmin = undefined;
+  state.adminUntil = 0;
+  state.pinChecked = false;
   state.profile = { colour: null, photo: null };
   state.clubs = [];
   goHome();
   toast("Logged out");
 }
+
+/* Admin: the service owner's own screen. It asks for the PIN again and then stays open for
+   15 minutes; the database checks that too, so this screen is only a view. It never shows PINs,
+   picks or ratings. A new PIN is shown once and the person has to replace it when they sign in. */
+const ADMIN_OPEN_MS = 14 * 60 * 1000;
+let adminRequests = [];
+let adminFound = null; // { username, created_at, clubs } for the account just looked up
+let adminTemp = null;  // { username, pin }: a reset PIN, shown once
+const dayShort = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+// Two taps for anything that can't be taken back: the first only asks.
+function armButton(label, sure, action, key) {
+  const b = el("button", { class: "btn", type: "button", "data-key": key }, label);
+  let timer = 0;
+  b.addEventListener("click", async () => {
+    if (!b.classList.contains("armed")) {
+      b.classList.add("armed");
+      b.textContent = sure;
+      timer = setTimeout(() => { b.classList.remove("armed"); b.textContent = label; }, 4000);
+      return;
+    }
+    clearTimeout(timer);
+    b.disabled = true;
+    await action();
+    b.disabled = false;
+  });
+  return b;
+}
+
+async function adminCall(name, args) {
+  const { data, error } = await db.rpc(name, args);
+  if (error) {
+    if (/NOT_UNLOCKED/.test(error.message || "")) { state.adminUntil = 0; renderAdmin(); }
+    return { data: null, error };
+  }
+  return { data, error: null };
+}
+
+async function renderAdmin() {
+  if (clubTab !== "admin") return;
+  if (Date.now() >= state.adminUntil) { renderAdminLock(); return; }
+  if (!adminRequests.loaded) {
+    byId("club-body").replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
+    const { data } = await adminCall("admin_requests");
+    if (clubTab !== "admin" || Date.now() >= state.adminUntil) return;
+    adminRequests = Object.assign(data || [], { loaded: true });
+  }
+  const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  const reset = async (username) => {
+    const { data } = await adminCall("admin_reset_pin", { p_username: username });
+    if (!data?.ok) { say(msg, "Couldn't reset that PIN. Try again.", true); return; }
+    adminTemp = { username, pin: data.pin };
+    adminRequests = Object.assign(adminRequests.filter((r) => r.username !== username), { loaded: true });
+    renderAdmin();
+  };
+  const find = el("input", { id: "admin-find", maxlength: "20", autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "username", "aria-label": "Username" });
+  find.addEventListener("input", () => { find.value = find.value.toLowerCase().replace(/[^a-z0-9._-]/g, ""); });
+  const findBtn = el("button", { class: "btn btn-primary", type: "button", "data-key": "admin-find-go" }, "Find");
+  const doFind = async () => {
+    if (!find.value) return;
+    findBtn.disabled = true;
+    const { data } = await adminCall("admin_find", { p_username: find.value });
+    findBtn.disabled = false;
+    if (!data) { say(msg, "Couldn't look that up. Try again.", true); return; }
+    if (!data.ok) { adminFound = null; await renderAdmin(); say(byId("admin-msg"), "No account has that username.", true); return; }
+    adminFound = data;
+    renderAdmin();
+  };
+  findBtn.addEventListener("click", doFind);
+  find.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doFind(); } });
+
+  const parts = [];
+  if (adminTemp) {
+    parts.push(el("div", { class: "admin-card admin-temp-card settle-in" },
+      el("span", { class: "member-label", text: `New PIN for ${adminTemp.username}` }),
+      el("span", { class: "admin-temp", text: adminTemp.pin }),
+      el("p", { class: "join-msg profile-note", text: "Shown once. Tell them this PIN. They choose their own when they sign in." }),
+      el("button", { class: "btn btn-primary", type: "button", "data-key": "admin-temp-done", onclick: () => { adminTemp = null; renderAdmin(); } }, "Done")));
+  }
+  parts.push(el("div", { class: "member-field" },
+    el("span", { class: "member-label", text: "Asked for a new PIN" }),
+    adminRequests.length
+      ? el("ul", { class: "admin-list" }, ...adminRequests.map((r) => el("li", { class: "admin-row" },
+          el("span", { class: "admin-row-text" }, el("strong", { text: r.username }),
+            el("span", { class: "admin-sub", text: `${r.status === "confirmed" ? "An organiser confirmed" : "No organiser can confirm"} · ${dayShort.format(new Date(r.at))}` })),
+          armButton("New PIN", "Sure?", () => reset(r.username), `admin-reset-${r.username}`))))
+      : el("p", { class: "join-msg profile-note", text: "No one is waiting." })));
+  parts.push(el("div", { class: "member-field" },
+    el("span", { class: "member-label", text: "Find an account" }),
+    el("div", { class: "field-inline" }, find, findBtn),
+    el("p", { id: "admin-msg", class: "join-msg profile-msg", "aria-live": "polite" })));
+  if (adminFound) {
+    const a = adminFound;
+    const rename = el("input", { maxlength: "20", autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "new username", "aria-label": "New username" });
+    rename.addEventListener("input", () => { rename.value = rename.value.toLowerCase().replace(/[^a-z0-9._-]/g, ""); });
+    const renameBtn = el("button", { class: "btn", type: "button", "data-key": "admin-rename" }, "Rename");
+    const renameMsg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+    renameBtn.addEventListener("click", async () => {
+      if (!USERNAME_RE.test(rename.value)) { say(renameMsg, FLOW_ERRORS.BAD_USERNAME, true); return; }
+      renameBtn.disabled = true;
+      const { data } = await adminCall("admin_rename_username", { p_username: a.username, p_new: rename.value });
+      renameBtn.disabled = false;
+      if (!data?.ok) { say(renameMsg, data?.error === "USERNAME_TAKEN" ? FLOW_ERRORS.USERNAME_TAKEN : data?.error === "BAD_USERNAME" ? FLOW_ERRORS.BAD_USERNAME : "Couldn't rename. Try again.", true); return; }
+      adminFound = { ...a, username: data.username };
+      adminRequests = [];
+      renderAdmin();
+    });
+    parts.push(el("div", { class: "admin-card" },
+      el("strong", { class: "admin-name", text: a.username }),
+      el("span", { class: "admin-sub", text: `Joined ${dayShort.format(new Date(a.created_at))}` }),
+      a.clubs.length
+        ? el("ul", { class: "admin-list" }, ...a.clubs.map((c) => el("li", { class: "admin-club" },
+            el("span", { text: c.club }), el("span", { class: "admin-sub", text: `${c.name} · ${ROLE_NAMES[c.role] || c.role}` }))))
+        : el("p", { class: "join-msg profile-note", text: "Not in any club." }),
+      armButton("New PIN", "Sure?", () => reset(a.username), "admin-reset-found"),
+      el("div", { class: "field-inline" }, rename, renameBtn), renameMsg));
+  }
+  parts.push(msg);
+  parts.push(el("div", { class: "club-foot" },
+    el("button", { class: "btn btn-quiet", type: "button", "data-key": "admin-lock", onclick: () => { state.adminUntil = 0; adminFound = null; adminTemp = null; adminRequests = []; renderAdmin(); } }, "Lock")));
+  byId("club-body").replaceChildren(...parts);
+}
+
+function renderAdminLock() {
+  const pin = el("input", { id: "admin-pin", inputmode: "numeric", pattern: "[0-9]*", maxlength: "4", autocomplete: "off", placeholder: "••••", "aria-label": "Your PIN", class: "pin-input" });
+  pin.addEventListener("input", () => { pin.value = pin.value.replace(/\D/g, "").slice(0, 4); });
+  const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  const go = el("button", { class: "btn btn-primary", type: "button", "data-key": "admin-open" }, "Open");
+  const open = async () => {
+    if (!/^\d{4}$/.test(pin.value)) { say(msg, "Your PIN has 4 digits.", true); return; }
+    go.disabled = true;
+    const { data, error } = await db.rpc("admin_unlock", { p_pin: pin.value });
+    go.disabled = false;
+    if (error || !data?.ok) {
+      say(msg, data?.error === "WRONG_PIN" ? "That's not your PIN." : data?.error === "LOCKED" ? lockedText(data.minutes) : "Couldn't open Admin.", true);
+      return;
+    }
+    state.adminUntil = Date.now() + ADMIN_OPEN_MS;
+    adminRequests = [];
+    renderAdmin();
+  };
+  go.addEventListener("click", open);
+  pin.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); open(); } });
+  byId("club-body").replaceChildren(el("div", { class: "member-field" },
+    el("span", { class: "member-label", text: "Enter your PIN to open Admin" }),
+    el("div", { class: "field-inline" }, pin, go), msg));
+  pin.focus({ preventScroll: true });
+}
+
+/* A temporary PIN has to be replaced before anything else. The only ways out are a new PIN or logging out. */
+const forcePinEl = byId("force-pin");
+function openForcedPin() {
+  if (forcePinEl.open) return;
+  for (const id of ["force-pin-old", "force-pin-new"]) byId(id).value = "";
+  byId("force-pin-msg").textContent = "";
+  forcePinEl.showModal();
+  byId("force-pin-old").focus();
+}
+for (const id of ["force-pin-old", "force-pin-new"]) {
+  byId(id).addEventListener("input", (e) => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); });
+}
+forcePinEl.addEventListener("cancel", (e) => e.preventDefault());
+byId("force-pin-out").addEventListener("click", () => { forcePinEl.close(); logOut(); });
+byId("force-pin-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const old = byId("force-pin-old").value, next = byId("force-pin-new").value;
+  const msg = byId("force-pin-msg");
+  if (!/^\d{4}$/.test(old) || !/^\d{4}$/.test(next)) { say(msg, "Both PINs need exactly 4 digits.", true); return; }
+  if (old === next) { say(msg, "Pick a PIN that's different from the temporary one.", true); return; }
+  byId("force-pin-ok").disabled = true;
+  const { data, error } = await db.rpc("change_pin", { p_old: old, p_new: next });
+  byId("force-pin-ok").disabled = false;
+  if (error || !data?.ok) {
+    say(msg, data?.error === "WRONG_PIN" ? "That's not the temporary PIN."
+      : data?.error === "LOCKED" ? lockedText(data.minutes)
+      : data?.error === "SAME_PIN" ? "Pick a PIN that's different from the temporary one." : "Couldn't save. Try again.", true);
+    return;
+  }
+  forcePinEl.close();
+  toast("New PIN saved");
+});
 
 /* Invite: a link anyone in the club can share */
 
@@ -4877,16 +5205,43 @@ function renderCrop() {
   img.animate({ opacity: [0, 1] }, { duration: 240, easing: CALM });
 }
 
+// People who forgot their PIN and asked: an organiser says whether it's really them.
+let pinRequests = [];
 async function loadMembers() {
-  const { data, error } = await db.rpc("list_members", { p_club: clubId() });
+  const [{ data, error }, asked] = await Promise.all([
+    db.rpc("list_members", { p_club: clubId() }),
+    db.rpc("list_pin_requests", { p_club: clubId() }),
+  ]);
   if (clubTab !== "members") return;
   if (error) { byId("club-body").replaceChildren(el("p", { class: "rank-note", text: "Couldn't load the members." })); return; }
   clubMembers = data || [];
+  pinRequests = asked.data || [];
   renderMembers();
 }
 
+async function decidePinRequest(r, confirm) {
+  const { data, error } = await db.rpc("decide_pin_request", { p_club: clubId(), p_request: r.id, p_confirm: confirm });
+  if (error) { toast("Couldn't save that. Try again."); return; }
+  pinRequests = pinRequests.filter((x) => x.id !== r.id);
+  renderMembers();
+  toast(!data?.ok ? "That request is already closed"
+    : confirm ? `Confirmed. The admin will send ${r.name} a temporary PIN.` : "Declined");
+}
+
 function renderMembers() {
-  byId("club-body").replaceChildren(el("ul", { class: "lb-people club-list" }, ...clubMembers.map((m) =>
+  byId("club-body").replaceChildren(...[
+    pinRequests.length ? el("div", { class: "pin-requests" },
+      el("h3", { class: "rank-pool-title", text: "Forgot their PIN" }),
+      ...pinRequests.map((r) => el("div", { class: "pin-request" },
+        el("p", { class: "pin-request-text" }, el("strong", { text: r.name }), " asked for a new PIN. Is it really them?"),
+        el("div", { class: "pin-request-actions" },
+          el("button", { class: "btn btn-quiet", type: "button", "data-key": `pin-no-${r.id}`, onclick: () => decidePinRequest(r, false) }, "Not them"),
+          el("button", { class: "btn btn-primary", type: "button", "data-key": `pin-yes-${r.id}`, onclick: () => decidePinRequest(r, true) }, "It's them"))))) : null,
+    membersList()].filter(Boolean));
+}
+
+function membersList() {
+  return (el("ul", { class: "lb-people club-list" }, ...clubMembers.map((m) =>
     el("li", {},
       el("button", { class: "lb-person club-person", type: "button", "data-key": `member-${m.id}`,
         disabled: m.me, onclick: () => openMember(m) },
@@ -4898,7 +5253,7 @@ function renderMembers() {
       )))));
 }
 
-// One member: role, a new PIN, or remove. Changes save as they're made.
+// One member: role, or remove. Changes save as they're made.
 const memberEl = byId("member");
 let memberOpen = null;
 let memberArmed = false;
@@ -4907,11 +5262,6 @@ function openMember(m) {
   memberArmed = false;
   byId("member-title").textContent = m.name;
   syncMemberRole();
-  byId("member-pin").value = "";
-  byId("member-pin-ok").disabled = true;
-  byId("member-pin-ok").classList.add("is-idle");
-  byId("member-pin-open").hidden = false;
-  byId("member-pin-row").hidden = true;
   byId("member-msg").textContent = "";
   byId("member-msg").classList.remove("error");
   syncMemberRemove();
@@ -4948,34 +5298,6 @@ byId("member-role").addEventListener("click", async (e) => {
     return;
   }
   if (memberOpen === m) memberMessage("");
-});
-byId("member-pin-open").addEventListener("click", () => {
-  byId("member-pin-open").hidden = true;
-  byId("member-pin-row").hidden = false;
-  byId("member-pin").focus();
-});
-byId("member-pin").addEventListener("input", (e) => {
-  e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
-  byId("member-pin-ok").disabled = e.target.value.length !== 4;
-  byId("member-pin-ok").classList.toggle("is-idle", e.target.value.length !== 4);
-});
-byId("member-pin-ok").addEventListener("click", async () => {
-  const m = memberOpen;
-  const pin = byId("member-pin").value;
-  if (!m || !/^\d{4}$/.test(pin)) return;
-  byId("member-pin-ok").disabled = true;
-  const { error } = await db.rpc("reset_member_pin", { p_club: clubId(), p_member: m.id, p_pin: pin });
-  if (error) {
-    byId("member-pin-ok").disabled = false;
-    // Their PIN opens every club they're in, so only someone who runs all of them may reset it.
-    memberMessage(/OTHER_CLUBS/.test(error.message || "") ? `${m.name} is in other clubs too, so they change their PIN themselves.` : "Couldn't reset the PIN. Try again.", true);
-    return;
-  }
-  byId("member-pin").value = "";
-  byId("member-pin-ok").classList.add("is-idle");
-  m.locked = false;
-  renderMembers();
-  memberMessage(`Saved. Tell ${m.name} their new PIN.`);
 });
 byId("member-remove").addEventListener("click", async () => {
   const m = memberOpen;

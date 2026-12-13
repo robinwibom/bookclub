@@ -537,7 +537,7 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .sheet-more-btn[aria-expanded="true"] { color: var(--ink); background: var(--line); }
 @media (hover: hover) and (pointer: fine) { .sheet-more-btn:hover { color: var(--ink); background: var(--line); } }
 .sheet-more-btn:focus-visible, .sheet-menu-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.sheet-more + .read-head { padding-top: 14px; }
+.read-head.has-more { padding-top: 14px; }
 .move-back h2 { margin-bottom: 16px; }
 .dots-icon { width: 18px; height: 18px; fill: currentColor; }
 .sheet-menu {
@@ -1406,6 +1406,25 @@ html.theme-fade::view-transition-new(root) {
 .sheet:has(.browse:not([hidden])) .sheet-body { touch-action: pan-y; }
 /* The old content, leaving on top of the new. */
 .browse-ghost { position: absolute; left: 0; overflow: hidden; pointer-events: none; margin: 0; }
+/* While the sheet's edge glides to a new height, the content is pinned to the
+   bottom and the header rides the edge, covering what slides up under it. */
+.sheet.gliding .sheet-body { position: absolute; left: 0; right: 0; bottom: 0; overflow: visible; }
+.sheet.gliding .sheet-grip { z-index: 1; background: var(--surface); }
+
+/* Flipping between suggestions on a phone: one height for every book (set from the tallest), with
+   the buttons at the bottom, so the arrows at the top stay where the thumb is. */
+@media (max-width: 719px) {
+  .sheet.browsing { height: var(--browse-h, fit-content); }
+  .sheet.browsing .sheet-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  .sheet.browsing .sheet-body > * { flex-shrink: 0; }
+  .sheet.browsing .sheet-body > :nth-last-child(2) { margin-bottom: 18px; }
+  .sheet.browsing .sheet-actions { margin-top: auto; }
+}
+/* Desktop: the height follows the book, but the sheet hangs from a fixed top edge instead of sitting
+   in the middle, so only the bottom edge moves and the arrows stay where the cursor is. */
+@media (min-width: 720px) {
+  .sheet.browsing { margin: 12vh auto auto; max-height: min(720px, calc(100dvh - 12vh - 24px)); }
+}
 @media (min-width: 720px) {
   .browse { left: 18px; top: 8px; transform: none; height: 44px; }
 }
@@ -2139,3 +2158,21 @@ html.club-link #club-main[hidden] { display: block !important; }
 .cal-btn { display: inline-flex; align-items: center; gap: 6px; }
 .cal-btn .check-icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .cal-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* Forgot PIN requests, Admin */
+.pin-requests { margin: 0 0 18px; }
+.pin-request { display: flex; flex-direction: column; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.pin-request-text { margin: 0; font-size: 14px; line-height: 20px; color: var(--ink-2); }
+.pin-request-text strong { color: var(--ink); }
+.pin-request-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.forgot-sent { min-height: 0; font-size: 15px; line-height: 22px; color: var(--ink-2); }
+.admin-card { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px; margin: 0 0 18px; border: 1px solid var(--line); border-radius: 14px; }
+.admin-card .field-inline { align-self: stretch; }
+.admin-name { font-size: 17px; color: var(--ink); overflow-wrap: anywhere; }
+.admin-temp { font-size: 34px; font-weight: 600; letter-spacing: 0.3em; font-variant-numeric: tabular-nums; color: var(--ink); user-select: all; }
+.admin-list { list-style: none; margin: 0; padding: 0; align-self: stretch; }
+.admin-row, .admin-club { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.admin-row-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.admin-club { flex-direction: column; align-items: flex-start; gap: 2px; }
+.btn.armed { background: #f7e1dc; color: #b3261e; }
+.admin-sub { font-size: 13px; line-height: 18px; color: var(--ink-3); }
+.admin-row .btn { white-space: nowrap; flex: none; }
