@@ -3942,7 +3942,7 @@ function renderHome() {
     items.push(welcomeHello());
     items.push(el("div", { class: "welcome-actions" },
       el("button", { class: "btn btn-primary", type: "button", "data-key": "welcome-join", onclick: () => openJoinFlow("code") }, "Join an existing club"),
-      el("button", { class: "btn", type: "button", "data-key": "welcome-create", onclick: () => openJoinFlow("create") }, "Start your own club"),
+      el("button", { class: "btn", type: "button", "data-key": "welcome-create", "aria-label": "Start your own club", onclick: () => openJoinFlow("create") }, "Start your own"),
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "welcome-signin", onclick: () => openJoinFlow("signin") }, "or sign in")));
   }
   byId("club-list").replaceChildren(...items);
