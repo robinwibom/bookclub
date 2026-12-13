@@ -4037,7 +4037,7 @@ function renderSettings() {
     const url = d[`${key}_url`];
     const fallback = key === "badge" ? "symbol" : "covers";
     const act = (name, icon, label, onclick, cls = "") =>
-      el("button", { class: `btn photo-action ${cls}`.trim(), type: "button", "data-key": `${key}-${name}`, onclick }, svgIcon(icon, 16, 1.5), el("span", { text: label }));
+      el("button", { class: `btn photo-action ${cls}`.trim(), type: "button", "data-key": `${key}-${name}`, "aria-label": `${label} ${key} photo`, onclick }, svgIcon(icon, 16, 1.5), el("span", { text: label }));
     const edit = async (e) => {
       const btn = e.currentTarget;
       btn.disabled = true;
@@ -4059,9 +4059,9 @@ function renderSettings() {
     return el("div", { class: `photo-current is-${key}` },
       el("span", { class: "photo-thumb" }, el("img", { src: url, alt: `Current ${key} photo`, decoding: "async" })),
       el("div", { class: "photo-actions" },
-        act("edit", ICONS.pen, "Edit photo", edit),
-        act("replace", PHOTO_ICONS.photo, "Replace photo", () => pickPhoto(key)),
-        act("remove", PHOTO_ICONS.trash, "Remove photo", remove, "sheet-remove")));
+        act("edit", ICONS.pen, "Edit", edit),
+        act("replace", PHOTO_ICONS.photo, "Replace", () => pickPhoto(key)),
+        act("remove", PHOTO_ICONS.trash, "Remove", remove, "sheet-remove")));
   };
 
   save.disabled = true;
