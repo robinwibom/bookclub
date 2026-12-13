@@ -3787,9 +3787,27 @@ function paintAccount() {
   acct.setAttribute("aria-label", "Profile");
 }
 
+// The first thing a stranger sees: what the app is for, in three steps. It
+// fades up once; later redraws (a slow sign-in check, a theme change) keep it still.
+let helloSeen = false;
+function welcomeHello() {
+  const step = (n, title, text) => el("li", {},
+    el("span", { class: "hello-n", "aria-hidden": "true", text: String(n) }),
+    el("span", { class: "hello-words" }, el("strong", { text: title }), el("span", { text })));
+  const pitch = el("section", { class: "hello" + (helloSeen ? " seen" : ""), "aria-labelledby": "hello-title" },
+    el("h2", { id: "hello-title", class: "hello-title", text: "Pick your next book, together." }),
+    el("p", { class: "hello-text", text: "A home for your book club: everyone says what they'd like to read, the group picks, and you plan the meetings." }),
+    el("ol", { class: "hello-steps" },
+      step(1, "Suggest", "Anyone adds a book they'd love to read."),
+      step(2, "Vote", "Everyone picks their top three."),
+      step(3, "Read", "The winner is split into sessions with dates.")));
+  helloSeen = true;
+  return pitch;
+}
+
 function renderHome() {
   const signedIn = !!state.account;
-  byId("home-title").textContent = signedIn ? "Your clubs" : "Welcome";
+  byId("home-title").textContent = signedIn ? "Your clubs" : CONFIG.siteName;
   document.title = CONFIG.siteName;
   byId("account-btn").hidden = !signedIn;
   if (signedIn) paintAccount();
@@ -3799,11 +3817,12 @@ function renderHome() {
     items.push(el("button", { class: "club-cta", type: "button", "data-key": "club-start", onclick: openStart },
       svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Create or join a club" })));
   } else {
-    // No account on this browser yet: come in with a code, start a club, or sign in.
+    // No account on this browser yet: say what this is, then come in with a code, start a club, or sign in.
+    items.push(welcomeHello());
     items.push(el("div", { class: "welcome-actions" },
       el("button", { class: "btn btn-primary", type: "button", "data-key": "welcome-join", onclick: () => openJoinFlow("code") }, "Join with a code"),
       el("button", { class: "btn", type: "button", "data-key": "welcome-create", onclick: () => openJoinFlow("create") }, "Create a club"),
-      el("button", { class: "btn btn-quiet", type: "button", "data-key": "welcome-signin", onclick: () => openJoinFlow("signin") }, "I've been here")));
+      el("button", { class: "btn btn-quiet", type: "button", "data-key": "welcome-signin", onclick: () => openJoinFlow("signin") }, "Sign in")));
   }
   byId("club-list").replaceChildren(...items);
   if (focusKey) document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
