@@ -933,7 +933,8 @@ function slideSheetContent(dir, change, fromX = 0) {
     ghost.classList.add("browse-ghost");
     ghost.setAttribute("aria-hidden", "true");
     ghost.inert = true;
-    Object.assign(ghost.style, { top: `${body.offsetTop}px`, width: `${body.offsetWidth}px`, height: `${body.offsetHeight}px` });
+    // Pinned to the bottom, like the content that replaces it: the sheet's edge moves, the old content doesn't.
+    Object.assign(ghost.style, { bottom: "0", width: `${body.offsetWidth}px`, height: `${body.offsetHeight}px` });
     sheetEl.append(ghost);
     ghost.scrollTop = body.scrollTop;
   }
@@ -961,8 +962,23 @@ function slideSheetContent(dir, change, fromX = 0) {
     { opacity: 0, offset: 0.12 },
     { transform: "none", opacity: 1 },
   ], { ...timing, delay: 60, fill: "backwards" });
-  if (Math.abs(toH - fromH) > 1) sheetEl.animate({ height: [`${fromH}px`, `${toH}px`] }, timing);
+  if (Math.abs(toH - fromH) > 1) glideSheetEdge(fromH, toH, timing);
   return true;
+}
+
+// The sheet's edge glides to the new height while the content stays where it
+// will end up, pinned to the bottom: the buttons never move, and the header
+// rides the edge. Without this the new content hangs from the top of a box
+// that is still the old size, so everything below the title (the buttons
+// above all) starts off in the wrong place and slides in.
+function glideSheetEdge(from, to, timing) {
+  const anim = sheetEl.animate({ height: [`${from}px`, `${to}px`] }, timing);
+  // Taller than the sheet may grow, the content scrolls inside it, so there is no bottom to pin to.
+  const most = parseFloat(getComputedStyle(sheetEl).maxHeight);
+  if (!(Math.max(from, to) < most - 1)) return;
+  sheetEl.classList.add("gliding");
+  const done = () => sheetEl.classList.remove("gliding");
+  anim.finished.then(done, done);
 }
 
 // A change inside one view (a section opening or closing): the sheet eases to
