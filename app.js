@@ -3764,7 +3764,10 @@ function paintStretch() {
   // The browser's own overscroll has already moved everything down by nativePull. The banner
   // takes that back (its top stays on the screen's top) and grows by the whole stretch, from
   // the top. Our own pull moves nothing by itself, so the title and the cards ride down by it.
-  banner.style.transform = `translateY(${-nativePull}px) scale(${1 + total / clubHead.offsetHeight})`;
+  // Stretched, it grows evenly from its top edge. Rebounding past rest it only gets shorter: the
+  // width never drops below the screen's, so the page behind is never seen at the sides.
+  const grow = 1 + total / clubHead.offsetHeight;
+  banner.style.transform = `translateY(${-nativePull}px) scale(${Math.max(1, grow)}, ${grow})`;
   inner.style.transform = main.style.transform = `translateY(${pull}px)`;
 }
 function stretchTick(now) {
