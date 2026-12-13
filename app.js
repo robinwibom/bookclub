@@ -1326,7 +1326,7 @@ function meetTrack(book) {
   return el("div", { class: "meet" },
     el("p", { class: "meet-head" },
       el("span", { class: "meet-to", text: meetRange(m, at, list) }),
-      el("span", { class: "meet-day", text: meetDay(m.meets_at) })),
+      el("span", { class: "meet-day", text: meetDayText(m) })),
     el("div", { class: "meet-track", "aria-hidden": "true" },
       ...pieces.map((p) => el("span", { class: p.cls || null, style: `flex-grow: ${p.size}` }))),
     askLine(m),
@@ -1341,6 +1341,52 @@ const MEET_EASE = "cubic-bezier(0.33, 0, 0.2, 1)";
 // Extra rows under a meeting's details. Each entry gets (meeting, index) and
 // returns a node or null; they're drawn in this order, before Change.
 const meetDetailExtras = [];
+
+// "Can you come?": going or can't make it, shown as counts only, never names.
+// Only once the database sends counts (before the migration m.going is missing)
+// and until the meeting day is over.
+const hasRsvp = (m) => typeof m.going === "number";
+const rsvpCounts = (m) => [m.going > 0 ? `${m.going} coming` : null, m.cant > 0 ? `${m.cant} can't make it` : null].filter(Boolean).join(" · ");
+
+// The Reading now card's day, with the count after it when someone is coming.
+const meetDayText = (m) => meetDay(m.meets_at) + (hasRsvp(m) && m.going > 0 ? ` · ${m.going} coming` : "");
+
+meetDetailExtras.push((m) => {
+  if (!hasRsvp(m) || !state.member || daysUntil(m.meets_at) < 0) return null;
+  const choices = [[true, "Going"], [false, "Can't make it"]];
+  const counts = el("p", { class: "rsvp-counts", "aria-live": "polite" });
+  const buttons = choices.map(([going, label]) => el("button", {
+    class: "rsvp-btn", type: "button", "data-key": `rsvp-${going ? "yes" : "no"}`, text: label,
+    onclick: () => answerRsvp(m, m.rsvp === going ? null : going, sync),
+  }));
+  // Draws the answer and counts in place, so the buttons (and focus) stay put.
+  function sync() {
+    choices.forEach(([going], i) => buttons[i].setAttribute("aria-pressed", String(m.rsvp === going)));
+    counts.textContent = rsvpCounts(m);
+  }
+  sync();
+  return el("div", { class: "rsvp", role: "group", "aria-label": "Can you come?" },
+    el("p", { class: "rsvp-label", text: "Can you come?" }),
+    el("div", { class: "rsvp-btns" }, ...buttons),
+    counts);
+});
+
+// Optimistic: the answer and counts change at once, and go back if saving fails.
+async function answerRsvp(m, next, sync) {
+  const prev = m.rsvp ?? null;
+  const apply = (from, to) => {
+    if (from != null) m[from ? "going" : "cant"] -= 1;
+    if (to != null) m[to ? "going" : "cant"] += 1;
+    m.rsvp = to;
+    sync();
+    // The card behind the sheet shows the count too.
+    if (state.meetings[nextMeetingIndex()] === m) document.querySelectorAll(".meet-head .meet-day").forEach((n) => { n.textContent = meetDayText(m); });
+  };
+  apply(prev, next);
+  const { error } = await db.rpc("set_rsvp", { p_session: m.id, p_going: next });
+  if (error && m.rsvp === next) { apply(next, prev); toast("Couldn't save that. Try again."); }
+}
+
 function meetingsSection(book) {
   const list = state.meetings;
   const plan = isModerator() && state.canWrite;

@@ -2064,3 +2064,23 @@ html.club-link #club-main[hidden] { display: block !important; }
 .banner-art canvas.banner-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .crop-foot { justify-content: space-between; }
 .crop-foot .btn-quiet { margin-left: -10px; }
+
+/* Can you come? Two toggles under a meeting's details, then the head counts (never names). */
+.rsvp { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.rsvp-label { margin: 0; font-size: 14px; font-weight: 500; color: var(--ink-2); }
+.rsvp-btns { display: flex; gap: 8px; }
+.rsvp-btn {
+  flex: 1 1 0; min-height: 44px; padding: 0 12px; font: inherit; font-size: 15px; font-weight: 500; cursor: pointer;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  transition: transform 120ms var(--ease-out), background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.rsvp-btn:active { transform: scale(0.97); }
+.rsvp-btn[aria-pressed="true"] { color: #1a1405; background: var(--star); border-color: var(--star); font-weight: 600; }
+.rsvp-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .rsvp-btn[aria-pressed="false"]:hover { border-color: var(--ink-3); } }
+/* Keeps its line when empty so the first answer doesn't push things down. */
+.rsvp-counts { margin: 0; min-height: 20px; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) {
+  .rsvp-btn { transition: none; }
+  .rsvp-btn:active { transform: none; }
+}
