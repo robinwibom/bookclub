@@ -2607,3 +2607,24 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .pl-ring { width: 18px; height: 18px; flex: none; margin-right: -2px; }
 .pl-ring-bg { fill: none; stroke: var(--m-track); stroke-width: 3; }
 .pl-ring-fg { fill: none; stroke: var(--m-gold); stroke-width: 3; stroke-linecap: round; }
+
+/* M: tonight's meeting, a screen of its own */
+.pm-entry { width: calc(100% - 32px); margin: 20px 16px 0; min-height: 76px; padding: 14px 18px; display: flex; align-items: center; gap: 12px; text-align: left; border: 0; border-radius: 16px; background: var(--m-gold); color: var(--m-on-gold); font: inherit; cursor: pointer; transition: transform 160ms var(--ease-out); }
+.pm-entry:active { transform: scale(0.98); }
+.pm-entry-text { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.pm-entry-text b { font-family: var(--serif); font-size: 22px; font-weight: 600; }
+.pm-entry-text span { font-size: 14px; opacity: 0.85; }
+.pm-hero { padding: 16px 20px 0; }
+.pm-who { padding: 28px 20px 0; }
+.pm-faces { display: flex; flex-wrap: wrap; gap: 14px 10px; margin-top: 14px; }
+.pm-face { width: 56px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.pm-ini { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--m-soft); color: var(--m-head); font: 600 16px var(--sans); }
+.pm-name { max-width: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--m-ink-2); }
+.pm-cant { margin: 14px 0 0; font-size: 13px; color: var(--m-ink-3); }
+.pm-task { margin: 24px 16px 0; padding: 20px; border-radius: 18px; background: var(--m-card); }
+.pm-task-who { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.pm-face.big { width: auto; }
+.pm-face.big .pm-ini { width: 56px; height: 56px; font-size: 19px; background: var(--m-gold); color: var(--m-on-gold); }
+.pm-task-who b { font-family: var(--serif); font-size: 26px; font-weight: 600; color: var(--m-head); }
+.pm-task-text { margin: 14px 0 0; font-family: var(--serif); font-size: 21px; line-height: 1.35; color: var(--m-ink); }
+.pm-quotes { margin-top: 8px; }

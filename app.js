@@ -1930,7 +1930,7 @@ function renderMeeting() {
 // it; once shown it is a deck, one quote at a time.
 /* ---------- PROTOTYPE: meeting screen layouts (throwaway, never merge) ---------- */
 // ?variant=A|B|C|D picks a layout; the bar at the bottom and ← → cycle them.
-const PROTO_VARIANTS = [["A", "Today's screen"], ["B", "Timeline"], ["C", "Pager"], ["D", "Invitation"], ["E", "Tabs + invitation"], ["F", "Date rail"], ["G", "E, quiet card"], ["H", "E, card asks"], ["I", "E, no card"], ["J", "I, iterated"], ["K", "J, percent text"], ["L", "J, percent ring"]];
+const PROTO_VARIANTS = [["A", "Today's screen"], ["B", "Timeline"], ["C", "Pager"], ["D", "Invitation"], ["E", "Tabs + invitation"], ["F", "Date rail"], ["G", "E, quiet card"], ["H", "E, card asks"], ["I", "E, no card"], ["J", "I, iterated"], ["K", "J, percent text"], ["L", "J, percent ring"], ["M", "L + tonight's meeting"]];
 let protoV = (new URLSearchParams(location.search).get("variant") || "A").toUpperCase();
 if (!PROTO_VARIANTS.some(([k]) => k === protoV)) protoV = "A";
 function protoGo(dir) {
@@ -1964,6 +1964,7 @@ function protoWhenLabel(m) {
 
 // Switch meeting from the date tabs: the page slides the way you moved.
 function protoTab(i) {
+  protoLive = false;
   const list = state.meetings;
   if (i === state.meetSel || i < 0 || i >= list.length) return;
   const dir = i > state.meetSel ? 1 : -1;
@@ -1996,6 +1997,62 @@ function protoSwipe(page, sel) {
   let x0 = null, y0 = 0;
   page.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !e.target.closest(".mdeck-stage, button")) { x0 = e.clientX; y0 = e.clientY; } });
   page.addEventListener("pointerup", (e) => { if (x0 == null) return; const dx = e.clientX - x0, dy = e.clientY - y0; x0 = null; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) protoTab(sel + (dx < 0 ? 1 : -1)); });
+}
+
+
+// M: on the day the meeting itself gets a screen of its own: who is coming,
+// and what the meeting is about (the task, or the quotes).
+let protoLive = false;
+const protoRsvps = new Map();
+function protoOpenLive(on) {
+  protoLive = on;
+  renderMeeting();
+  meetingBody.scrollTop = 0;
+  const main = meetingBody.querySelector(".mt-main");
+  if (main && !reduceMotion.matches) main.animate({ opacity: [0, 1], transform: [`translateX(${on ? 28 : -28}px)`, "none"] }, { duration: 260, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+}
+function protoLiveEntry(m) {
+  const what = m.ask === "quote" ? (m.shown ? "The quotes are out" : "Quotes, hidden until the meeting") : m.ask === "task" ? `${askIsMine(m) ? "Your" : `${m.ask_name}'s`} task` : "Just the reading";
+  return el("button", { class: "pm-entry", type: "button", "data-key": "meet-live", onclick: () => protoOpenLive(true) },
+    el("span", { class: "pm-entry-text" }, el("b", { text: "Tonight's meeting" }), el("span", { text: what })),
+    svgIcon("M6 3.5L10.5 8 6 12.5", 20, 1.8));
+}
+function protoInitials(name) { return name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase(); }
+function renderProtoLive({ book, list, sel, plan, m }) {
+  const when = new Date(m.meets_at);
+  let people = protoRsvps.get(m.id);
+  if (!people) {
+    protoRsvps.set(m.id, []);
+    db.rpc("session_rsvps", { p_session: m.id }).then(({ data }) => { protoRsvps.set(m.id, data || []); renderMeeting(); });
+    people = [];
+  }
+  const going = people.filter((p) => p.going), cant = people.filter((p) => p.going === false);
+  const back = el("button", { class: "mt-back", type: "button", "data-key": "live-back", onclick: () => protoOpenLive(false) },
+    svgIcon(ICONS.back, 16, 1.7), el("span", { text: meetDate.format(when) }));
+  const avatar = (p, cls = "") => el("span", { class: "pm-face " + cls, title: p.name }, el("span", { class: "pm-ini", text: protoInitials(p.name) }), el("span", { class: "pm-name", text: p.mine ? "You" : p.name.split(" ")[0] }));
+  const who = el("section", { class: "pm-who", "aria-labelledby": "pm-who-l" },
+    el("h2", { class: "mt-label", id: "pm-who-l", text: going.length ? `Here tonight · ${going.length}` : "Here tonight" }),
+    el("div", { class: "pm-faces" }, ...going.map((p) => avatar(p))),
+    cant.length ? el("p", { class: "pm-cant", text: `Can't make it: ${cant.map((p) => p.name.split(" ")[0]).join(", ")}` }) : null);
+  let focus = null;
+  if (m.ask === "task") {
+    const p = { name: m.ask_name || "Someone", mine: askIsMine(m) };
+    focus = el("section", { class: "pm-task" },
+      el("p", { class: "mt-label", text: p.mine ? "Your task" : "Tonight's task" }),
+      el("div", { class: "pm-task-who" }, el("span", { class: "pm-face big" }, el("span", { class: "pm-ini", text: protoInitials(p.name) })),
+        el("b", { text: p.mine ? "You" : p.name })),
+      m.ask_text ? el("p", { class: "pm-task-text", text: m.ask_text }) : null);
+  } else if (m.ask === "quote") {
+    focus = el("div", { class: "pm-quotes" }, ...askBlocks(m, true, false, plan));
+  }
+  const total = Number(book.pages) || 0;
+  const main = el("div", { class: "mt-main pm" },
+    el("div", { class: "pm-hero" },
+      el("p", { class: "mt-label mt-gold", text: `Tonight · ${meetTime.format(when)}` }),
+      el("h1", { id: "meeting-title", class: "pj-date", text: book.title }),
+      el("p", { class: "pd-sub", text: meetRange(m, sel, list) + (m.unit === "pages" && total ? ` · up to ${Math.round((m.to_n / total) * 100)}% of the book` : "") })),
+    focus, who);
+  meetingBody.replaceChildren(el("div", { class: "mt-top" }, back, null), main);
 }
 
 function renderMeetingProto(v, { book, list, sel, plan, top }) {
@@ -2113,7 +2170,10 @@ function renderMeetingProto(v, { book, list, sel, plan, top }) {
     }
     meetingBody.replaceChildren(top(change), small, protoTabs(list, sel, plan), page);
     protoSwipe(page, sel);
-  } else if (v === "J" || v === "K" || v === "L") {
+  } else if (v === "M" && protoLive && today) {
+    renderProtoLive({ book, list, sel, plan, m });
+    return;
+  } else if (v === "J" || v === "K" || v === "L" || v === "M") {
     // I, iterated: the time joins the headline, the book's progress shows as a
     // percentage, and one calendar button asks which meetings to add.
     const when = new Date(m.meets_at);
@@ -2134,7 +2194,7 @@ function renderMeetingProto(v, { book, list, sel, plan, top }) {
     };
     const prog = v !== "J" && m.unit === "pages" && total > 0
       ? el("p", { class: "pk-sub" }, el("span", { text: meetRange(m, sel, list) }), el("span", { class: "pk-dot", text: "·" }),
-          v === "L" ? ring() : null, el("span", { class: "pk-pct" }, el("b", { text: `${end}%` }), v === "L" ? " of the book" : " through the book"))
+          v !== "K" ? ring() : null, el("span", { class: "pk-pct" }, el("b", { text: `${end}%` }), v !== "K" ? " of the book" : " through the book"))
       : m.unit === "pages" && total > 0
       ? el("div", { class: "pj-prog", role: "img", "aria-label": `Pages ${from} to ${m.to_n}: ${pct(from - 1)}% to ${pct(m.to_n)}% of the book` },
           el("div", { class: "pj-bar" },
@@ -2176,7 +2236,7 @@ function renderMeetingProto(v, { book, list, sel, plan, top }) {
         el("p", { class: "mt-label mt-gold", text: protoWhenLabel(m) }),
         el("h1", { id: "meeting-title", class: "pj-date" }, meetDate.format(when), el("span", { class: "pj-time", text: ` · ${meetTime.format(when)}` })),
         prog, cal),
-      ...askBlocks(m, today, past, plan),
+      ...(v === "M" && today ? [protoLiveEntry(m)] : askBlocks(m, today, past, plan)),
       rsvp ? el("div", { class: "pi-rsvp" }, rsvp) : null,
       plan && at < 0 && sel === list.length - 1 ? el("div", { class: "pl-offer" }, meetOffer(book)) : null);
     meetingBody.replaceChildren(top(change), small, protoTabs(list, sel, plan), page);
@@ -2222,14 +2282,12 @@ function askBlocks(m, today, past, plan) {
 const quoteMarks = (text) => el("p", { class: "mt-ask-title" }, quoteIcon(), el("span", { text }), quoteIcon(true));
 
 function bringCard(m) {
-  const of = state.memberCount ? `${m.quotes} of ${state.memberCount} are in.` : m.quotes ? `${m.quotes} in.` : "";
-  const line = m.mine ? `${of} Yours is in.` : `${of} Yours isn't yet.`;
   return el("section", { class: "mt-card mt-ask" },
     el("p", { class: "mt-label", text: "Everyone brings" }),
     quoteMarks("A quote"),
-    el("p", { class: "mt-ask-text", text: line.trim() }),
-    state.member ? mtButton(m.mine ? "Your quote" : "Add your quote", { cls: m.mine ? "" : "pri", key: "meet-quote",
-      onclick: () => openMeetView({ kind: "quote", id: m.id }) }) : null);
+    el("p", { class: "mt-ask-text", text: "A line that stayed with you, to read out at the meeting." }),
+    state.member ? mtButton(m.mine ? "Edit your quote" : "Add your quote", { cls: m.mine ? "wide" : "pri", key: "meet-quote",
+      onclick: () => (m.mine ? editOwnQuote(m) : openMeetView({ kind: "quote", id: m.id })) }) : null);
 }
 
 async function editOwnQuote(m) {
