@@ -6356,15 +6356,17 @@ function parsePages() {
   const raw = form.pages.value.replace(/[\s,]/g, "");
   const value = raw === "" ? null : Number(raw);
   const bad = value != null && !(/^\d+$/.test(raw) && value >= 1 && value <= 20000);
-  return { value, bad };
+  return { value, bad, missing: value == null };
 }
 
-// A new suggestion needs a book picked (a search match or an imported link), or
-// manual details that stand on their own. An edit only needs its title.
+// A book needs a title and a page count (the meeting screen shows how far into the
+// book each meeting reads). A new suggestion also needs a book picked (a search
+// match or an imported link), or manual details that stand on their own.
 function canSubmit() {
   const title = form.title.value.trim();
   if (!title || title.length > 200 || isLinkText(title) || form.linking) return false;
-  if (parsePages().bad) return false;
+  const { bad, missing } = parsePages();
+  if (bad || missing) return false;
   if (state.editingId) return true;
   return !!form.pickedBy || form.detailsOpen;
 }
@@ -6378,7 +6380,9 @@ function setStatus(text) {
 function refreshStatus() {
   const empty = !form.title.value.trim();
   // The link tip is for the start; someone adding details by hand isn't pasting one.
-  $("title-status").textContent = statusText || (empty && !form.detailsOpen ? "Tip: you can also paste a Goodreads or Hardcover link." : "");
+  // A picked or typed book with no page count yet says what's missing, since Suggest stays off.
+  const needsPages = !empty && form.detailsOpen && !form.linking && parsePages().missing;
+  $("title-status").textContent = statusText || (needsPages ? "Add the page count to continue." : empty && !form.detailsOpen ? "Tip: you can also paste a Goodreads or Hardcover link." : "");
 }
 
 function openForm(book = null) {
