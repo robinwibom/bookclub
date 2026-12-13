@@ -1751,6 +1751,7 @@ html.theme-fade::view-transition-new(root) {
 .bk-finish { margin: 36px 20px 0; padding-top: 20px; border-top: 1px solid var(--m-line); }
 .bk-finish .mt-label { margin-bottom: 12px; }
 .bk-finish .finish-act { margin: 0; }
+.bk-finish .bk-unstart { width: 100%; margin-top: 8px; }
 .bookscreen .hold { background: rgb(255 255 255 / 0.08); border-color: rgb(255 255 255 / 0.3); color: var(--m-ink); }
 .bookscreen .hold .face .check-icon { color: var(--m-gold); }
 .bookscreen .hold .fill { background: var(--m-gold); color: #1a1612; }
