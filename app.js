@@ -2025,7 +2025,7 @@ function renderMeeting() {
       sub,
       calendarButton(m, sel, list, book)),
     ...(today ? [liveEntry(m)] : askBlocks(m, today, past, plan)),
-    rsvpRow(m),
+    sel === at ? rsvpRow(m) : null,
     plan && at < 0 && sel === list.length - 1 ? el("div", { class: "mt-offer" }, meetOffer(book)) : null);
 
   const change = plan ? mtButton("Change", { cls: "quiet", key: "meet-change", onclick: () => openMeetView({ kind: "plan", id: m.id }) }) : null;
