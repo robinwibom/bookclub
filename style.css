@@ -1964,6 +1964,22 @@ html.club-link #club-main[hidden] { display: block !important; }
 .settings-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 6px; }
 .settings-foot .profile-msg { flex: 1; margin: 0; }
 .settings-foot .btn:disabled { opacity: 0.4; cursor: default; }
+/* Save floats at the bottom right of the sheet while you scroll, and only shows once something changed. */
+.settings-foot.is-floating { position: sticky; bottom: 0; z-index: 2; margin-top: 0; padding: 16px 0 max(14px, env(safe-area-inset-bottom)); }
+.settings-foot.is-floating::before {
+  content: ""; position: absolute; inset: 0 -6px; z-index: -1; pointer-events: none;
+  background: linear-gradient(to top, var(--surface) 55%, transparent);
+  opacity: 0; transition: opacity 200ms ease;
+}
+.settings-foot.is-floating.has-changes::before { opacity: 1; }
+.settings-foot.is-floating .btn-primary { box-shadow: var(--shadow-md); transition: transform 160ms var(--ease-out), opacity 200ms var(--ease-out), background-color 150ms ease, box-shadow 160ms ease; }
+.settings-foot.is-floating .btn-primary:active { box-shadow: none; }
+.settings-foot .btn.is-idle { opacity: 0; pointer-events: none; transform: translateY(8px); box-shadow: none; }
+/* Leaving Club settings with unsaved changes. */
+.unsaved-text { margin: 8px 0 0; color: var(--ink-2); font-size: 15px; line-height: 1.45; }
+.unsaved-actions { flex-wrap: wrap; justify-content: flex-end; }
+.unsaved-actions .btn-quiet:first-child { margin-right: auto; margin-left: -10px; }
+.unsaved-actions .btn:disabled { opacity: 0.4; cursor: default; }
 .join .member-field { margin: 0; gap: 6px; }
 .join .member-label { font-size: 14px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--ink-2); }
 /* Nine colours and eighteen badges: nine to a row, so both fill whole rows. Very narrow phones just wrap. */

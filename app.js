@@ -641,7 +641,7 @@ function bookIcon(size = 17) {
 // A bottom sheet on phones and a centred panel on larger screens: the book
 // details, your top 3 and the organiser results all use it. Swipe down, tap
 // outside, press Escape or the handle to close.
-function bottomSheet(dialog, gripId, closeId, onClosed, onClosing) {
+function bottomSheet(dialog, gripId, closeId, onClosed, onClosing, canClose) {
   let closeTimer;
   const api = {
     get open() { return dialog.open; },
@@ -653,6 +653,7 @@ function bottomSheet(dialog, gripId, closeId, onClosed, onClosing) {
     },
     close() {
       if (!dialog.open || dialog.classList.contains("closing")) return;
+      if (canClose && !canClose()) return; // asked first: unsaved changes
       onClosing?.();
       dialog.classList.add("closing");
       dialog.style.removeProperty("transform");
@@ -695,7 +696,8 @@ function bottomSheet(dialog, gripId, closeId, onClosed, onClosing) {
     start = null;
     dialog.classList.remove("dragging");
     if (dy > 120 || (dy > 10 && velocity > 0.11)) api.close();
-    else dialog.style.removeProperty("transform");
+    // A flick that was held back (or too small) puts the sheet back.
+    if (dialog.open && !dialog.classList.contains("closing")) dialog.style.removeProperty("transform");
   };
   grip.addEventListener("pointerup", end);
   grip.addEventListener("pointercancel", end);
@@ -3650,7 +3652,11 @@ async function clearPicks() {
 // everyone; Members, History and Club settings for people who manage the club.
 // Every action is checked again in the database (supabase/clubs.sql).
 const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
-  (state.club ? byId("club-menu-btn") : byId("account-btn")).focus({ preventScroll: true }));
+  (state.club ? byId("club-menu-btn") : byId("account-btn")).focus({ preventScroll: true }), null, () => {
+  if (!settingsOpen() || !settingsChanged()) return true;
+  askUnsaved(() => clubSheet.close());
+  return false;
+});
 const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", organiser: "Organiser" };
 const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", invite: "menu", crop: "settings" };
 let clubTab = "profile";
@@ -3672,6 +3678,7 @@ function setClubTab(tab) {
 byId("club-back").replaceChildren(chevronIcon());
 byId("club-back").addEventListener("click", () => {
   if (clubTab === "crop") { leaveCrop(); return; }
+  if (settingsOpen() && settingsChanged()) { askUnsaved(() => byId("club-back").click()); return; }
   const from = clubTab;
   setClubTab(TAB_PARENT[clubTab] || "menu");
   renderMenu();
@@ -4044,6 +4051,39 @@ async function renderInvite() {
 /* Club settings: name, colour, badge and banner (people who manage the club) */
 
 let clubDraft = null;
+const SETTING_KEYS = ["name", "colour", "badge", "symbol", "badge_url", "banner", "banner_url"];
+const settingsOpen = () => clubSheet.open && (clubTab === "settings" || clubTab === "crop");
+const settingsChanged = () => !!clubDraft && clubDraft.id === state.club?.id && SETTING_KEYS.some((k) => (clubDraft[k] ?? null) !== (state.club[k] ?? null));
+let saveSettings = async () => false; // set by renderSettings: saves the draft, true when it worked
+
+// Leaving Club settings with changes that aren't saved: ask first. Save and Discard
+// both carry on to where you were going; Keep editing stays.
+const unsavedEl = byId("unsaved");
+function askUnsaved(proceed) {
+  if (unsavedEl.open) return;
+  const ok = byId("unsaved-save");
+  ok.disabled = !clubDraft?.name.trim();
+  byId("unsaved-text").textContent = ok.disabled ? "The club needs a name before it can be saved." : "You changed the club's settings but haven't saved them yet.";
+  unsavedEl.returnValue = "keep";
+  unsavedEl.showModal();
+  unsavedEl.addEventListener("close", () => {
+    if (unsavedEl.returnValue === "discard") {
+      // Photos uploaded for this draft and never kept go too.
+      if (clubDraft?.uploaded.length) db.storage.from("club-photos").remove(clubDraft.uploaded);
+      clubDraft = null;
+    }
+    if (unsavedEl.returnValue !== "keep") proceed();
+  }, { once: true });
+}
+byId("unsaved-save").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  const saved = await saveSettings();
+  btn.disabled = false;
+  unsavedEl.returnValue = saved ? "saved" : "keep";
+  unsavedEl.close();
+});
+
 const clubPhotoPath = (url) => (isPhotoUrl(url) ? decodeURIComponent(url.split("/club-photos/")[1].split("?")[0]) : null);
 function renderSettings() {
   const c = state.club;
@@ -4054,8 +4094,16 @@ function renderSettings() {
   paint();
   const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
   const save = el("button", { class: "btn btn-primary", type: "button", "data-key": "settings-save" }, "Save");
-  const changed = () => ["name", "colour", "badge", "symbol", "badge_url", "banner", "banner_url"].some((k) => (d[k] ?? null) !== (c[k] ?? null));
-  const sync = () => { paint(); save.disabled = !changed() || !d.name.trim(); msg.textContent = ""; };
+  // Save floats at the bottom right once there is something to save, and rests invisible until then.
+  const foot = el("div", { class: "settings-foot is-floating" }, msg, save);
+  const sync = () => {
+    paint();
+    const dirty = settingsChanged();
+    save.disabled = !dirty || !d.name.trim();
+    save.classList.toggle("is-idle", !dirty);
+    foot.classList.toggle("has-changes", dirty);
+    msg.textContent = "";
+  };
 
   const nameField = el("input", { id: "settings-name", maxlength: "40", autocomplete: "off", value: d.name });
   nameField.addEventListener("input", () => { d.name = nameField.value; sync(); });
@@ -4102,11 +4150,12 @@ function renderSettings() {
   };
 
   save.disabled = true;
-  save.addEventListener("click", async () => {
+  saveSettings = async () => {
+    if (!d.name.trim()) return false;
     save.disabled = true;
     const { data, error } = await db.rpc("update_club", { p_club: c.id, p_name: d.name, p_colour: d.colour, p_badge: d.badge,
       p_symbol: d.symbol, p_badge_url: d.badge_url || null, p_banner: d.banner, p_banner_url: d.banner_url || null });
-    if (error || !data?.ok) { save.disabled = false; say(msg, data?.error === "BAD_NAME" ? "Club names can be up to 40 characters." : "Couldn't save. Try again.", true); return; }
+    if (error || !data?.ok) { save.disabled = false; say(msg, data?.error === "BAD_NAME" ? "Club names can be up to 40 characters." : "Couldn't save. Try again.", true); return false; }
     // Photos no longer in use (replaced, removed, or uploaded and never kept) leave storage; nothing waits on it.
     const kept = [d.badge_url, d.banner_url].map(clubPhotoPath);
     const stale = [...new Set([c.badge_url, c.banner_url].map(clubPhotoPath).concat(d.uploaded))].filter((x) => x && !kept.includes(x));
@@ -4116,8 +4165,12 @@ function renderSettings() {
     renderClubHead();
     setClubTab("settings");
     say(msg, "Saved");
+    foot.classList.remove("has-changes");
+    save.classList.add("is-idle");
     loadClubs().catch(() => {});
-  });
+    return true;
+  };
+  save.addEventListener("click", () => { saveSettings(); });
 
   byId("club-body").replaceChildren(
     preview,
@@ -4130,7 +4183,7 @@ function renderSettings() {
     el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Banner" }),
       seg("banner", [["covers", "Covers"], ["photo", "Photo"]]),
       d.banner === "photo" ? photoPanel("banner") : null),
-    el("div", { class: "settings-foot" }, msg, save),
+    foot,
   );
   sync();
 }
