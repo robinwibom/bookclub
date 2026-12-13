@@ -1250,9 +1250,11 @@ function stopFinishHold() {
 }
 
 // Hold to finish: the same gesture wherever it is drawn. `onDone` runs once the
-// fill is full, after a short beat to show "Moved to Read".
+// fill is full, after a short beat to show "Moved to Read". The hint line under
+// the button starts empty and only speaks up to nudge a press let go too early;
+// its space stays reserved so the nudge doesn't push the page around.
 function finishHold(book, onDone) {
-  const hint = el("p", { class: "hold-hint", id: "finish-hint", "aria-live": "polite", text: "Hold to move it to Read" });
+  const hint = el("p", { class: "hold-hint", id: "finish-hint", "aria-live": "polite" });
   const fillLabel = el("span", { text: "Finished it" });
   let hold = null;
   const start = () => {
