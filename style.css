@@ -795,7 +795,9 @@ body.has-topbar { padding-bottom: 96px; }
 .join { width: min(420px, calc(100vw - 32px)); }
 .join form { display: flex; flex-direction: column; }
 .join form > * + * { margin-top: 14px; }
-.join .btn-underlined { align-self: center; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--ink-3); }
+.join .join-alt { margin: 4px 0 0; text-align: center; font-size: 14px; color: var(--ink-3); }
+.join .link-underlined { padding: 6px 2px; margin: -6px 0; background: none; border: 0; font: inherit; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .join .link-underlined:hover { color: var(--ink); } }
 .join .join-lede { margin: -6px 0 0; font-size: 14px; color: var(--ink-3); }
 /* A field that caused an error: a red outline fades in, then out. */
 .join input { --flag-base: transparent; }

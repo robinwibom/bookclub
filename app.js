@@ -4406,11 +4406,12 @@ function renderFlow() {
       field("4-digit PIN", pinInput("join-pin")),
       tile,
       // Not the point of this screen, so it stays quiet. Typing an existing username and its PIN above also works.
-      el("button", { class: "btn btn-quiet btn-underlined", type: "button", "data-key": "join-signin", onclick: () => {
-        flow = { mode: "signin", code: f.code };
-        renderFlow();
-        joinEl.querySelector("input")?.focus();
-      } }, "Sign in"),
+      el("p", { class: "join-alt" }, "Already have an account? ",
+        el("button", { class: "link-underlined", type: "button", "data-key": "join-signin", onclick: () => {
+          flow = { mode: "signin", code: f.code };
+          renderFlow();
+          joinEl.querySelector("input")?.focus();
+        } }, "Sign in")),
     ] : [tile, !p.member ? field("Your name", nameInput("join-name", p.my_name || "")) : null].filter(Boolean)));
 
   } else if (f.mode === "profile") {
