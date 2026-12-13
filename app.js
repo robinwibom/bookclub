@@ -1272,25 +1272,28 @@ function finishHold(book, onDone) {
       }, reduceMotion.matches ? 300 : 700);
     }, FINISH_HOLD_MS);
   };
-  const stop = () => {
+  // The nudge is for a press the person let go of early. When the browser takes
+  // the touch over (a scroll), nothing was dropped, so the fill resets quietly.
+  const stop = (dropped) => {
     if (!finishTimer) return;
     stopFinishHold();
     hold.classList.remove("pressing");
+    if (!dropped) return;
     hint.textContent = "Keep holding until it fills";
     hint.classList.add("nudge");
   };
   hold = el("button", {
     class: "hold", type: "button", "data-key": "finish-hold", "aria-describedby": "finish-hint",
     onpointerdown: (e) => { if (e.button !== 0) return; hold.setPointerCapture(e.pointerId); start(); },
-    onpointerup: stop,
-    onpointercancel: stop,
+    onpointerup: () => stop(true),
+    onpointercancel: () => stop(false),
     oncontextmenu: (e) => e.preventDefault(),
     onkeydown: (e) => {
       if (e.key !== " " && e.key !== "Enter") return;
       e.preventDefault();
       if (!e.repeat) start();
     },
-    onkeyup: (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); stop(); } },
+    onkeyup: (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); stop(true); } },
     // Screen readers activate with a plain click and can't hold: ask instead.
     onclick: (e) => {
       if (e.detail !== 0 || finishTimer || finishDone) return;
@@ -1640,20 +1643,23 @@ function openMeeting(fromRect = coverRect()) {
   state.quoteIx = 0;
   state.meetRevealArmed = null;
   clearTimeout(meetingTimer);
-  meetingEl.classList.remove("closing");
+  meetingEl.classList.remove("closing", "leaving");
   if (!meetingEl.open) meetingEl.showModal();
   renderMeeting();
   meetingBody.scrollTop = 0;
-  flipCover(meetingBody.querySelector(".mt-cover"), fromRect);
+  const cover = meetingBody.querySelector(".mt-cover");
+  if (cover) flyCover(meetingEl, cover, fromRect, cover.getBoundingClientRect(), FLY_IN);
 }
 function closeMeeting() {
   if (!meetingEl.open || meetingEl.classList.contains("closing")) return;
   meetingEl.classList.add("closing");
   clearTimeout(meetingTimer);
-  meetingTimer = setTimeout(() => hideMeeting(true), reduceMotion.matches ? 0 : 200);
+  const flies = flyCover(meetingEl, meetingBody.querySelector(".mt-cover"), null, cardCoverRect(), FLY_OUT);
+  meetingTimer = setTimeout(() => hideMeeting(true), reduceMotion.matches ? 150 : flies ? FLY_OUT.duration + 20 : 200);
 }
 function hideMeeting(focus) {
   clearTimeout(meetingTimer);
+  if (flight?.el.parentNode === meetingEl) endFlight();
   meetingEl.close();
   state.meetSel = null;
   if (focus) document.querySelector('[data-key="open-meeting"]')?.focus({ preventScroll: true });
@@ -1673,40 +1679,75 @@ let bookAboutOpen = false;
 // Where the cover is now, on the card or on whichever screen is open, so the
 // next one can grow out of it.
 function coverRect() {
-  const src = (bookEl.open && bookBody.querySelector(".bk-cover")) || (meetingEl.open && meetingBody.querySelector(".mt-cover")) || document.querySelector(".book-reading .cover");
+  const src = flight?.el || (bookEl.open && bookBody.querySelector(".bk-cover")) || (meetingEl.open && meetingBody.querySelector(".mt-cover")) || document.querySelector(".book-reading .cover");
   const r = src?.getBoundingClientRect();
   return r && r.width ? r : null;
 }
-function flipCover(target, from) {
-  if (!target || !from || reduceMotion.matches) return;
-  const to = target.getBoundingClientRect();
-  if (!to.width) return;
-  target.animate({ transform: [`translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})`, "none"] },
-    { duration: 300, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+// The card's own cover, if it is on screen to fly to.
+function cardCoverRect() {
+  const r = document.querySelector(".book-reading .cover")?.getBoundingClientRect();
+  return r && r.width && r.bottom > 0 && r.top < innerHeight ? r : null;
+}
+
+// A cover flies between a card and a screen as a copy of the screen's cover, in the screen's top-layer
+// frame, so the fade of the screen's content never thins it. Only one flies at a time; a new flight
+// starts from wherever the last one had got to.
+let flight = null;
+const FLY_IN = { duration: 300, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
+const FLY_OUT = { duration: 240, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
+function endFlight() {
+  if (!flight) return;
+  flight.anim.cancel();
+  flight.el.remove();
+  flight = null;
+  document.documentElement.classList.remove("cover-flying");
+}
+// `from` is where the flight starts; leave it null to start from where the last flight had got to,
+// or from the screen's own cover. Returns whether a cover is flying.
+function flyCover(dialog, cover, from, to, timing) {
+  const here = flight?.el.getBoundingClientRect();
+  endFlight();
+  const base = cover?.getBoundingClientRect();
+  from = from || here || base;
+  if (!base?.width || !from || !to || reduceMotion.matches) return false;
+  const el = cover.cloneNode(true);
+  el.classList.add("cover-flight");
+  el.setAttribute("aria-hidden", "true");
+  Object.assign(el.style, { left: `${base.left}px`, top: `${base.top}px`, width: `${base.width}px`, height: `${base.height}px` });
+  const at = (r) => `translate(${r.left - base.left}px, ${r.top - base.top}px) scale(${r.width / base.width})`;
+  document.documentElement.classList.add("cover-flying");
+  dialog.append(el);
+  const anim = el.animate({ transform: [at(from), at(to)] }, { ...timing, fill: "forwards" });
+  flight = { el, anim };
+  anim.addEventListener("finish", () => { if (flight?.anim === anim) endFlight(); });
+  return true;
 }
 
 function openBookScreen(fromRect = coverRect()) {
   if (!current()) return;
   clearTimeout(bookTimer);
-  bookEl.classList.remove("closing");
+  bookEl.classList.remove("closing", "leaving");
   bookAboutOpen = false;
   stopFinishHold();
   finishDone = false;
   if (!bookEl.open) bookEl.showModal();
   renderBookScreen();
   bookBody.scrollTop = 0;
-  flipCover(bookBody.querySelector(".bk-cover"), fromRect);
+  const cover = bookBody.querySelector(".bk-cover");
+  if (cover) flyCover(bookEl, cover, fromRect, cover.getBoundingClientRect(), FLY_IN);
 }
 function closeBookScreen() {
   if (!bookEl.open || bookEl.classList.contains("closing")) return;
   bookEl.classList.add("closing");
   clearTimeout(bookTimer);
-  bookTimer = setTimeout(() => hideBookScreen(true), reduceMotion.matches ? 0 : 200);
+  const flies = flyCover(bookEl, bookBody.querySelector(".bk-cover"), null, cardCoverRect(), FLY_OUT);
+  bookTimer = setTimeout(() => hideBookScreen(true), reduceMotion.matches ? 150 : flies ? FLY_OUT.duration + 20 : 200);
 }
 function hideBookScreen(focus) {
   clearTimeout(bookTimer);
   stopFinishHold();
   finishDone = false;
+  if (flight?.el.parentNode === bookEl) endFlight();
   bookEl.close();
   if (focus) document.querySelector('.book-reading [data-key^="open-"]:not([data-key="open-meeting"])')?.focus({ preventScroll: true });
 }
@@ -1719,9 +1760,11 @@ function swapScreens(to) {
   if (to === "meeting") {
     if (!current()) return;
     openMeeting(rect);
+    bookEl.classList.add("leaving");
     setTimeout(() => hideBookScreen(false), reduceMotion.matches ? 0 : 260);
   } else {
     openBookScreen(rect);
+    meetingEl.classList.add("leaving");
     setTimeout(() => hideMeeting(false), reduceMotion.matches ? 0 : 260);
   }
 }
@@ -4136,7 +4179,7 @@ const SYMBOLS = {
 };
 const SYMBOL_NAMES = { book: "Book", moon: "Moon", cup: "Cup", leaf: "Leaf", star: "Star", bookmarked: "Marked book", bookmark: "Bookmark", glasses: "Glasses", feather: "Feather", sparkles: "Sparkles", wand: "Wand", rocket: "Rocket", telescope: "Telescope", swords: "Swords", crown: "Crown", ghost: "Ghost", heart: "Heart", puzzle: "Puzzle" };
 // What the badge picker offers, in this order. Wave, key and mountain were dropped and
-// supabase/badge_symbols.sql moves clubs off them; an unknown symbol draws as the book.
+// the database moved clubs off them (2026-12-13 baseline); an unknown symbol draws as the book.
 const PICKER_SYMBOLS = ["book", "bookmarked", "bookmark", "glasses", "feather", "moon", "star", "sparkles", "wand", "rocket", "telescope", "swords", "puzzle", "crown", "ghost", "heart", "cup", "leaf"];
 
 function svgIcon(d, size, stroke = 1.5, cls = "", grid = 16) {
@@ -4351,8 +4394,8 @@ function renderHome() {
     // No account on this browser yet: say what this is, then come in with a code, start a club, or sign in.
     items.push(welcomeHello());
     items.push(el("div", { class: "welcome-actions" },
-      el("button", { class: "btn btn-primary", type: "button", "data-key": "welcome-join", onclick: () => openJoinFlow("code") }, "Join with a code"),
-      el("button", { class: "btn", type: "button", "data-key": "welcome-create", onclick: () => openJoinFlow("create") }, "Start a club"),
+      el("button", { class: "btn btn-primary", type: "button", "data-key": "welcome-join", onclick: () => openJoinFlow("code") }, "Join an existing club"),
+      el("button", { class: "btn", type: "button", "data-key": "welcome-create", "aria-label": "Start your own club", onclick: () => openJoinFlow("create") }, "Start your own"),
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "welcome-signin", onclick: () => openJoinFlow("signin") }, "or sign in")));
   }
   byId("club-list").replaceChildren(...items);
@@ -4376,7 +4419,7 @@ function renderClubHead() {
   $("site-name").textContent = c.name;
   byId("club-name-small").textContent = c.name;
   byId("club-meta").textContent = memberLine(c.members || 0);
-  clubHead.classList.toggle("tappable", isOrganiser());
+  clubHead.classList.add("tappable");
   document.title = c.name;
 }
 // The fold runs in three overlapping parts as you scroll, so nothing is ever
@@ -4556,14 +4599,14 @@ byId("club-home").append(svgIcon(ICONS.back, 22, 2));
 byId("club-menu-btn").append(Object.assign(dotsIcon(), { style: "width: 22px; height: 22px; fill: currentColor" }));
 byId("club-home").addEventListener("click", () => goHome());
 byId("club-menu-btn").addEventListener("click", () => openMenu());
-// The banner itself is a button for organisers: the member count goes to Members and
-// anywhere else on it to Club settings. Readers and moderators can't open either, so
-// for them the banner stays inert. Back and ··· keep their own clicks.
+// The banner itself is a button. For organisers the member count goes to Members and
+// anywhere else on it to Club settings; for everyone else all of it goes to Members.
+// Back and ··· keep their own clicks.
 clubHead.addEventListener("click", (e) => {
-  if (!isOrganiser() || e.target.closest(".glyph-btn")) return;
+  if (!state.member || e.target.closest(".glyph-btn")) return;
   // Once the big name has faded out on scroll, its count can't be tapped any more.
   const onCount = e.target.closest("#club-meta") && Number(foldVars["--out"] || 0) < 0.5;
-  openClubTab(onCount ? "members" : "settings");
+  openClubTab(onCount || !isOrganiser() ? "members" : "settings");
 });
 
 /* Moving between Your clubs and a club */
@@ -4681,7 +4724,7 @@ byId("start-join").addEventListener("click", () => { startSheet.close(); openJoi
 /* Names, PINs and codes: one small dialog with a few steps */
 
 const joinEl = byId("join");
-let flow = null; // { mode: "code" | "invite" | "create" | "signin", code, preview, colour, symbol }
+let flow = null; // { mode: "code" | "invite" | "profile" | "create" | "signin", code, preview, colour, symbol }
 let afterJoin = null;
 
 function joinMessage(text, isError = false) {
@@ -4756,12 +4799,12 @@ function renderFlow() {
       p.member || signedIn ? null : field("Username", usernameInput("join-username")),
       p.member || signedIn ? null : field("4-digit PIN", pinInput("join-pin")),
       p.member ? null : field("Your name here", nameInput("join-name", signedIn ? p.my_name || "" : "")),
-      p.member || signedIn ? null : el("button", { class: "btn btn-quiet", type: "button", "data-key": "join-have-account", onclick: () => {
-        afterJoin = () => openJoinFlow("invite", { code: f.code });
-        flow = { mode: "signin" };
+      // A username that already exists signs in with its PIN and joins; a new one makes an account.
+      p.member || signedIn ? null : el("button", { class: "btn btn-quiet", type: "button", "data-key": "join-forgot", onclick: () => {
+        flow = { mode: "forgot" };
         renderFlow();
         joinEl.querySelector("input")?.focus();
-      } }, "Already have an account? Sign in"),
+      } }, "Forgot PIN?"),
     ].filter(Boolean));
     if (!p.member && !signedIn) {
       // The name you go by here follows the username until you type your own.
@@ -4769,31 +4812,29 @@ function renderFlow() {
       u.addEventListener("input", () => { if (!n.dataset.touched) n.value = u.value; });
       n.addEventListener("input", () => { n.dataset.touched = "1"; });
     }
+  } else if (f.mode === "profile") {
+    // Step one of starting a club: who you are. The club comes next.
+    title.textContent = "Create your profile";
+    ok.textContent = "Continue";
+    body.replaceChildren(field("Username", usernameInput("join-username")), field("4-digit PIN", pinInput("join-pin")));
   } else if (f.mode === "create") {
     title.textContent = "Start a club";
     ok.textContent = "Create";
     const preview = el("span", { class: "create-badge" });
     const paint = () => preview.replaceChildren(clubBadge({ colour: f.colour, symbol: f.symbol }, 44, "club-badge"));
     paint();
-    body.replaceChildren(...[
+    body.replaceChildren(
       el("div", { class: "create-name" }, preview,
         field("Club name", el("input", { id: "create-name", maxlength: "40", autocomplete: "off", placeholder: "Sci-fi Sundays", value: f.name || "" }))),
       el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Colour" }),
         colourPicker(f.colour, (c) => { f.colour = c; paint(); body.querySelectorAll(".symbol-pick").forEach((b) => b.style.setProperty("--club", c)); })),
       el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Badge" }),
-        symbolPicker(f.symbol, f.colour, (s) => { f.symbol = s; paint(); })),
-      // Someone new makes their account here, so they give a username and PIN now.
-      // Everyone then gets to choose their name for this club on the next screen.
-      signedIn ? null : field("Username", usernameInput("join-username")),
-      signedIn ? null : field("4-digit PIN", pinInput("join-pin")),
-    ].filter(Boolean));
-    if (!signedIn) joinMessage("Your username and PIN sign you in on another phone. The username can't be changed and nobody else sees it. Don't reuse a PIN from anywhere else.");
-  } else if (f.mode === "yourname") {
-    // The club exists by now. This only sets the name you go by in it.
-    title.textContent = "Your name here";
-    ok.textContent = "Done";
-    byId("join-cancel").textContent = "Skip";
-    body.replaceChildren(field(`What should ${f.clubName} call you?`, nameInput("join-name", f.myName || "")));
+        symbolPicker(f.symbol, f.colour, (s) => { f.symbol = s; paint(); })));
+  } else if (f.mode === "myname") {
+    // Step two of starting a club: the name your friends see. The club details come next.
+    title.textContent = "What do your friends call you?";
+    ok.textContent = "Continue";
+    body.replaceChildren(field("Your name", nameInput("join-name", f.myName || "")));
   } else if (f.mode === "forgot") {
     title.textContent = "Forgot your PIN?";
     ok.textContent = "Ask my organisers";
@@ -4817,7 +4858,10 @@ function renderFlow() {
 }
 
 async function openJoinFlow(mode, { code = "" } = {}) {
-  flow = { mode, code, colour: CLUB_COLOURS[1], symbol: "book" };
+  // Starting a club takes an account: someone new makes their profile first, then the club.
+  // Either way the name your friends see comes before the club details.
+  if (mode === "create") mode = state.account ? "myname" : "profile";
+  flow = { mode, code, colour: CLUB_COLOURS[1], symbol: "book", myName: mode === "myname" ? state.clubs[0]?.name_here || "" : "" };
   if (mode === "invite") {
     const ok = await loadPreview(code);
     if (!ok) { flow.mode = "code"; renderFlow(); joinMessage(previewLimited ? FLOW_ERRORS.RATE_LIMITED : "That invite doesn't work anymore. Ask for a new link.", true); }
@@ -4847,14 +4891,6 @@ function openJoin(action) {
 
 byId("join-cancel").addEventListener("click", () => { afterJoin = null; joinEl.close(); });
 joinEl.addEventListener("click", (e) => { if (e.target === joinEl) { afterJoin = null; joinEl.close(); } });
-// Leaving the name screen any way at all (Skip, Escape, a tap outside) still lands you in the new club.
-joinEl.addEventListener("close", () => {
-  if (flow?.mode !== "yourname") return;
-  const slug = flow.slug;
-  flow = null;
-  openClubBySlug(slug);
-});
-
 // How long a PIN lock lasts: 15 minutes, then 1 hour, then 24 hours.
 const lockedText = (min) => {
   const t = !min ? "a while" : min >= 1440 ? "24 hours" : min > 60 ? `${Math.ceil(min / 60)} hours` : min === 60 ? "1 hour" : `${min} minutes`;
@@ -4880,7 +4916,7 @@ byId("join-form").addEventListener("submit", async (e) => {
   if (!f) return;
   const val = (id) => byId(id)?.value.trim() ?? "";
   const btn = byId("join-ok");
-  const needPin = !state.account && (f.mode === "create" || f.mode === "signin" || (f.mode === "invite" && !f.preview.member));
+  const needPin = !state.account && (f.mode === "profile" || f.mode === "signin" || (f.mode === "invite" && !f.preview.member));
   const username = val("join-username").toLowerCase();
   if (f.mode === "code") {
     // A pasted link works as well as the code itself.
@@ -4906,17 +4942,12 @@ byId("join-form").addEventListener("submit", async (e) => {
     return;
   }
   if (f.mode === "forgot-sent") { afterJoin = null; joinEl.close(); return; }
-  if (f.mode === "yourname") {
+  if (f.mode === "myname") {
     const name = val("join-name");
     if (!name) { joinMessage("Add your name first.", true); byId("join-name").focus(); return; }
-    if (name !== f.myName) {
-      btn.disabled = true;
-      const { data, error } = await db.rpc("rename_member", { p_club: f.clubId, p_name: name });
-      btn.disabled = false;
-      if (error || !data) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
-      if (!data.ok) { joinMessage(data.error === "NAME_TAKEN" ? FLOW_ERRORS.NAME_TAKEN : FLOW_ERRORS.BAD_YOUR_NAME, true); return; }
-    }
-    joinEl.close(); // opens the club
+    flow = { mode: "create", myName: name, colour: CLUB_COLOURS[1], symbol: "book" };
+    renderFlow();
+    joinEl.querySelector("input")?.focus();
     return;
   }
   if (f.mode === "create" && !val("create-name")) { joinMessage("Give the club a name first.", true); byId("create-name").focus(); return; }
@@ -4926,17 +4957,27 @@ byId("join-form").addEventListener("submit", async (e) => {
   btn.disabled = true;
   const pin = needPin ? val("join-pin") : null;
   const { data, error } =
-    f.mode === "invite" ? await db.rpc("join_club", { p_code: f.code, p_name: val("join-name") || null, p_pin: pin, p_username: needPin ? username : null })
-    : f.mode === "create" ? await db.rpc("create_club", { p_name: val("create-name"), p_colour: f.colour, p_symbol: f.symbol, p_display_name: val("join-name") || null, p_pin: pin, p_username: needPin ? username : null })
+    f.mode === "profile" ? await db.rpc("create_account", { p_username: username, p_pin: pin })
+    : f.mode === "invite" ? await db.rpc("join_or_sign_in", { p_code: f.code, p_name: val("join-name") || null, p_pin: pin, p_username: needPin ? username : null })
+    : f.mode === "create" ? await db.rpc("create_club", { p_name: val("create-name"), p_colour: f.colour, p_symbol: f.symbol, p_display_name: f.myName || null, p_pin: pin, p_username: needPin ? username : null })
     : await db.rpc("claim_member", { p_username: username, p_pin: pin });
   btn.disabled = false;
   if (error || !data) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
-  if (!data.ok) { joinMessage(data.error === "LOCKED" ? lockedText(data.minutes) : FLOW_ERRORS[data.error] || "Something went wrong. Try again.", true); return; }
-  if (f.mode === "create" && state.account) {
-    // On to the second screen: the club is made, now your name in it.
+  if (!data.ok) {
+    const why = data.error === "LOCKED" ? lockedText(data.minutes) : FLOW_ERRORS[data.error] || "Something went wrong. Try again.";
+    if (data.signed_in) {
+      // The PIN opened an existing account but the club said no (name taken, three clubs already).
+      // This phone is signed in now, so show the rest of the form as for someone signed in.
+      await loadClubs().catch(() => {});
+      await loadPreview(f.code);
+    }
+    joinMessage(why, true);
+    return;
+  }
+  if (f.mode === "profile") {
+    // The profile exists and this phone is signed in. On to your name.
     await loadClubs().catch(() => {});
-    const mine = state.clubs.find((c) => c.slug === data.slug);
-    flow = { mode: "yourname", slug: data.slug, clubId: data.id, clubName: val("create-name"), myName: mine?.name_here || "" };
+    flow = { mode: "myname", myName: "" };
     renderFlow();
     joinEl.querySelector("input")?.focus();
     return;
@@ -5125,7 +5166,7 @@ async function clearPicks() {
 // One sheet with depth. On Your clubs it's your Profile (PIN, log out). In a
 // club, ··· opens the club menu: Top candidates, Invite and your name there for
 // everyone; Members, History and Club settings for people who manage the club.
-// Every action is checked again in the database (supabase/clubs.sql).
+// Every action is checked again in the database (supabase/2026-12-13-baseline.sql).
 const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   (state.club ? byId("club-menu-btn") : byId("account-btn")).focus({ preventScroll: true }), null, () => {
   if (!settingsOpen() || !settingsChanged()) return true;
@@ -5360,7 +5401,8 @@ function renderClubMenu() {
     el("div", { class: "club-navs" },
       navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); openResults(); }),
       navRow("invite", "Invite", ICONS.link),
-      ...(isOrganiser() ? [navRow("members", "Members", ICONS.person), navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
+      navRow("members", "Members", ICONS.person),
+      ...(isOrganiser() ? [navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
     el("div", { class: "member-field club-name-field" },
       el("label", { class: "member-label", for: "profile-name", text: "Your name here" }),
       el("div", { class: "field-inline" }, nameField, nameSave), nameMsg),
@@ -6305,7 +6347,7 @@ let pinRequests = [];
 async function loadMembers() {
   const [{ data, error }, asked] = await Promise.all([
     db.rpc("list_members", { p_club: clubId() }),
-    db.rpc("list_pin_requests", { p_club: clubId() }),
+    isOrganiser() ? db.rpc("list_pin_requests", { p_club: clubId() }) : Promise.resolve({ data: [] }),
   ]);
   if (clubTab !== "members") return;
   if (error) { byId("club-body").replaceChildren(el("p", { class: "rank-note", text: "Couldn't load the members." })); return; }
@@ -6339,12 +6381,12 @@ function membersList() {
   return (el("ul", { class: "lb-people club-list" }, ...clubMembers.map((m) =>
     el("li", {},
       el("button", { class: "lb-person club-person", type: "button", "data-key": `member-${m.id}`,
-        disabled: m.me, onclick: () => openMember(m) },
+        disabled: m.me || !isOrganiser(), onclick: () => openMember(m) },
         personAvatar(m),
         el("span", { class: "lb-main" }, el("span", { class: "slot-title", text: m.me ? `${m.name} (you)` : m.name })),
         m.locked ? el("span", { class: "role-tag locked", text: "Locked" }) : null,
         m.role !== "reader" ? el("span", { class: "role-tag " + m.role, text: ROLE_NAMES[m.role] }) : null,
-        m.me ? null : chevronIcon(),
+        m.me || !isOrganiser() ? null : chevronIcon(),
       )))));
 }
 
@@ -6700,15 +6742,17 @@ function parsePages() {
   const raw = form.pages.value.replace(/[\s,]/g, "");
   const value = raw === "" ? null : Number(raw);
   const bad = value != null && !(/^\d+$/.test(raw) && value >= 1 && value <= 20000);
-  return { value, bad };
+  return { value, bad, missing: value == null };
 }
 
-// A new suggestion needs a book picked (a search match or an imported link), or
-// manual details that stand on their own. An edit only needs its title.
+// A book needs a title and a page count (the meeting screen shows how far into the
+// book each meeting reads). A new suggestion also needs a book picked (a search
+// match or an imported link), or manual details that stand on their own.
 function canSubmit() {
   const title = form.title.value.trim();
   if (!title || title.length > 200 || isLinkText(title) || form.linking) return false;
-  if (parsePages().bad) return false;
+  const { bad, missing } = parsePages();
+  if (bad || missing) return false;
   if (state.editingId) return true;
   return !!form.pickedBy || form.detailsOpen;
 }
@@ -6722,7 +6766,9 @@ function setStatus(text) {
 function refreshStatus() {
   const empty = !form.title.value.trim();
   // The link tip is for the start; someone adding details by hand isn't pasting one.
-  $("title-status").textContent = statusText || (empty && !form.detailsOpen ? "Tip: you can also paste a Goodreads or Hardcover link." : "");
+  // A picked or typed book with no page count yet says what's missing, since Suggest stays off.
+  const needsPages = !empty && form.detailsOpen && !form.linking && parsePages().missing;
+  $("title-status").textContent = statusText || (needsPages ? "Add the page count to continue." : empty && !form.detailsOpen ? "Tip: you can also paste a Goodreads or Hardcover link." : "");
 }
 
 function openForm(book = null) {
