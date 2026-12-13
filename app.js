@@ -3892,12 +3892,12 @@ if ("onscrollend" in window) addEventListener("scrollend", () => { if (!glide) s
 else addEventListener("scroll", () => { clearTimeout(settleTimer); if (!glide) settleTimer = setTimeout(settleFold, 140); }, { passive: true });
 
 /* A calm give at the top of a club ------------------------------------------------
-   The banner stretches down into the gap under it: with your finger, wheel or trackpad
-   past the top (1:1 with rising resistance), and by itself when a fling arrives at the
-   top, more the faster it was going. It never overshoots: it grows and eases back, once.
-   The title and cards stay put. Reduced motion turns it off. */
+   The whole page gives: the banner stretches from its top edge and the title and cards ride
+   down with it. Your finger, wheel or trackpad past the top does it 1:1 with rising resistance,
+   and a fling that arrives at the top does it by itself, more the faster it was going. It never
+   overshoots: it grows and eases back, once. Reduced motion turns it off. */
 const GIVE = {
-  max: 16,         // px the banner can stretch at most (the gap under it is 22)
+  max: 24,         // px the page can give at most
   hardness: 0.55,  // the rubber band's constant for a pull: lower is stiffer
   wheel: 0.5,      // px of pull per px of wheel delta
   leak: 0.18,      // s: wheel pull relaxes this fast unless more wheel arrives
@@ -3907,7 +3907,7 @@ const GIVE = {
   fall: 520,       // ms: and eases back over this, easing in and out
   release: 260,    // ms: letting go of a pull eases back over this, easing out
 };
-const giveBanner = byId("club-banner");
+const giveEls = [byId("club-banner"), clubHead.querySelector(".club-hero-inner"), byId("club-main")];
 let giveRaw = 0, giveLeaky = false, giveHeld = false;   // a pull in progress: input before the rubber band
 let giveShown = 0, giveFrom = 0, giveFromAt = -1;       // what is shown, px; an easing back from giveFrom since giveFromAt
 let giveHit = 0, giveHitAt = -1;                        // a fling's stretch: its height and when it arrived
@@ -3929,9 +3929,13 @@ function givePaint(px, native) {
   const key = px + native;
   if (key === giveApplied) return;
   giveApplied = key;
-  // The browser's own overscroll (older iOS) has already moved everything down by `native`: the
-  // banner takes that back and grows by it. Ours moves nothing, so the cards stay where they are.
-  giveBanner.style.transform = key > 0.05 ? `translateY(${-native}px) scale(${1 + key / clubHead.offsetHeight})` : "";
+  if (key < 0.05) { for (const n of giveEls) n.style.transform = ""; return; }
+  const [banner, inner, main] = giveEls;
+  // The banner grows from its top edge by the whole stretch. The browser's own overscroll (older
+  // iOS) has already moved everything down by `native`, and the banner takes that back; ours moves
+  // nothing by itself, so the title and cards ride down by it, keeping the gap under the banner.
+  banner.style.transform = `translateY(${-native}px) scale(${1 + key / clubHead.offsetHeight})`;
+  inner.style.transform = main.style.transform = `translateY(${px}px)`;
 }
 function giveTick(now) {
   giveFrame = 0;
