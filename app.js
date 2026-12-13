@@ -1315,7 +1315,8 @@ function askLine(m, { counts = false } = {}) {
 function meetTrack(book) {
   const list = state.meetings;
   const at = nextMeetingIndex();
-  if (!list.length || at < 0) return null;
+  if (!list.length) return null;
+  if (at < 0) return meetOverTrack(book);
   const m = list[at];
   const pieces = list.map((x, i) => ({
     size: Math.max(1, x.to_n - meetFrom(x, i, list) + 1),
@@ -1331,6 +1332,88 @@ function meetTrack(book) {
       ...pieces.map((p) => el("span", { class: p.cls || null, style: `flex-grow: ${p.size}` }))),
     askLine(m),
   );
+}
+
+// Every meeting is over: the whole path is soft, and the card says when the
+// group last met. A moderator is told what to do next as plain text, since the
+// whole card is already one button.
+function meetOverTrack(book) {
+  const list = state.meetings;
+  const last = list[list.length - 1];
+  const pieces = list.map((x, i) => ({ size: Math.max(1, x.to_n - meetFrom(x, i, list) + 1), cls: "done" }));
+  if (last.unit === "pages" && book.pages > last.to_n) pieces.push({ size: book.pages - last.to_n, cls: "rest" });
+  const right = bookIsDone(book) ? "Reached the last page" : isModerator() && state.canWrite ? "Plan the next one" : null;
+  return el("div", { class: "meet" },
+    el("p", { class: "meet-head" },
+      el("span", { class: "meet-to meet-over", text: `Last met ${meetDate.format(new Date(last.meets_at))}` }),
+      right ? el("span", { class: bookIsDone(book) ? "meet-day" : "meet-to", text: right }) : null),
+    el("div", { class: "meet-track", "aria-hidden": "true" },
+      ...pieces.map((p) => el("span", { class: p.cls, style: `flex-grow: ${p.size}` }))),
+  );
+}
+// The last meeting went all the way to the book's last page (only pages are
+// comparable: the book's chapters aren't known).
+function bookIsDone(book) {
+  const last = state.meetings[state.meetings.length - 1];
+  return !!last && last.unit === "pages" && Number(book.pages) > 0 && last.to_n >= Number(book.pages);
+}
+
+// What to offer once every meeting is over: the same weekday and time, spaced
+// as the last two were (two weeks if there is only one), never today or
+// earlier, and the same stretch to read, from where the last one stopped.
+function nextMeetingOffer(book) {
+  const list = state.meetings;
+  const last = list[list.length - 1];
+  const prev = list[list.length - 2];
+  const gap = prev ? Math.max(1, Math.round((dayStart(new Date(last.meets_at)) - dayStart(new Date(prev.meets_at))) / 86400000)) : 14;
+  const when = new Date(last.meets_at);
+  do when.setDate(when.getDate() + gap); while (daysUntil(when) < 1);
+  const d = planDefaults(book, null);
+  const from = parseInt(d.from, 10) || last.to_n + 1;
+  const length = Math.max(1, last.to_n - meetFrom(last, list.length - 1, list) + 1);
+  let to = parseInt(d.to, 10) || from + length - 1;
+  if (d.unit === "pages" && Number(book.pages) > 0) to = Math.min(to, Number(book.pages));
+  return { when, unit: d.unit, from, to, draft: { ...d, when: localInput(when), from, to: String(to) } };
+}
+
+// The block above "+ Plan a meeting" once the last meeting is over. Plan it
+// saves the suggestion as it is; Change opens the form with it filled in.
+function meetOffer(book) {
+  if (bookIsDone(book)) {
+    return el("p", { class: "meet-offer meet-offer-done", text: "That was the last of the book. Finish it below when you're done." });
+  }
+  const o = nextMeetingOffer(book);
+  const msg = el("p", { class: "field-error meet-msg", role: "status" });
+  const go = el("button", { class: "btn btn-primary", type: "button", "data-key": "meet-offer-go" }, "Plan it");
+  go.onclick = async () => {
+    if (go.disabled) return;
+    go.disabled = true;
+    msg.textContent = "";
+    const { error } = await db.rpc("save_session", {
+      p_session: null, p_book: book.id, p_meets_at: o.when.toISOString(), p_unit: o.unit,
+      p_from: o.from, p_to: o.to, p_ask: "none", p_ask_member: null, p_ask_text: null,
+    });
+    if (error) {
+      go.disabled = false;
+      msg.textContent = String(error.message).includes("NOT_ALLOWED") ? "Only moderators can plan meetings." : "Couldn't save. Try again.";
+      return;
+    }
+    await loadMeetings();
+    // The new meeting is the last one. The offer is gone, so the sheet eases
+    // to its new height and the details settle in.
+    resizeSheet(() => { state.meetSel = state.meetings.length - 1; render(); renderSheet(); });
+    if (!reduceMotion.matches) {
+      sheetEl.querySelector(".meet-detail")?.animate({ opacity: [0, 1], transform: ["translateY(-4px)", "none"] }, { duration: 220, easing: MEET_EASE });
+    }
+  };
+  return el("div", { class: "meet-offer" },
+    el("p", { class: "meet-offer-label", text: "Next meeting" }),
+    el("p", { class: "meet-offer-when", text: `${meetDate.format(o.when)} · ${meetTime.format(o.when)}` }),
+    el("p", { class: "meet-offer-range", text: meetRange({ unit: o.unit, from_n: o.from, to_n: o.to }, 0, []) }),
+    msg,
+    el("div", { class: "meet-offer-actions" }, go,
+      el("button", { class: "btn btn-quiet", type: "button", "data-key": "meet-offer-change",
+        onclick: () => showMeetView({ kind: "plan", id: null, draft: o.draft }) }, "Change")));
 }
 
 // The sheet's meetings: the same path as on the card, but each piece is a
@@ -1405,7 +1488,7 @@ function meetingsSection(book) {
     el("div", { class: "meet-label-row" },
       el("h3", { class: "meet-label", id: "meet-label", text: "Meetings" }),
       el("span", { class: "meet-count", text: `${sel + 1} of ${list.length}` })),
-    steps, detail, add);
+    steps, detail, plan && at < 0 ? meetOffer(book) : null, add);
 }
 
 async function showQuotes(m) {
