@@ -1376,7 +1376,9 @@ function icsFile(items) {
       `SUMMARY:${icsText(`${title}: ${range[0].toLowerCase()}${range.slice(1)}`)}`,
       `DESCRIPTION:${icsText([club.name, range, ask].filter(Boolean).join("\n"))}`,
       `URL:${url}`,
-      "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(`${title} in 2 hours`)}`, "TRIGGER:-PT2H", "END:VALARM",
+      // Two reminders: three days ahead, to make room for it, and an hour before.
+      "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(`${title} in 3 days`)}`, "TRIGGER:-P3D", "END:VALARM",
+      "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(`${title} in 1 hour`)}`, "TRIGGER:-PT1H", "END:VALARM",
       "END:VEVENT");
   }
   lines.push("END:VCALENDAR");
