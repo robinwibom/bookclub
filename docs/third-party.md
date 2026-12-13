@@ -1,5 +1,25 @@
 # Third-party material
 
+## supabase-js
+
+`vendor/supabase.js` is [supabase-js](https://github.com/supabase/supabase-js) 2.120.0 and the
+packages it is built from (auth, postgrest, realtime, storage, functions: MIT; tslib: 0BSD;
+iceberg-js: MIT), bundled into one file. It lives in the repo so the page doesn't wait on a
+third-party CDN, and so the module is fetched in parallel with `app.js`.
+
+To update it, in an empty folder outside the repo:
+
+```
+npm i @supabase/supabase-js@latest esbuild
+echo 'export { createClient } from "@supabase/supabase-js";' > entry.js
+npx esbuild entry.js --bundle --format=esm --minify --target=es2020 --legal-comments=none \
+  --banner:js='/* @supabase/supabase-js X.Y.Z and its dependencies (MIT; tslib 0BSD), bundled for the browser. See docs/third-party.md. */' \
+  --outfile=vendor/supabase.js
+```
+
+Then change the version in `?v=` where `app.js` imports it and in the `modulepreload` link in
+`index.html`, so browsers fetch the new file.
+
 ## Lucide icons
 
 The club badge symbols are [Lucide](https://lucide.dev) icons, copied into

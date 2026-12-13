@@ -227,7 +227,6 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; letter-spacing: -0.01em; }
   color: transparent; background: var(--line); border-radius: 4px;
   -webkit-box-decoration-break: clone; box-decoration-break: clone;
 }
-.skeleton .book-foot .sk-btn { color: transparent; background: var(--line); border-color: transparent; }
 .skeleton .pitch { color: transparent; }
 
 
@@ -373,6 +372,9 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
   padding: 16px; display: flex; gap: 14px; min-width: 0;
   box-shadow: var(--shadow-sm);
 }
+/* A long list only lays out and paints the cards near the screen. The remembered size
+   (auto) keeps the scrollbar steady once a card has been seen; until then, one card high. */
+.board > .book:not(.skeleton) { content-visibility: auto; contain-intrinsic-size: auto 166px; }
 [data-theme="editorial"] .book { border-width: 0 0 1px; border-radius: 0; padding: 18px 0; background: transparent; box-shadow: none; }
 
 .book-body { min-width: 0; flex: 1; display: flex; flex-direction: column; padding-right: 44px; pointer-events: none; }
@@ -1843,6 +1845,10 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 /* Inside a club: the banner is 156 px open and folds to a 68 px strip as you
    scroll. It sticks 88 px up, so only its foot stays; --t (0 to 1, set from the
    scroll) swaps the big name for a small centred one. */
+/* A club link: the banner's space and the placeholder cards show from the first paint. The
+   banner itself stays invisible until the app knows which club this is. */
+html.club-link #club-head[hidden] { display: block !important; visibility: hidden; }
+html.club-link #club-main[hidden] { display: block !important; }
 .club-hero {
   /* Nothing in the banner is meant to be selected: a click or a tap there would otherwise
      select the covers and wash the lower row in the browser's selection blue. */

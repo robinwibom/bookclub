@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "./vendor/supabase.js?v=2.120.0";
 import { CONFIG } from "./config.js";
 
 const TOP = 3;
@@ -10,6 +10,10 @@ const $ = (id) => byId(id) || formCard.querySelector(`#${CSS.escape(id)}`);
 const db = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
   auth: { persistSession: true, autoRefreshToken: true },
 });
+
+// The placeholder cards the page ships with. Entering a club puts them back, so the
+// sections hold their shape until the books arrive instead of collapsing to nothing.
+const skeletons = Object.fromEntries(["reading", "board"].map((id) => [id, [...byId(id).children]]));
 
 const state = {
   me: null,          // this browser's anonymous user id
@@ -266,6 +270,8 @@ let prevCounts = new Map();
 
 function render() {
   pageStale = false;
+  // The first cards of a club replace the placeholders in place: no fade up from empty.
+  const fromSkeleton = $("board").hasAttribute("aria-busy");
   $("loading").hidden = true;
   $("reading").removeAttribute("aria-busy");
   $("board").removeAttribute("aria-busy");
@@ -312,7 +318,7 @@ function render() {
   placeNodes($("shelf"), done.map((b) => (state.formOpen && state.editingId === b.id ? formCard : readTile(b))));
 
   if (focusKey) document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
-  for (const c of containers) animateNodes(c, before, rankOf);
+  if (!fromSkeleton) for (const c of containers) animateNodes(c, before, rankOf);
   prevCounts = rankOf;
   firstPaint = false;
   if (sheet.open) renderSheet();
@@ -368,10 +374,14 @@ function addCard() {
 
 function animateNodes(container, before, ranks) {
   if (reduceMotion.matches) return;
+  // Cards well away from the screen, before and after, have nothing to show: a long
+  // list would otherwise start hundreds of animations nobody sees.
+  const near = (r) => r.bottom > -innerHeight && r.top < innerHeight * 2;
   [...container.children].forEach((node, i) => {
     const id = node.dataset.id;
     if (id === "form") return;
     const old = before.get(id);
+    if (old && !firstPaint && !near(old) && !near(node.getBoundingClientRect())) return;
     if (firstPaint) {
       // Short stagger on first load only.
       node.animate(
@@ -414,10 +424,14 @@ function pruneCovers() {
   if (coverKeep.size < 60) return;
   for (const [k, n] of coverKeep) if (!n.isConnected) coverKeep.delete(k);
 }
-// Pictures are fetched ahead, so a sheet opens with its covers already there.
+// The first covers are fetched ahead, so the top of the list and a sheet opened from it
+// already have their pictures. The rest wait for lazy loading: a club with a few hundred
+// books would otherwise start hundreds of downloads at once, ahead of the covers on screen.
+const WARM_COVERS = 14;
 const warmed = new Set();
 function warmCovers() {
-  for (const b of state.books) {
+  const first = [current(), ...sortSuggestions(suggestions()), ...finished()].filter(Boolean);
+  for (const b of first.slice(0, WARM_COVERS)) {
     if (!isCoverUrl(b.cover_url) || warmed.has(b.cover_url)) continue;
     warmed.add(b.cover_url);
     const img = new Image();
@@ -3033,7 +3047,10 @@ function clearClub() {
   for (const s of [sheet, rankSheet, resultsSheet, statsSheet, clubSheet]) if (s.open) s.close();
 }
 
+const endClubLink = () => document.documentElement.classList.remove("club-link");
+
 async function enterClub(c, { push = true } = {}) {
+  endClubLink();
   clearClub();
   state.club = c;
   if (push) history.pushState({ club: c.slug }, "", `?club=${encodeURIComponent(c.slug)}`);
@@ -3044,8 +3061,13 @@ async function enterClub(c, { push = true } = {}) {
   scrollTo(0, 0);
   fold();
   // The last club's books leave at once; the next ones arrive with the load.
-  for (const id of ["reading", "board", "shelf"]) $(id).replaceChildren();
+  for (const id of ["reading", "board"]) {
+    $(id).setAttribute("aria-busy", "true");
+    $(id).replaceChildren(...skeletons[id].map((n) => n.cloneNode(true)));
+  }
+  byId("shelf").replaceChildren();
   $("shelf-section").hidden = true;
+  $("reading-section").hidden = false;
   $("topbar").hidden = true;
   settleIn([clubHead, clubMain], 24);
   subscribe();
@@ -3058,6 +3080,7 @@ async function enterClub(c, { push = true } = {}) {
 }
 
 function goHome({ push = true } = {}) {
+  endClubLink();
   clearClub();
   state.club = null;
   if (push) history.pushState({}, "", location.pathname);
@@ -5270,6 +5293,7 @@ async function start() {
   try {
     await loadClubs();
   } catch {
+    endClubLink();
     homeEl.hidden = false;
     byId("club-list").replaceChildren(el("p", { class: "rank-note", text: "Couldn't load your clubs. The database may be asleep. Try again in a minute." }));
     return;
