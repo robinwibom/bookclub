@@ -2725,9 +2725,10 @@ const ICONS = {
 const isPhotoUrl = (url) => typeof url === "string" && /^https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/club-photos\//.test(url);
 // A person: their photo, or the first letter of their name on their colour.
 // Until someone picks a colour they get one chosen from their id, out of this
-// fixed list. It must never change (not even when a club colour is added), or
-// everyone who hasn't chosen would change colour overnight.
-const DEFAULT_AVATAR_COLOURS = ["#7a3e22", "#22577a", "#3d5a40", "#6b3a5b", "#8a6a1f", "#2f4858", "#9b3d3d", "#4a4e69"];
+// fixed list of eight, all of them colours the pickers offer. Change an entry
+// only when a colour is retired, and keep its place, so only the people who had
+// that colour move.
+const DEFAULT_AVATAR_COLOURS = ["#7a3e22", "#22577a", "#3d5a40", "#6b3a5b", "#8a6a1f", "#b84f7a", "#9b3d3d", "#4a4e69"];
 const isProfilePhoto = (url) => typeof url === "string" && /^(blob:|https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/profile-photos\/)/.test(url);
 function personColour(p) {
   if (/^#[0-9a-f]{6}$/.test(p?.colour || "")) return p.colour;
