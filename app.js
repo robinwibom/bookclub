@@ -2327,7 +2327,7 @@ async function editOwnQuote(m) {
 
 
 // PROTOTYPE: five ways to draw quotes that are still hidden. ?stack=1..5
-const PROTO_STACK = Number(new URLSearchParams(location.search).get("stack")) || 1;
+const PROTO_STACK = Number(new URLSearchParams(location.search).get("stack")) || 3;
 function hiddenQuotes(kind, k, n) {
   const items = Array.from({ length: k }, (_, i) => i);
   const mid = (k - 1) / 2;
@@ -2369,9 +2369,9 @@ function quoteStack(m, plan, past) {
   const n = m.quotes || 0;
   const armed = state.meetRevealArmed === m.id;
   // Face-down cards, fanned out a little, one for each quote (five at most).
-  const k = Math.max(Math.min(n, 5), 1);
+  const k = Math.max(Math.min(n, PROTO_STACK === 3 ? 2 : 5), 1);
   const fan = hiddenQuotes(PROTO_STACK, k, n);
-  const cap = el("p", { class: "fd-cap", text: n === 0 ? "No quotes yet" : n === 1 ? "One quote, face down" : `${n} quotes, face down` });
+  const cap = el("p", { class: "fd-cap", text: n === 0 ? "No quotes yet" : n === 1 ? "One quote, hidden" : `${n} quotes, hidden` });
   const reveal = !plan || !n ? null : armed
     ? el("div", { class: "mt-reveal" },
         el("p", { class: "mt-reveal-ask", text: "Show them to everyone?" }),
