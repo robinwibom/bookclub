@@ -610,7 +610,7 @@ const sheet = bottomSheet(byId("sheet"), "sheet-grip", "sheet-close", () => {
   state.sheetId = null;
   state.sheetPrompt = false;
   stopFinishHold();
-  readMenuOpen = false;
+  sheetMenuOpen = false;
   finishDone = false;
   state.meetView = null;
   state.meetSel = null;
@@ -624,11 +624,12 @@ function openSheet(id, { prompt = false } = {}) {
   state.meetView = null;
   state.sheetPrompt = prompt;
   sheetArmedRemove = false;
-  readMenuOpen = false;
+  sheetMenuOpen = false;
   revealPending = null;
   readersReveal = "rise";
   renderSheet();
   sheet.show();
+  fitAbout();
   sheetEl.querySelector('[data-key="sheet-rank"], [data-key="rate-stars"], [data-key="finish-hold"]')?.focus({ preventScroll: true });
 }
 const closeSheet = () => sheet.close();
@@ -661,6 +662,8 @@ function renderSheet() {
   const iHaveRead = iRead.has(book.id);
   const focusKey = sheetEl.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
 
+  // Both are your own private status, so they are matching toggles: filled with
+  // a check when on, outlined when off.
   const actions = state.canWrite
     ? el("div", { class: "sheet-actions" },
         isMine(book) ? el("div", { class: "sheet-btn sheet-own" }, "Your suggestion") : el("button", {
@@ -668,49 +671,49 @@ function renderSheet() {
           "aria-pressed": String(!!rank),
           "aria-label": rank ? `Number ${rank} in your top 3. Remove ${book.title} from your top 3.` : `Add ${book.title} to your top 3`,
           onclick: () => (rank ? removeFromRanking(book.id) : addToRanking(book.id)),
-        },
-          el("span", { class: "label", text: rank ? "In your top 3" : "Add to top 3" }),
-          el("span", { class: "bubble count", "aria-hidden": "true", text: rank ? `#${rank}` : "+" }),
-        ),
+        }, rank ? checkIcon() : svgIcon(ICONS.plus, 16, 1.8), el("span", { text: rank ? `Your #${rank}` : "Add to top 3" })),
         el("button", {
           class: "sheet-btn sheet-read", type: "button", "data-key": "sheet-read",
           "aria-pressed": String(iHaveRead),
           onclick: () => toggleMark(book.id, iHaveRead),
-        }, bookIcon(18), el("span", { text: iHaveRead ? "You've read it" : "I've read it" })),
+        }, iHaveRead ? checkIcon() : bookIcon(18), el("span", { text: iHaveRead ? "You've read it" : "I've read it" })),
       )
     : null;
 
-  // Edit and Remove: your own suggestion, or any for a moderator.
-  const manage = canEdit(book)
-    ? el("div", { class: "sheet-manage" },
-        el("button", { class: "btn btn-quiet", type: "button", "data-key": "sheet-edit",
-          onclick: () => { const b = book; closeSheet(); setTimeout(() => openForm(b), reduceMotion.matches ? 0 : 230); } }, "Edit"),
-        el("button", { class: "btn btn-quiet sheet-remove" + (sheetArmedRemove ? " armed" : ""), type: "button", "data-key": "sheet-remove",
+  // Edit and Remove are rare, so they wait behind the corner menu: your own
+  // suggestion, or any for a moderator. Remove asks twice.
+  const more = canEdit(book)
+    ? moreMenu([
+        { key: "sheet-edit", label: "Edit", onclick: () => { const b = book; sheetMenuOpen = false; closeSheet(); setTimeout(() => openForm(b), reduceMotion.matches ? 0 : 230); } },
+        { key: "sheet-remove", label: sheetArmedRemove ? "Remove?" : "Remove", danger: true, armed: sheetArmedRemove,
           onclick: () => {
             if (!sheetArmedRemove) { sheetArmedRemove = true; renderSheet(); return; }
-            const b = book; closeSheet(); removeBook(b);
-          } }, el("span", { class: "stack" },
-            el("span", { text: sheetArmedRemove ? "Remove?" : "Remove" }),
-            el("span", { class: "ghost", "aria-hidden": "true", text: "Remove?" }))),
-      )
+            const b = book; sheetMenuOpen = false; closeSheet(); removeBook(b);
+          } },
+      ])
     : null;
+
+  // The page count is the one neutral fact the book has; "Read by" is already on the cover.
+  const pages = pagesText(book.pages);
 
   // replaceChildren would print a null child as the word "null", so drop empty parts first.
   byId("sheet-body").replaceChildren(...[
+    more,
     el("div", { class: "sheet-head" },
       coverWithReaders(book, readCount, "cover cover-lg sheet-cover", takeReadersReveal()),
       el("div", { class: "sheet-meta" },
         el("h2", { id: "sheet-title", text: book.title }),
-        authorLine(book),
+        book.author ? el("p", { class: "author", text: book.author }) : null,
+        pages ? el("p", { class: "pages-line", text: pages }) : null,
         book.link && isHttps(book.link)
           ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
           : null,
       ),
     ),
-    aboutBook(book),
+    aboutBook(book, { lines: 4 }),
     actions,
-    manage,
   ].filter(Boolean));
+  fitAbout();
   if (focusKey) sheetEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
 }
 
@@ -724,16 +727,38 @@ function readAbout(book) {
   return about;
 }
 
-function aboutBook(book) {
+// With `lines`, the clamp is measured instead of guessed from the text's length:
+// fitAbout() hides "Show more" when the text already fits.
+function aboutBook(book, { lines = 0 } = {}) {
   if (!book.description) return null;
-  const long = book.description.length > 420;
+  const long = lines ? true : book.description.length > 420;
   const open = !long || aboutOpenFor === book.id;
-  return el("section", { class: "sheet-about" + (open ? "" : " clamped"), "aria-labelledby": "about-title" },
+  return el("section", { class: "sheet-about" + (open ? "" : " clamped") + (lines ? ` lines-${lines}` : ""), "aria-labelledby": "about-title" },
     el("h3", { id: "about-title", text: "About the book" }),
     el("p", { text: book.description }),
     long ? el("button", { class: "more-toggle", type: "button", "data-key": "about-more", "aria-expanded": String(open),
-      onclick: () => { aboutOpenFor = open ? null : book.id; renderSheet(); } }, open ? "Show less" : "Show more") : null,
+      onclick: () => {
+        aboutOpenFor = open ? null : book.id;
+        // Grow or shrink in place: the sheet's edge glides instead of jumping.
+        const from = sheetEl.offsetHeight;
+        renderSheet();
+        const to = sheetEl.offsetHeight;
+        if (!reduceMotion.matches && Math.abs(to - from) > 1) {
+          sheetEl.animate({ height: [`${from}px`, `${to}px`] }, { duration: 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+        }
+      } }, open ? "Show less" : "Show more") : null,
   );
+}
+
+// A clamped description that already fits needs no "Show more". Only measurable
+// once the sheet is on screen.
+function fitAbout() {
+  if (!sheet.open) return;
+  const about = sheetEl.querySelector(".sheet-about.clamped[class*='lines-']");
+  const p = about?.querySelector("p");
+  if (!p) return;
+  const fits = p.scrollHeight <= p.clientHeight + 1;
+  about.querySelector(".more-toggle").hidden = fits;
 }
 
 /* ---------- flipping between suggestions in the sheet ---------- */
@@ -767,8 +792,6 @@ function syncBrowse(book) {
   const order = book.status === "suggested" ? boardOrder() : [];
   const i = order.indexOf(book.id);
   browseNav.hidden = i < 0 || order.length < 2;
-  // While flipping, every book gets the same sheet, so its edge never moves.
-  sheetEl.classList.toggle("browsing", !browseNav.hidden);
   if (browseNav.hidden) return;
   browseCount.textContent = `${i + 1} of ${order.length}`;
   browsePrev.disabled = i === 0;
@@ -806,6 +829,7 @@ function browseTo(dir, fromX = 0) {
 
   state.sheetId = next;
   sheetArmedRemove = false;
+  sheetMenuOpen = false;
   readersReveal = null;
   renderSheet();
   body.scrollTop = 0;
@@ -1864,30 +1888,38 @@ function renderReadSheet(book) {
 }
 
 // The read sheet's corner menu: the rare fixes, for the member who finishes books.
-let readMenuOpen = false;
-let readMenuEnter = false;
-function setReadMenu(open) {
-  readMenuOpen = open;
-  readMenuEnter = open;
+let sheetMenuOpen = false;
+let sheetMenuEnter = false;
+function setSheetMenu(open) {
+  sheetMenuOpen = open;
+  if (!open) sheetArmedRemove = false;
+  sheetMenuEnter = open;
   renderSheet();
   sheetEl.querySelector(open ? '.sheet-menu-item' : '[data-key="sheet-more"]')?.focus({ preventScroll: true });
 }
 
 function readMenu(book) {
-  const leave = (fn) => { const b = book; readMenuOpen = false; closeSheet(); setTimeout(() => fn(b), reduceMotion.matches ? 0 : 230); };
+  const leave = (fn) => { const b = book; sheetMenuOpen = false; closeSheet(); setTimeout(() => fn(b), reduceMotion.matches ? 0 : 230); };
+  return moreMenu([
+    isModerator() ? { key: "menu-move-back", label: "Move back", onclick: () => leave(openMoveBack) } : null,
+    canEdit(book) ? { key: "menu-edit", label: "Edit details", onclick: () => leave(openForm) } : null,
+  ].filter(Boolean));
+}
+
+// The corner "⋯" button and its menu. items: { key, label, onclick, danger?, armed? }
+function moreMenu(items) {
   // Only the render that opened the menu plays its entrance; live redraws show it settled.
-  const enter = readMenuEnter;
-  readMenuEnter = false;
+  const enter = sheetMenuEnter;
+  sheetMenuEnter = false;
   return el("div", { class: "sheet-more" },
     el("button", { class: "sheet-more-btn", type: "button", "data-key": "sheet-more",
-      "aria-label": "More", "aria-haspopup": "menu", "aria-expanded": String(readMenuOpen),
-      onclick: () => setReadMenu(!readMenuOpen) }, dotsIcon()),
-    readMenuOpen
+      "aria-label": "More", "aria-haspopup": "menu", "aria-expanded": String(sheetMenuOpen),
+      onclick: () => setSheetMenu(!sheetMenuOpen) }, dotsIcon()),
+    sheetMenuOpen
       ? el("div", { class: "sheet-menu" + (enter ? " enter" : ""), role: "menu" },
-          isModerator() ? el("button", { class: "sheet-menu-item", type: "button", role: "menuitem", "data-key": "menu-move-back",
-            onclick: () => leave(openMoveBack) }, "Move back") : null,
-          canEdit(book) ? el("button", { class: "sheet-menu-item", type: "button", role: "menuitem", "data-key": "menu-edit",
-            onclick: () => leave(openForm) }, "Edit details") : null)
+          ...items.map((it) => el("button", {
+            class: "sheet-menu-item" + (it.danger ? " sheet-remove" : "") + (it.armed ? " armed" : ""),
+            type: "button", role: "menuitem", "data-key": it.key, onclick: it.onclick }, it.label)))
       : null,
   );
 }
@@ -1907,13 +1939,13 @@ function dotsIcon() {
 
 // Escape or a tap elsewhere closes the menu first, not the whole sheet.
 sheetEl.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !readMenuOpen) return;
+  if (e.key !== "Escape" || !sheetMenuOpen) return;
   e.preventDefault();
   e.stopPropagation();
-  setReadMenu(false);
+  setSheetMenu(false);
 }, true);
 sheetEl.addEventListener("pointerdown", (e) => {
-  if (readMenuOpen && !e.target.closest(".sheet-more")) setReadMenu(false);
+  if (sheetMenuOpen && !e.target.closest(".sheet-more")) setSheetMenu(false);
 });
 
 // Admin only: ask the hardcover-rating Edge Function to look the book up.

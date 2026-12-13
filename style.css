@@ -518,11 +518,11 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 @media (hover: hover) and (pointer: fine) { .sheet-corner-edit:hover { color: var(--ink); background: var(--line); } }
 .sheet-corner-edit:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* Read sheet corner menu: Move back and Edit details, quiet until asked for. */
-.sheet-more { position: absolute; top: 10px; right: 12px; z-index: 2; }
+.sheet-more { position: absolute; top: 2px; right: 8px; z-index: 2; }
 /* On desktop the close button holds the corner, so this sits just left of it. */
-@media (min-width: 720px) { .sheet-more { top: 12px; right: 60px; } }
+@media (min-width: 720px) { .sheet-more { top: 8px; right: 56px; } }
 .sheet-more-btn {
-  display: grid; place-items: center; width: 40px; height: 36px;
+  display: grid; place-items: center; width: 44px; height: 44px;
   color: var(--ink-3); background: transparent; border: 0; border-radius: 999px; cursor: pointer;
   transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease;
 }
@@ -530,7 +530,7 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .sheet-more-btn[aria-expanded="true"] { color: var(--ink); background: var(--line); }
 @media (hover: hover) and (pointer: fine) { .sheet-more-btn:hover { color: var(--ink); background: var(--line); } }
 .sheet-more-btn:focus-visible, .sheet-menu-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.sheet-more + .sheet-head { padding-top: 14px; }
+.sheet-more + .read-head { padding-top: 14px; }
 .move-back h2 { margin-bottom: 16px; }
 .dots-icon { width: 18px; height: 18px; fill: currentColor; }
 .sheet-menu {
@@ -895,37 +895,36 @@ body.has-topbar { padding-bottom: 96px; }
 .sheet-meta { flex: 1; min-width: 0; padding-top: 4px; display: flex; flex-direction: column; }
 .sheet-meta h2 { font-size: 24px; font-weight: var(--title-weight); line-height: 1.15; overflow-wrap: anywhere; }
 .sheet-meta .author { font-size: 15px; margin-top: 4px; }
+.sheet-meta .pages-line { margin: 6px 0 0; font-size: 13px; color: var(--ink-3); }
 .sheet-meta .more { margin-top: 10px; }
 .sheet-about { margin-top: 18px; }
 .sheet-about h3 { font-size: 13px; font-weight: 600; color: var(--ink-3); margin: 0 0 6px; }
 .sheet-about p { margin: 0; font-size: 15px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; color: var(--ink-2); }
 .sheet-about.clamped p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+.sheet-about.lines-4.clamped p { -webkit-line-clamp: 4; }
 .sheet-about .more-toggle { margin-top: 6px; padding: 0; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 500; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; min-height: 32px; }
-.sheet-actions { margin-top: 20px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.sheet-about .more-toggle[hidden] { display: none; }
+.sheet-actions { margin-top: 18px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+/* Your two private switches. Matching toggles: outlined when off, tinted with a check when on. */
 .sheet-btn {
-  min-height: 48px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  min-height: 44px; border-radius: 14px; padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--ink-3) 55%, var(--surface)); background: transparent; color: var(--ink);
   font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
-  display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: var(--shadow-xs);
-  transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease, border-color 150ms ease, box-shadow 160ms ease;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }
-.sheet-btn:active { transform: scale(0.97); box-shadow: none; }
-/* Your own suggestion: not a button, so no border, shadow or press. */
-.sheet-own { cursor: default; background: transparent; border-style: dashed; color: var(--ink-3); box-shadow: none; font-weight: 500; }
+.sheet-btn:active { transform: scale(0.97); }
+@media (hover: hover) and (pointer: fine) {
+  .sheet-btn[aria-pressed="false"]:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+}
+.sheet-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sheet-btn .check-icon { width: 18px; height: 18px; stroke-width: 2.2; }
+/* Your own suggestion: not a button, so no press. */
+.sheet-own { cursor: default; border-style: dashed; color: var(--ink-3); font-weight: 500; }
 .sheet-own:active { transform: none; }
-.sheet-star { justify-content: flex-start; padding: 0 8px 0 14px; }
-.sheet-star .icon { font-size: 18px; color: var(--star); }
-.sheet-star .label { flex: 1; text-align: left; }
-.sheet-star .bubble {
-  min-width: 28px; height: 28px; padding: 0 8px; box-sizing: border-box; border-radius: 999px;
-  background: var(--star-soft); color: var(--ink); font-size: 14px; font-variant-numeric: tabular-nums;
-  display: flex; align-items: center; justify-content: center;
-}
-.sheet-star[aria-pressed="true"] { background: var(--star); border-color: var(--star); color: var(--on-star); }
-.sheet-star[aria-pressed="true"] .icon { color: var(--on-star); }
-.sheet-star[aria-pressed="true"] .bubble { background: rgba(255, 255, 255, 0.24); color: var(--on-star); }
+.sheet-star[aria-pressed="true"] { background: var(--star-soft); border-color: color-mix(in srgb, var(--star) 45%, transparent); }
+.sheet-star[aria-pressed="true"] .check-icon { color: color-mix(in srgb, var(--star) 80%, var(--ink)); }
 .sheet-read[aria-pressed="true"] { background: var(--read-soft); border-color: color-mix(in srgb, var(--read-ink) 30%, transparent); color: var(--read-ink); }
-.sheet-manage { margin-top: 22px; padding-top: 12px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 4px; }
-.sheet-manage .btn:last-child { margin-right: -12px; }
 .sheet-remove { color: #a3392b; }
 @media (prefers-color-scheme: dark) { [data-theme="paper"] .sheet-remove { color: #f0907e; } [data-theme="paper"] .sheet-remove.armed { background: #4a2620; } }
 .sheet-remove.armed { background: #f7e1dc; }
@@ -1480,13 +1479,6 @@ html.theme-fade::view-transition-new(root) {
 
 /* pages-nowrap: "304 pages" stays together; the line breaks at the " · " instead. */
 .author .pages { white-space: nowrap; }
-
-/* Flipping between suggestions: one fixed height for every book, so the sheet's
-   edge and its buttons stay put. A long description scrolls inside; the
-   buttons sit at the bottom whatever the book. */
-.sheet.browsing { height: min(88dvh, 720px); }
-.sheet.browsing .sheet-body { flex: 1; display: flex; flex-direction: column; }
-.sheet.browsing .sheet-actions { margin-top: auto; padding-top: 20px; }
 
 /* ---------- profile, members and history ---------- */
 
