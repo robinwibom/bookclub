@@ -2317,6 +2317,7 @@ function sheetPositions() {
   for (const node of rankSheetEl.querySelectorAll("[data-book]")) {
     at.set(node.dataset.book, {
       inSlot: node.classList.contains("slot"),
+      slotIndex: node.classList.contains("slot") ? [...node.parentNode.children].indexOf(node) : -1,
       row: node.getBoundingClientRect(),
       cover: node.querySelector(".cover")?.getBoundingClientRect(),
     });
@@ -2358,16 +2359,22 @@ function animateSheetChange(before, travel, emptied) {
       for (const p of parts) {
         p.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 90, easing: "ease-out", fill: "backwards" });
       }
-      // Lands with a small pop on its number.
+      // The number is the empty slot's own badge carrying on: it keeps its size and
+      // waits in the dim "empty" look while the cover travels, then fills with amber
+      // as the cover lands, with a small settle. A replaced number 3 was already
+      // amber, so it just settles.
       if (inSlot) {
-        // Grows in four soft steps and settles, rather than a quick jump from small to full size.
-        const ease = "cubic-bezier(0.33, 0, 0.2, 1)";
-        node.querySelector(".slot-num")?.animate([
-          { transform: "scale(0.55)", opacity: 0.3, easing: ease },
-          { transform: "scale(0.85)", opacity: 0.8, offset: 0.3, easing: ease },
-          { transform: "scale(1.1)", opacity: 1, offset: 0.65, easing: ease },
-          { transform: "scale(1)", opacity: 1 },
-        ], { duration: 480, delay: Math.max(0, travel - 200), fill: "backwards" });
+        const num = node.querySelector(".slot-num");
+        const index = [...node.parentNode.children].indexOf(node);
+        const wasFilled = [...before.values()].some((w) => w.slotIndex === index);
+        const land = { duration: 260, delay: Math.max(0, travel - 140), easing: "cubic-bezier(0.23, 1, 0.32, 1)", fill: "backwards" };
+        if (!wasFilled) {
+          num?.animate([
+            { backgroundColor: "var(--star-soft)", color: "var(--star)" },
+            { backgroundColor: "var(--star)", color: "var(--on-star)" },
+          ], { ...land, duration: 220 });
+        }
+        num?.animate([{ transform: "scale(1)" }, { transform: "scale(1.12)", offset: 0.4 }, { transform: "scale(1)" }], land);
       }
       continue;
     }
