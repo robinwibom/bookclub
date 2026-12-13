@@ -264,6 +264,7 @@ let readingClub = null; // Reading now only eases in for the club already on scr
 let prevCounts = new Map();
 
 function render() {
+  pageStale = false;
   $("loading").hidden = true;
   $("reading").removeAttribute("aria-busy");
   $("board").removeAttribute("aria-busy");
@@ -543,7 +544,7 @@ function bookIcon(size = 17) {
 // A bottom sheet on phones and a centred panel on larger screens: the book
 // details, your top 3 and the admin results all use it. Swipe down, tap
 // outside, press Escape or the handle to close.
-function bottomSheet(dialog, gripId, closeId, onClosed) {
+function bottomSheet(dialog, gripId, closeId, onClosed, onClosing) {
   let closeTimer;
   const api = {
     get open() { return dialog.open; },
@@ -555,6 +556,7 @@ function bottomSheet(dialog, gripId, closeId, onClosed) {
     },
     close() {
       if (!dialog.open || dialog.classList.contains("closing")) return;
+      onClosing?.();
       dialog.classList.add("closing");
       dialog.style.removeProperty("transform");
       clearTimeout(closeTimer);
@@ -2161,33 +2163,69 @@ async function moveBack(book, to) {
 
 // Changes show at once and save in the background; a quick run of changes
 // is saved once. A failed save puts the last saved list back.
+//
+// Saving your list. Every tap changes state.ranking at once; the database hears
+// about it 350ms after the last tap. rankSaving stays true until it has heard
+// the newest list, so a reload never writes an older list over a newer tap, and
+// taps made while a save is in flight are sent by that same save when it ends.
 let rankSaving = false;
 let rankSaveTimer;
+let rankVersion = 0;
+let rankSaveRunning = false;
 let lastSavedRanking = null;
+
+// The page behind the Top 3 sheet is not redrawn per tap (it flickers under the
+// blur); it catches up as the sheet starts to close.
+let pageStale = false;
 
 function setRanking(list, { announce } = {}) {
   if (lastSavedRanking === null) lastSavedRanking = [...state.ranking];
   state.ranking = list;
   rankSaving = true;
-  render();
+  rankVersion++;
+  if (rankSheet.open) {
+    // Redraw the sheet only. Mark the screen as drawn, so the echo of this save
+    // coming back from the database is not mistaken for news.
+    pageStale = true;
+    renderRankSheet();
+    renderedSig = stateSig();
+  } else {
+    render();
+  }
   if (announce) $("rank-live").textContent = announce;
   clearTimeout(rankSaveTimer);
   rankSaveTimer = setTimeout(saveRanking, 350);
 }
 
 async function saveRanking() {
-  const list = myRanking();
-  const { error } = await db.rpc("set_ranking", { p_books: list, p_club: clubId() });
-  rankSaving = false;
-  if (error) {
-    state.ranking = lastSavedRanking || [];
-    lastSavedRanking = null;
-    render();
-    toast("Couldn't save your top 3. Try again.");
-    scheduleReload();
-    return;
+  if (rankSaveRunning) return; // the running save looks for newer taps when it ends
+  rankSaveRunning = true;
+  try {
+    for (;;) {
+      const sent = [...myRanking()];
+      const version = rankVersion;
+      const { error } = await db.rpc("set_ranking", { p_books: sent, p_club: clubId() });
+      if (error) {
+        rankSaving = false;
+        state.ranking = lastSavedRanking || [];
+        lastSavedRanking = null;
+        clearTimeout(rankSaveTimer);
+        render();
+        toast("Couldn't save your top 3. Try again.");
+        scheduleReload();
+        return;
+      }
+      lastSavedRanking = sent;
+      if (version === rankVersion) {
+        rankSaving = false;
+        lastSavedRanking = null;
+        return;
+      }
+      clearTimeout(rankSaveTimer); // tapped meanwhile: send the newest list now
+    }
+  } finally {
+    rankSaveRunning = false;
   }
-  lastSavedRanking = null;
 }
 
 // Everything that ranks needs a name first. The action runs once you have one.
@@ -2327,6 +2365,8 @@ function flyToSlot(bookId, from, r) {
 const rankSheetEl = byId("rank-sheet");
 const rankSheet = bottomSheet(rankSheetEl, "rank-grip", "rank-close", () => {
   byId("topbar-btn").focus({ preventScroll: true });
+}, () => {
+  if (pageStale) render(); // the board and the bar catch up while the sheet slides away
 });
 
 function openRankSheet() {
@@ -2365,12 +2405,26 @@ function sheetPositions() {
       slotIndex: node.classList.contains("slot") ? [...node.parentNode.children].indexOf(node) : -1,
       row: node.getBoundingClientRect(),
       cover: node.querySelector(".cover")?.getBoundingClientRect(),
+      // Where the fade-in and the number's fill had got to, if the tap landed mid-way.
+      fade: Number(getComputedStyle(node.querySelector(".slot-text")).opacity),
+      num: (() => {
+        const n = node.querySelector(".slot-num");
+        if (!n) return null;
+        const cs = getComputedStyle(n);
+        return { backgroundColor: cs.backgroundColor, color: cs.color };
+      })(),
     });
   }
   return at;
 }
 
 const GLIDE = "cubic-bezier(0.33, 0, 0.2, 1)";
+
+// Covers are handed back to the next redraw (see coverNode), so one can still be
+// mid-flight when the next tap redraws the sheet. If that tap moves it again, the
+// old flight is cancelled and the new one starts from where it was measured, so
+// two never fight over it; if not, it carries on.
+const flights = new Map();
 
 function animateSheetChange(before, travel, emptied) {
   // The slot that just lost its book settles in once the rows above have closed the gap.
@@ -2395,11 +2449,20 @@ function animateSheetChange(before, travel, emptied) {
       if (cover && now?.width && was.cover?.width) {
         const dx = was.cover.left - now.left, dy = was.cover.top - now.top;
         const k = was.cover.width / now.width;
+        cover.getAnimations().forEach((a) => a.cancel());
         cover.style.zIndex = "4"; // above the rows it passes over
+        cover.style.pointerEvents = "none"; // but taps go to the buttons beneath it
         const fly = cover.animate([
           { transform: `translate(${dx}px, ${dy}px) scale(${k})` }, { transform: "none" },
         ], { duration: travel, easing: GLIDE, fill: "backwards" });
-        fly.finished.then(() => { cover.style.zIndex = ""; }, () => {});
+        flights.set(cover, fly);
+        const landed = () => {
+          if (flights.get(cover) !== fly) return;
+          flights.delete(cover);
+          cover.style.zIndex = "";
+          cover.style.pointerEvents = "";
+        };
+        fly.finished.then(landed, landed);
       }
       for (const p of parts) {
         p.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 90, easing: "ease-out", fill: "backwards" });
@@ -2424,11 +2487,27 @@ function animateSheetChange(before, travel, emptied) {
       continue;
     }
 
-    // Stayed where it was but was pushed along: slide from the old spot, just behind the travelling cover.
+    // Caught mid-fade by this tap: carry on from where it had got to, not from a jump to full.
+    if (!reduceMotion.matches) {
+      if (was.fade < 0.99) {
+        for (const p of parts) p.animate([{ opacity: was.fade }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
+      }
+      const num = node.querySelector(".slot-num");
+      if (num && was.num) {
+        const now = getComputedStyle(num);
+        if (now.backgroundColor !== was.num.backgroundColor) {
+          num.animate([{ ...was.num }, { backgroundColor: now.backgroundColor, color: now.color }], { duration: 160, easing: "ease-out" });
+        }
+      }
+    }
+
+    // Stayed where it was but was pushed along: slide from the old spot. Quick and
+    // starting at once, because the × or Add under the next tap rides on this row,
+    // and a tap that lands while it is still on its way finds nothing there.
     const dy = was.row.top - node.getBoundingClientRect().top;
     if (Math.abs(dy) < 1 || reduceMotion.matches) continue;
     node.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }],
-      { duration: 300, delay: 60, easing: GLIDE, fill: "backwards" });
+      { duration: 180, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
   }
 }
 
