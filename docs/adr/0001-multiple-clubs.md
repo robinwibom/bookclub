@@ -22,14 +22,9 @@ still links a browser to an account.
 
 **Memberships.** `club_members(club_id, account_id, display_name, role, hidden, joined_at)`.
 The display name is per club and unique within the club. The roles from PR 19
-(reader, moderator, admin) move here, so roles are per club.
+(reader, moderator, admin) move here, so roles are per club. ADR 0002 renames the top role to organiser and makes admin a single app-wide role.
 
-**Getting back in on a new phone**, with no email required:
-- name and PIN through any of your clubs (as today);
-- a 6-digit code shown on a phone that is already signed in, valid for 10 minutes;
-- an email, optional, only as a way back if the PIN is forgotten.
-Passkeys are not used for now: Supabase passkeys are in beta and need an email
-or phone number on the account.
+**Getting back in on a new phone:** see ADR 0002 (username and PIN; no email, no recovery code).
 
 **Clubs.** `clubs(slug, name, colour, badge, symbol, badge photo, banner, banner photo, invite_code)`.
 `club_id` is added to `books` and `history`. Picks, ratings, read marks and
@@ -67,8 +62,8 @@ instead. Photos are resized in the browser before upload.
 4. Every RPC takes the club. One book is read at a time per club, and choosing
    the next book clears picks only in that club.
 5. Ship the app: club in the URL, Your clubs, the club screen, the invite page.
-6. Drop the old name, role and hidden columns; add the phone codes and optional email after that.
+6. Drop the old role and hidden columns (the name stays, as the username, ADR 0002).
 
 ## Still open
 
-- Who may create a new club.
+- Who may create a new club: decided for strangers as up to 3 clubs per account (to be built).
