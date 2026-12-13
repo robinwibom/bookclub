@@ -1496,9 +1496,6 @@ function meetOffer(book) {
 // pages and its ask. It opens on the meeting coming up. Looking back is rare,
 // so the card itself stays still and carries no controls.
 const MEET_EASE = "cubic-bezier(0.33, 0, 0.2, 1)";
-// Extra rows under a meeting's details. Each entry gets (meeting, index) and
-// returns a node or null; they're drawn in this order, before Change.
-const meetDetailExtras = [];
 
 // "Can you come?": going or can't make it, shown as counts only, never names.
 // Only once the database sends counts (before the migration m.going is missing)
@@ -1506,7 +1503,7 @@ const meetDetailExtras = [];
 const hasRsvp = (m) => typeof m.going === "number";
 const rsvpCounts = (m) => [m.going > 0 ? `${m.going} coming` : null, m.cant > 0 ? `${m.cant} can't make it` : null].filter(Boolean).join(" · ");
 
-meetDetailExtras.push((m) => {
+function rsvpRow(m) {
   if (!hasRsvp(m) || !state.member || daysUntil(m.meets_at) < 0) return null;
   const choices = [[true, "Going"], [false, "Can't make it"]];
   const counts = el("p", { class: "rsvp-counts", "aria-live": "polite" });
@@ -1520,11 +1517,11 @@ meetDetailExtras.push((m) => {
     counts.textContent = rsvpCounts(m);
   }
   sync();
-  return el("div", { class: "rsvp", role: "group", "aria-label": "Can you come?" },
+  return el("div", { class: "rsvp mt-rsvp", role: "group", "aria-label": "Can you come?" },
     el("p", { class: "rsvp-label", text: "Can you come?" }),
     el("div", { class: "rsvp-btns" }, ...buttons),
     counts);
-});
+}
 
 // Optimistic: the answer and counts change at once, and go back if saving fails.
 async function answerRsvp(m, next, sync) {
@@ -1602,27 +1599,15 @@ function saveCalendar(btn, say, items, name) {
   say.textContent = "Calendar file ready";
   setTimeout(() => { btn.replaceChildren(...was); btn.style.minWidth = ""; say.textContent = ""; calBusy = false; }, 2000);
 }
-meetDetailExtras.push((m, i) => {
-  if (daysUntil(m.meets_at) < 0) return null;
-  const list = state.meetings;
-  const coming = list.map((x, n) => ({ m: x, i: n })).filter((x) => daysUntil(x.m.meets_at) >= 0);
-  const say = el("span", { class: "sr-only", role: "status" });
-  const day = meetDate.format(new Date(m.meets_at)).split(" ").slice(1).join("-").toLowerCase();
-  const slug = (current()?.title || "meeting").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "meeting";
-  const one = el("button", { class: "btn meet-btn cal-btn", type: "button", "data-key": "cal-one" }, svgIcon(ICONS.calendar, 18, 1.4), "Add to calendar");
-  one.onclick = () => saveCalendar(one, say, [{ m, i }], `${slug}-${day}.ics`);
-  const all = coming.length > 1 ? el("button", { class: "btn btn-quiet meet-btn cal-btn", type: "button", "data-key": "cal-all" }, `Add all ${coming.length}`) : null;
-  if (all) all.onclick = () => saveCalendar(all, say, coming, `${slug}-meetings.ics`);
-  return el("div", { class: "cal-row" }, one, all, say);
-});
 /* ---------- the meeting screen ---------- */
 
-// One meeting on its own dark screen: when, how far to read, what to bring,
-// can you come, the calendar, and the other meetings. It follows the date:
-// before the day it is the invitation, on the day the quotes take over, and
-// afterwards it is a record. The Reading now card keeps one line about the next
-// meeting and opens this. Writing a quote, planning and changing still happen
-// in the sheet, which rises above this screen and closes back to it.
+// The book's meetings on a screen of their own, in the app's theme: a date tab
+// for each, and one meeting at a time below (when, how far to read, the
+// calendar, the ask, can you come). On the day a button opens Tonight's
+// meeting, with the task or the quotes and who is coming. The Reading now card
+// keeps one line about the next meeting and opens this. Writing a quote,
+// planning and changing still happen in the sheet, which rises above this
+// screen and closes back to it.
 const meetingEl = byId("meeting");
 const meetingBody = byId("meeting-body");
 let meetingTimer = null;
@@ -1630,18 +1615,13 @@ const quotesBy = new Map();       // meeting id -> its quotes, loaded when a dec
 const quotesLoading = new Set();
 let deckEnter = null;             // the meeting whose quotes were just shown: its deck rises in
 
-const shortRange = (m, i, list) => {
-  const from = meetFrom(m, i, list);
-  const w = m.unit === "chapters" ? "ch." : "p.";
-  return from >= m.to_n ? `${w} ${m.to_n}` : `${w} ${from}–${m.to_n}`;
-};
 
 function openMeeting(fromRect = coverRect()) {
   if (!current()) return;
   const at = nextMeetingIndex();
   state.meetSel = at < 0 ? Math.max(0, state.meetings.length - 1) : at;
   state.quoteIx = 0;
-  state.meetRevealArmed = null;
+  meetLive = false;
   clearTimeout(meetingTimer);
   meetingEl.classList.remove("closing", "leaving");
   if (!meetingEl.open) meetingEl.showModal();
@@ -1872,16 +1852,126 @@ function mtButton(label, { cls = "", key = null, onclick, icon = null } = {}) {
   return el("button", { class: `mt-btn ${cls}`.trim(), type: "button", "data-key": key, onclick }, icon, label == null ? null : el("span", { text: label }));
 }
 
+const MEET_SLIDE = "cubic-bezier(0.23, 1, 0.32, 1)";
+
+// Change meeting from the date tabs (or a swipe): the page slides the way you moved.
 function pickMeeting(i) {
-  if (i === state.meetSel || i < 0 || i >= state.meetings.length) return;
+  const list = state.meetings;
+  meetLive = false;
+  if (i === state.meetSel || i < 0 || i >= list.length) return;
+  const dir = i > state.meetSel ? 1 : -1;
   state.meetSel = i;
-  state.meetRevealArmed = null;
   state.quoteIx = 0;
   renderMeeting();
   meetingBody.scrollTop = 0;
-  meetingBody.querySelector(`.mt-seg[aria-pressed="true"]`)?.focus({ preventScroll: true });
-  const main = meetingBody.querySelector(".mt-main");
-  if (main && !reduceMotion.matches) main.animate({ opacity: [0, 1], transform: ["translateY(8px)", "none"] }, { duration: 220, easing: MEET_EASE });
+  meetingBody.querySelector('.mt-tab[aria-selected="true"]')?.focus({ preventScroll: true });
+  const page = meetingBody.querySelector(".mt-main");
+  if (page && !reduceMotion.matches) page.animate({ opacity: [0, 1], transform: [`translateX(${dir * 24}px)`, "none"] }, { duration: 240, easing: MEET_SLIDE });
+}
+
+// "Done", "Tonight", "Tomorrow", "In 5 days".
+function meetWhenLabel(m) {
+  const d = daysUntil(m.meets_at);
+  return d < 0 ? "Done" : d === 0 ? "Tonight" : d === 1 ? "Tomorrow" : `In ${d} days`;
+}
+
+// Every meeting as a date along the top; a moderator's + plans another.
+const monthFmt = new Intl.DateTimeFormat("en-GB", { month: "short" });
+function meetTabs(list, sel, plan) {
+  const at = nextMeetingIndex();
+  const tabs = el("div", { class: "mt-tabs", role: "tablist", "aria-label": "Meetings" },
+    ...list.map((x, i) => {
+      const when = new Date(x.meets_at);
+      const st = at < 0 || i < at ? "done" : i === at ? "next" : "later";
+      return el("button", { class: `mt-tab ${st}` + (i === sel ? " on" : ""), role: "tab", "aria-selected": String(i === sel), type: "button",
+        "data-key": `meet-tab-${x.id}`, "aria-label": `${meetDate.format(when)}, ${meetRange(x, i, list)}`, onclick: () => pickMeeting(i) },
+        el("span", { class: "mt-tab-day", text: dayWord.format(when) }),
+        el("span", { class: "mt-tab-num", text: dayNum.format(when) }),
+        el("span", { class: "mt-tab-mon", text: monthFmt.format(when) }));
+    }),
+    plan ? el("button", { class: "mt-tab mt-tab-add", type: "button", "data-key": "meet-add", "aria-label": "Plan a meeting", onclick: () => openMeetView({ kind: "plan", id: null }) }, svgIcon(ICONS.plus, 18, 1.8)) : null);
+  // Arrow keys move along the tabs.
+  tabs.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    pickMeeting(sel + (e.key === "ArrowLeft" ? -1 : 1));
+  });
+  requestAnimationFrame(() => { const on = tabs.querySelector(".on"); if (on) tabs.scrollLeft = on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2; });
+  return tabs;
+}
+
+// A sideways swipe on the page goes to the meeting before or after.
+function meetSwipe(page, sel) {
+  let x0 = null, y0 = 0;
+  page.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !e.target.closest(".mdeck-stage, button")) { x0 = e.clientX; y0 = e.clientY; } });
+  page.addEventListener("pointerup", (e) => {
+    if (x0 == null) return;
+    const dx = e.clientX - x0, dy = e.clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) pickMeeting(sel + (dx < 0 ? 1 : -1));
+  });
+  page.addEventListener("pointercancel", () => { x0 = null; });
+}
+
+// How far into the book the meeting reads to, as a small ring and a percentage.
+function progressRing(end) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 20 20");
+  svg.setAttribute("class", "mt-ring");
+  svg.setAttribute("aria-hidden", "true");
+  const circle = (cls, extra = {}) => {
+    const c = document.createElementNS(SVG_NS, "circle");
+    for (const [k, v] of Object.entries({ cx: 10, cy: 10, r: 8, class: cls, ...extra })) c.setAttribute(k, v);
+    return c;
+  };
+  const len = 2 * Math.PI * 8;
+  svg.append(circle("mt-ring-bg"), circle("mt-ring-fg", { "stroke-dasharray": `${(len * end) / 100} ${len}`, transform: "rotate(-90 10 10)" }));
+  return svg;
+}
+// The end of the meeting's reading as a share of the book, or null when the book has no page count.
+const bookShare = (m, book) => {
+  const total = Number(book.pages) || 0;
+  return m.unit === "pages" && total > 0 ? Math.max(0, Math.min(100, Math.round((m.to_n / total) * 100))) : null;
+};
+
+// One calendar button. With more than one meeting still to come it asks: this one, or all of them.
+function calendarButton(m, sel, list, book) {
+  if (daysUntil(m.meets_at) < 0) return null;
+  const when = new Date(m.meets_at);
+  const coming = list.map((x, n) => ({ m: x, i: n })).filter((x) => daysUntil(x.m.meets_at) >= 0);
+  const say = el("span", { class: "sr-only", role: "status" });
+  const day = meetDate.format(when).split(" ").slice(1).join("-").toLowerCase();
+  const slug = (book.title || "meeting").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "meeting";
+  const many = coming.length > 1;
+  const btn = el("button", { class: "mt-calbtn", type: "button", "data-key": "cal-one", "aria-haspopup": many ? "menu" : null, "aria-expanded": many ? "false" : null },
+    svgIcon(ICONS.calendar, 18, 1.4), "Add to calendar");
+  if (!many) {
+    btn.onclick = () => saveCalendar(btn, say, [{ m, i: sel }], `${slug}-${day}.ics`);
+    return el("div", { class: "mt-cal" }, btn, say);
+  }
+  const close = () => { menu.classList.remove("open"); btn.setAttribute("aria-expanded", "false"); document.removeEventListener("pointerdown", outside, true); };
+  const outside = (e) => { if (!menu.contains(e.target) && !btn.contains(e.target)) close(); };
+  const pick = (items, name) => { close(); saveCalendar(btn, say, items, name); btn.focus(); };
+  const menu = el("div", { class: "mt-menu", role: "menu", onkeydown: (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close(); btn.focus(); }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const items = [...menu.querySelectorAll("button")];
+        items[(items.indexOf(document.activeElement) + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+      }
+    } },
+    el("button", { role: "menuitem", type: "button", "data-key": "cal-this", onclick: () => pick([{ m, i: sel }], `${slug}-${day}.ics`) },
+      el("b", { text: "This meeting" }), el("span", { text: meetDate.format(when) })),
+    el("button", { role: "menuitem", type: "button", "data-key": "cal-all", onclick: () => pick(coming, `${slug}-meetings.ics`) },
+      el("b", { text: `All ${coming.length} meetings` }), el("span", { text: "Every meeting still to come" })));
+  btn.onclick = () => {
+    if (menu.classList.contains("open")) { close(); return; }
+    menu.classList.add("open");
+    btn.setAttribute("aria-expanded", "true");
+    document.addEventListener("pointerdown", outside, true);
+    menu.querySelector("button").focus({ preventScroll: true });
+  };
+  return el("div", { class: "mt-cal" }, btn, menu, say);
 }
 
 function renderMeeting() {
@@ -1891,13 +1981,13 @@ function renderMeeting() {
   const plan = isModerator() && state.canWrite;
   if (!book || (!list.length && !plan)) { closeMeeting(); return; }
   const focusKey = meetingBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
-  // The meeting screen keeps one fixed dark colour; only the book screen takes the cover's.
 
   const back = el("button", { class: "mt-back", type: "button", "data-key": "meet-back", onclick: closeMeeting },
     svgIcon(ICONS.back, 16, 1.7), el("span", { text: state.club?.name || "Back" }));
   const top = (right) => el("div", { class: "mt-top" }, back, right);
 
   if (!list.length) {
+    meetingEl.classList.remove("is-today");
     meetingBody.replaceChildren(top(null),
       el("div", { class: "mt-empty" },
         el("div", { class: "mt-empty-icon" }, svgIcon(ICONS.calendar, 34, 1.1)),
@@ -1915,64 +2005,122 @@ function renderMeeting() {
   const today = days === 0, past = days < 0;
   const at = nextMeetingIndex();
   meetingEl.classList.toggle("is-today", today);
+  if (!today) meetLive = false;
+  if (meetLive) { renderLiveMeeting(book, list, sel, plan, m); restoreFocus(focusKey); return; }
 
-  // Hero: the day. On the day it is the book, tonight.
-  const label = past ? "Done" : today ? `${meetDay(m.meets_at)} · ${meetTime.format(when)}` : days === 1 ? "Tomorrow" : `In ${days} days`;
-  const hero = el("div", { class: "mt-hero" },
-    el("p", { class: "mt-label mt-gold", text: label }),
-    el("h1", { id: "meeting-title", class: "mt-date", text: today ? book.title : meetDate.format(when) }),
-    !today ? el("p", { class: "mt-time", text: `${meetTime.format(when)} · ${meetRange(m, sel, list)}` }) : el("button", { class: "mt-booklink", type: "button", "data-key": "meet-book", onclick: () => swapScreens("book") }, el("span", { text: "About the book" }), chevronIcon()),
-  );
-  const bookLine = today ? null : el("button", { class: "mt-bookline", type: "button", "data-key": "meet-book", "aria-haspopup": "dialog", "aria-label": `${book.title}: open the book`, onclick: () => swapScreens("book") },
-    coverNode(book.cover_url, book.title, "cover mt-cover"),
-    el("p", { class: "mt-book mt-bookline-text", text: book.title }),
-    chevronIcon());
+  const bookLine = el("button", { class: "mt-bookline", type: "button", "data-key": "meet-book", "aria-haspopup": "dialog", "aria-label": `${book.title}: open the book`, onclick: () => swapScreens("book") },
+    coverNode(book.cover_url, book.title, "cover mt-cover"), el("span", { text: book.title }), chevronIcon());
 
-  // Pages: where this meeting sits in the book. Each piece is a meeting you can tap.
-  const few = list.length <= 4;
-  const track = el("div", { class: "mt-track", role: "group", "aria-label": "Meetings" },
-    ...list.map((x, i) => el("button", {
-      type: "button", class: "mt-seg " + (i < sel ? "done" : i === sel ? "now" : ""), "aria-pressed": String(i === sel), "data-key": `meet-seg-${x.id}`,
-      "aria-label": `${meetDate.format(new Date(x.meets_at))}, ${meetRange(x, i, list)}`,
-      style: `flex-grow: ${Math.max(1, x.to_n - meetFrom(x, i, list) + 1)}`, onclick: () => pickMeeting(i),
-    }, el("span", { class: "mt-seg-bar" }),
-    el("span", { class: "mt-seg-label" }, ...(few ? [`Meeting ${i + 1}`, el("br"), shortRange(x, i, list)] : [String(i + 1)])))));
-  const pages = el("div", { class: "mt-pages" }, track,
-    el("p", { class: "mt-track-cap" }, `Meeting ${sel + 1} of ${list.length}`, today ? ` · ${meetRange(m, sel, list)}` : null));
+  const end = bookShare(m, book);
+  const range = meetRange(m, sel, list);
+  const sub = end == null
+    ? el("p", { class: "mt-sub", text: range })
+    : el("p", { class: "mt-sub" }, el("span", { text: range }), el("span", { class: "mt-sub-dot", text: "·" }),
+        progressRing(end), el("span", {}, el("b", { text: `${end}%` }), " of the book"));
 
-  const extras = meetDetailExtras.map((extra) => extra(m, sel)).filter(Boolean);
-
-  const st = (i) => (at < 0 || i < at ? "done" : i === at ? "now" : "next");
-  const rows = list.map((x, i) => {
-    const right = i === sel ? null : x.ask === "quote" && x.shown ? `${x.quotes} quotes` : x.ask === "task" ? (askIsMine(x) ? "You" : x.ask_name) : null;
-    return el("button", { type: "button", class: "mt-row", "aria-current": i === sel ? "true" : null, "data-key": `meet-row-${x.id}`, onclick: () => pickMeeting(i) },
-      el("span", { class: `mt-dot ${st(i)}` }),
-      el("span", { class: "mt-row-text" }, el("b", { text: meetDate.format(new Date(x.meets_at)) }), el("span", { text: meetRange(x, i, list) })),
-      i === sel ? el("span", { class: "mt-viewing", text: "Viewing" })
-        : el("span", { class: "mt-row-side" }, right ? el("span", { text: right }) : null, svgIcon("M6 3.5L10.5 8 6 12.5", 16, 1.6)));
-  });
-
-  const main = el("div", { class: "mt-main" },
-    bookLine, hero, pages, ...askBlocks(m, today, past, plan), ...(extras.length ? [el("div", { class: "mt-extras" }, ...extras)] : []),
-    el("section", { class: "mt-meetings", "aria-labelledby": "mt-meetings-label" },
-      el("h2", { class: "mt-label", id: "mt-meetings-label", text: "All meetings" }),
-      el("div", { class: "mt-card mt-rows" }, ...rows),
-      plan && at < 0 ? meetOffer(book) : null,
-      plan ? el("button", { class: "mt-plan", type: "button", "data-key": "meet-add", onclick: () => openMeetView({ kind: "plan", id: null }) },
-        svgIcon(ICONS.plus, 16, 1.8), el("span", { text: "Plan a meeting" })) : null));
+  const page = el("div", { class: "mt-main" },
+    el("div", { class: "mt-hero" },
+      el("p", { class: "mt-label mt-gold", text: meetWhenLabel(m) }),
+      el("h1", { id: "meeting-title", class: "mt-date" }, meetDate.format(when), el("span", { class: "mt-time", text: ` · ${meetTime.format(when)}` })),
+      sub,
+      calendarButton(m, sel, list, book)),
+    ...(today ? [liveEntry(m)] : askBlocks(m, today, past, plan)),
+    rsvpRow(m),
+    plan && at < 0 && sel === list.length - 1 ? el("div", { class: "mt-offer" }, meetOffer(book)) : null);
 
   const change = plan ? mtButton("Change", { cls: "quiet", key: "meet-change", onclick: () => openMeetView({ kind: "plan", id: m.id }) }) : null;
-  meetingBody.replaceChildren(top(change), main);
-  if (focusKey) meetingBody.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+  meetingBody.replaceChildren(top(change), bookLine, meetTabs(list, sel, plan), page);
+  meetSwipe(page, sel);
+  restoreFocus(focusKey);
+}
+function restoreFocus(key) {
+  if (key) meetingBody.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+}
+
+/* ---------- tonight's meeting ---------- */
+
+// On the day the meeting gets a screen of its own: what it is about (the task,
+// or the quotes) and who is coming.
+let meetLive = false;
+const rsvpNames = new Map(); // meeting id -> [{ name, going, mine }], loaded when tonight's meeting opens
+function openLiveMeeting(on) {
+  meetLive = on;
+  renderMeeting();
+  meetingBody.scrollTop = 0;
+  const main = meetingBody.querySelector(".mt-main");
+  if (main && !reduceMotion.matches) main.animate({ opacity: [0, 1], transform: [`translateX(${on ? 28 : -28}px)`, "none"] }, { duration: 260, easing: MEET_SLIDE });
+  meetingBody.querySelector(`[data-key="${on ? "live-back" : "meet-live"}"]`)?.focus({ preventScroll: true });
+}
+function liveEntry(m) {
+  const what = m.ask === "quote" ? (m.shown ? "The quotes are out" : "Quotes, hidden until the meeting")
+    : m.ask === "task" ? `${askIsMine(m) ? "Your" : `${m.ask_name}'s`} task` : "Just the reading";
+  return el("button", { class: "mt-live-entry", type: "button", "data-key": "meet-live", onclick: () => openLiveMeeting(true) },
+    el("span", { class: "mt-live-entry-text" }, el("b", { text: "Tonight's meeting" }), el("span", { text: what })),
+    svgIcon("M6 3.5L10.5 8 6 12.5", 20, 1.8));
+}
+const initials = (name) => name.trim().split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+const firstName = (name) => name.trim().split(/\s+/)[0];
+
+function renderLiveMeeting(book, list, sel, plan, m) {
+  const when = new Date(m.meets_at);
+  let people = rsvpNames.get(m.id);
+  if (people === undefined) {
+    rsvpNames.set(m.id, null);
+    db.rpc("session_rsvp_names", { p_session: m.id }).then(({ data, error }) => {
+      // Before the function is in the database, the list falls back to the counts.
+      rsvpNames.set(m.id, error ? false : data || []);
+      renderMeeting();
+    });
+  }
+  const back = el("button", { class: "mt-back", type: "button", "data-key": "live-back", onclick: () => openLiveMeeting(false) },
+    svgIcon(ICONS.back, 16, 1.7), el("span", { text: meetDate.format(when) }));
+
+  let who;
+  if (people) {
+    const going = people.filter((p) => p.going), cant = people.filter((p) => !p.going);
+    const face = (p) => el("li", { class: "mt-face" },
+      el("span", { class: "mt-ini", "aria-hidden": "true", text: initials(p.name) }),
+      el("span", { class: "mt-face-name", text: p.mine ? "You" : firstName(p.name) }));
+    who = el("section", { class: "mt-who", "aria-labelledby": "mt-who-label" },
+      el("h2", { class: "mt-label", id: "mt-who-label", text: going.length ? `Here tonight · ${going.length}` : "Here tonight" }),
+      going.length ? el("ul", { class: "mt-faces" }, ...going.map(face)) : el("p", { class: "mt-hint", text: "No one has said yet." }),
+      cant.length ? el("p", { class: "mt-cant", text: `Can't make it: ${cant.map((p) => (p.mine ? "you" : firstName(p.name))).join(", ")}` }) : null);
+  } else if (people === false && hasRsvp(m)) {
+    who = el("section", { class: "mt-who" }, el("h2", { class: "mt-label", text: "Here tonight" }), el("p", { class: "mt-hint", text: rsvpCounts(m) || "No one has said yet." }));
+  } else {
+    who = people === null ? el("section", { class: "mt-who", "aria-busy": "true" }, el("h2", { class: "mt-label", text: "Here tonight" })) : null;
+  }
+
+  let focus = null;
+  if (m.ask === "task") {
+    const mine = askIsMine(m);
+    const name = m.ask_name || "Someone";
+    focus = el("section", { class: "mt-task" },
+      el("p", { class: "mt-label", text: mine ? "Your task" : "Tonight's task" }),
+      el("div", { class: "mt-task-who" }, el("span", { class: "mt-ini big", "aria-hidden": "true", text: initials(name) }), el("b", { text: mine ? "You" : name })),
+      m.ask_text ? el("p", { class: "mt-task-text", text: m.ask_text }) : null);
+  } else if (m.ask === "quote") {
+    focus = el("div", { class: "mt-live-quotes" }, ...askBlocks(m, true, false, plan));
+  }
+  const end = bookShare(m, book);
+  const main = el("div", { class: "mt-main mt-live" },
+    el("div", { class: "mt-hero" },
+      el("p", { class: "mt-label mt-gold", text: `Tonight · ${meetTime.format(when)}` }),
+      el("h1", { id: "meeting-title", class: "mt-date", text: book.title }),
+      el("p", { class: "mt-sub", text: meetRange(m, sel, list) + (end == null ? "" : ` · up to ${end}% of the book`) })),
+    focus, who);
+  meetingBody.replaceChildren(el("div", { class: "mt-top" }, back, null), main);
 }
 
 // What the meeting asks for: a quote or a task. Before the day a quote is
 // something to bring; on the day it is a hidden stack, until a moderator shows
-// it; once shown it is a deck, one quote at a time.
+// it; once shown it is a deck, one quote at a time. A past meeting's quotes are
+// always out.
 function askBlocks(m, today, past, plan) {
   if (m.ask === "quote") {
-    if (m.shown) return quoteDeck(m);
-    return [today || past ? quoteStack(m, plan, past) : bringCard(m)];
+    // A past meeting's quotes are always out. On the day a moderator can put them away again.
+    if (m.shown || past) return [...quoteDeck(m), plan && today && m.shown ? el("div", { class: "hq-hide" }, mtButton("Hide quotes", { cls: "quiet", key: "meet-hide", onclick: () => hideQuotes(m) })) : null].filter(Boolean);
+    return [today ? quoteStack(m, plan, past) : bringCard(m)];
   }
   if (m.ask === "task") {
     const mine = askIsMine(m);
@@ -1984,17 +2132,44 @@ function askBlocks(m, today, past, plan) {
   return [];
 }
 
+
+// The marks hug the words: the opening one hangs in the margin before the first
+// word, the closing one sits right after the last, never alone on a line.
+function wrapQuote(text, cls) {
+  const t = text.trim();
+  const cut = t.lastIndexOf(" ");
+  const head = cut > 0 ? t.slice(0, cut + 1) : "";
+  const last = cut > 0 ? t.slice(cut + 1) : t;
+  return el("blockquote", { class: "wq " + cls },
+    el("span", { class: "wq-open", "aria-hidden": "true", text: "\u201C" }), head,
+    el("span", { class: "wq-tail" }, last, el("span", { class: "wq-close", "aria-hidden": "true", text: "\u201D" })));
+}
+
 const quoteMarks = (text) => el("p", { class: "mt-ask-title" }, quoteIcon(), el("span", { text }), quoteIcon(true));
 
 function bringCard(m) {
-  const of = state.memberCount ? `${m.quotes} of ${state.memberCount} are in.` : m.quotes ? `${m.quotes} in.` : "";
-  const line = m.mine ? `${of} Yours is in.` : `${of} Yours isn't yet.`;
+  if (m.mine && state.member) return ownQuoteCard(m, "Your quote for the meeting");
   return el("section", { class: "mt-card mt-ask" },
     el("p", { class: "mt-label", text: "Everyone brings" }),
     quoteMarks("A quote"),
-    el("p", { class: "mt-ask-text", text: line.trim() }),
-    state.member ? mtButton(m.mine ? "Your quote" : "Add your quote", { cls: m.mine ? "" : "pri", key: "meet-quote",
-      onclick: () => openMeetView({ kind: "quote", id: m.id }) }) : null);
+    el("p", { class: "mt-ask-text", text: "A line that stayed with you, to read out at the meeting." }),
+    state.member ? mtButton("Add your quote", { cls: "pri", key: "meet-quote", onclick: () => openMeetView({ kind: "quote", id: m.id }) }) : null);
+}
+
+// Your own quote, shown as it will be read out, with a pencil to change it.
+const ownQuotes = new Map();
+function ownQuoteCard(m, label) {
+  let q = ownQuotes.get(m.id);
+  if (q === undefined) {
+    ownQuotes.set(m.id, null);
+    db.rpc("session_quotes", { p_session: m.id }).then(({ data }) => { ownQuotes.set(m.id, (data || []).find((x) => x.mine) || null); renderMeeting(); });
+  }
+  const edit = el("button", { class: "oq-edit", type: "button", "data-key": "meet-quote", "aria-label": "Edit your quote", onclick: () => editOwnQuote(m) }, pencilIcon());
+  return el("section", { class: "oq", "aria-label": label },
+    el("p", { class: "mt-label", text: label }),
+    el("figure", { class: "oq-card" }, edit,
+      q ? wrapQuote(q.text, "oq-text" + (q.text.length > 140 ? " long" : "")) : el("div", { class: "oq-skel" }),
+      q?.page ? el("figcaption", { class: "oq-by", text: `p. ${q.page}` }) : null));
 }
 
 async function editOwnQuote(m) {
@@ -2003,29 +2178,37 @@ async function editOwnQuote(m) {
   openMeetView({ kind: "quote", id: m.id, editing: true, text: own?.text || "", page: own?.page ?? "" });
 }
 
+
+// Quotes still hidden: two blurred, redacted quotes stand for all of them, with
+// the count below. A moderator shows them at the meeting with one tap; Hide
+// quotes puts them away again, so it needs no confirm.
+function hiddenQuotes(n) {
+  const widths = [[92, 70], [84, 96, 40]];
+  return el("div", { class: "hq" + (n ? "" : " empty"), "aria-hidden": "true" },
+    ...widths.map((lines, i) => el("div", { class: "hq-q", style: `--d: ${i * 60}ms` },
+      el("span", { class: "hq-mark", text: "\u201C" }),
+      el("div", { class: "hq-lines" }, ...lines.map((w) => el("i", { style: `width: ${w}%` }))))));
+}
+
 function quoteStack(m, plan, past) {
   const n = m.quotes || 0;
-  const armed = state.meetRevealArmed === m.id;
-  const front = el("div", { class: "mt-stack-front" },
-    el("p", { class: "mt-stack-n" }, quoteIcon(), el("span", { text: n === 0 ? "No quotes yet" : n === 1 ? "1 quote" : `${n} quotes` }), quoteIcon(true)),
-    state.member && n ? el("p", { class: "mt-stack-sub", text: m.mine ? "Yours is in" : "Yours isn't in" }) : null);
-  const reveal = !plan || !n ? null : armed
-    ? el("div", { class: "mt-reveal" },
-        el("p", { class: "mt-reveal-ask", text: "Show them to everyone?" }),
-        el("div", { class: "mt-reveal-btns" },
-          mtButton("Not yet", { key: "meet-reveal-no", onclick: () => { state.meetRevealArmed = null; renderMeeting(); } }),
-          mtButton("Show them", { cls: "pri", key: "meet-reveal-go", onclick: () => showQuotes(m) })))
-    : el("div", { class: "mt-reveal" }, mtButton("Show the quotes", { cls: "pri", key: "meet-reveal", onclick: () => { state.meetRevealArmed = m.id; renderMeeting(); } }));
   return el("section", { class: "mt-stackwrap", "aria-label": "Quotes" },
-    el("div", { class: "mt-stack" + (n ? "" : " empty") }, el("i"), el("i"), front),
-    reveal,
-    !plan && n ? el("p", { class: "mt-hint", text: "Hidden until a moderator shows them." }) : null,
-    state.member && !past ? mtButton(m.mine ? "Edit your quote" : "Add your quote", { cls: "wide", key: "meet-quote",
-      onclick: () => (m.mine ? editOwnQuote(m) : openMeetView({ kind: "quote", id: m.id })) }) : null);
+    hiddenQuotes(n),
+    el("p", { class: "hq-cap", text: n === 0 ? "No quotes yet" : n === 1 ? "One quote, hidden" : `${n} quotes, hidden` }),
+    plan && n ? el("div", { class: "mt-reveal" }, mtButton("Show quotes", { cls: "pri", key: "meet-reveal", onclick: () => showQuotes(m) })) : null,
+    !plan && n ? el("p", { class: "mt-hint", text: "A moderator shows them at the meeting." }) : null,
+    state.member && !past ? (m.mine ? ownQuoteCard(m, "Yours") : mtButton("Add your quote", { cls: "wide", key: "meet-quote", onclick: () => openMeetView({ kind: "quote", id: m.id }) })) : null);
+}
+
+async function hideQuotes(m) {
+  const { error } = await db.rpc("hide_quotes", { p_session: m.id });
+  if (error) { toast("Couldn't hide the quotes. Try again."); return; }
+  quotesBy.delete(m.id);
+  await loadMeetings();
+  render();
 }
 
 async function showQuotes(m) {
-  state.meetRevealArmed = null;
   const { error } = await db.rpc("show_quotes", { p_session: m.id });
   if (error) { toast("Couldn't show the quotes. Try again."); renderMeeting(); return; }
   quotesBy.delete(m.id);
@@ -2059,9 +2242,7 @@ function quoteDeck(m) {
   if (deckEnter === m.id) deckEnter = null;
 
   const cards = quotes.map((q) => el("figure", { class: "mq", "aria-hidden": "true" },
-    el("span", { class: "mq-open" }, quoteIcon()),
-    el("blockquote", { class: "mq-text" + (q.text.length > 140 ? " long" : q.text.length > 80 ? " mid" : ""), text: q.text }),
-    el("span", { class: "mq-close" }, quoteIcon(true)),
+    wrapQuote(q.text, "mq-text wq" + (q.text.length > 140 ? " long" : q.text.length > 80 ? " mid" : "")),
     el("figcaption", { class: "mq-by" }, el("b", { text: q.mine ? "You" : q.name }), q.page ? ` · p. ${q.page}` : "")));
   const stage = el("div", { class: "mdeck-stage", "aria-live": "polite" }, ...cards);
   const dots = n <= 8 ? quotes.map((_, k) => el("button", { class: "mdeck-dot", type: "button", "aria-label": `Quote ${k + 1} of ${n}`, onclick: () => set(k) }, el("i"))) : [];
@@ -2531,6 +2712,7 @@ function renderQuoteSheet(book, view) {
         const text = (view.text || "").trim();
         if (!text) { view.error = "Write the quote first."; renderQuoteSheet(book, view); return; }
         const { error } = await db.rpc("set_quote", { p_session: m.id, p_text: text, p_page: parseInt(view.page, 10) || null });
+        ownQuotes.delete(m.id);
         if (error) { view.error = "Couldn't add it. Try again."; renderQuoteSheet(book, view); return; }
         await loadMeetings();
         slideSheetContent(1, () => {
