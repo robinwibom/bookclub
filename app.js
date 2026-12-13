@@ -3048,6 +3048,7 @@ function renderClubHead() {
   $("site-name").textContent = c.name;
   byId("club-name-small").textContent = c.name;
   byId("club-meta").textContent = memberLine(c.members || 0);
+  clubHead.classList.toggle("tappable", isOrganiser());
   document.title = c.name;
 }
 // The fold runs in three overlapping parts as you scroll, so nothing is ever
@@ -3116,6 +3117,15 @@ byId("club-home").append(svgIcon(ICONS.back, 22, 2));
 byId("club-menu-btn").append(Object.assign(dotsIcon(), { style: "width: 22px; height: 22px; fill: currentColor" }));
 byId("club-home").addEventListener("click", () => goHome());
 byId("club-menu-btn").addEventListener("click", () => openMenu());
+// The banner itself is a button for organisers: the member count goes to Members and
+// anywhere else on it to Club settings. Readers and moderators can't open either, so
+// for them the banner stays inert. Back and ··· keep their own clicks.
+clubHead.addEventListener("click", (e) => {
+  if (!isOrganiser() || e.target.closest(".glyph-btn")) return;
+  // Once the big name has faded out on scroll, its count can't be tapped any more.
+  const onCount = e.target.closest("#club-meta") && Number(foldVars["--out"] || 0) < 0.5;
+  openClubTab(onCount ? "members" : "settings");
+});
 
 /* Moving between Your clubs and a club */
 
@@ -3671,6 +3681,15 @@ function openClub() {
 function openMenu() {
   setClubTab("menu");
   renderMenu();
+  clubSheet.show();
+}
+// Straight to Members or Club settings from the banner. Back still returns to the club menu.
+function openClubTab(tab) {
+  setClubTab(tab);
+  if (tab === "members") {
+    byId("club-body").replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
+    loadMembers();
+  } else { clubDraft = null; renderSettings(); }
   clubSheet.show();
 }
 function renderMenu() {
