@@ -1930,7 +1930,7 @@ function renderMeeting() {
 // it; once shown it is a deck, one quote at a time.
 /* ---------- PROTOTYPE: meeting screen layouts (throwaway, never merge) ---------- */
 // ?variant=A|B|C|D picks a layout; the bar at the bottom and ← → cycle them.
-const PROTO_VARIANTS = [["A", "Today's screen"], ["B", "Timeline"], ["C", "Pager"], ["D", "Invitation"]];
+const PROTO_VARIANTS = [["A", "Today's screen"], ["B", "Timeline"], ["C", "Pager"], ["D", "Invitation"], ["E", "Tabs + invitation"], ["F", "Date rail"]];
 let protoV = (new URLSearchParams(location.search).get("variant") || "A").toUpperCase();
 if (!PROTO_VARIANTS.some(([k]) => k === protoV)) protoV = "A";
 function protoGo(dir) {
@@ -1959,6 +1959,43 @@ function protoDateTile(when, cls = "") {
 function protoWhenLabel(m) {
   const d = daysUntil(m.meets_at);
   return d < 0 ? "Done" : d === 0 ? "Tonight" : d === 1 ? "Tomorrow" : `In ${d} days`;
+}
+
+
+// Switch meeting from the date tabs: the page slides the way you moved.
+function protoTab(i) {
+  const list = state.meetings;
+  if (i === state.meetSel || i < 0 || i >= list.length) return;
+  const dir = i > state.meetSel ? 1 : -1;
+  const keep = meetingBody.scrollTop;
+  state.meetSel = i; state.meetRevealArmed = null; state.quoteIx = 0;
+  renderMeeting();
+  meetingBody.scrollTop = Math.min(keep, 0);
+  const page = meetingBody.querySelector(".mt-main");
+  if (page && !reduceMotion.matches) page.animate({ opacity: [0, 1], transform: [`translateX(${dir * 24}px)`, "none"] }, { duration: 240, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+}
+const monthFmt = new Intl.DateTimeFormat("en-GB", { month: "short" });
+function protoTabs(list, sel, plan, { rail = false } = {}) {
+  const at = nextMeetingIndex();
+  const tabs = el("div", { class: rail ? "pf-rail" : "pc-tabs", role: "tablist", "aria-label": "Meetings" },
+    ...list.map((x, i) => {
+      const when = new Date(x.meets_at);
+      const st = at < 0 || i < at ? "done" : i === at ? "next" : "later";
+      return el("button", { class: (rail ? "pf-tab " : "pc-tab ") + st + (i === sel ? " on" : ""), role: "tab", "aria-selected": String(i === sel), type: "button",
+        "aria-label": `${meetDate.format(when)}, ${meetRange(x, i, list)}`, onclick: () => protoTab(i) },
+        rail ? null : el("span", { class: "pc-tab-day", text: dayWord.format(when) }),
+        el("span", { class: rail ? "pf-num" : "pc-tab-num", text: dayNum.format(when) }),
+        el("span", { class: rail ? "pf-mon" : "pc-tab-mon", text: monthFmt.format(when) }),
+        rail && i === at ? el("i", { class: "pf-next-dot" }) : null);
+    }),
+    plan ? el("button", { class: (rail ? "pf-tab" : "pc-tab") + " pc-add", type: "button", "aria-label": "Plan a meeting", onclick: () => openMeetView({ kind: "plan", id: null }) }, svgIcon(ICONS.plus, 18, 1.8)) : null);
+  requestAnimationFrame(() => { const on = tabs.querySelector(".on"); if (on) tabs.scrollLeft = on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2; });
+  return tabs;
+}
+function protoSwipe(page, sel) {
+  let x0 = null, y0 = 0;
+  page.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !e.target.closest(".mdeck-stage, button")) { x0 = e.clientX; y0 = e.clientY; } });
+  page.addEventListener("pointerup", (e) => { if (x0 == null) return; const dx = e.clientX - x0, dy = e.clientY - y0; x0 = null; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) protoTab(sel + (dx < 0 ? 1 : -1)); });
 }
 
 function renderMeetingProto(v, { book, list, sel, plan, top }) {
@@ -1997,12 +2034,7 @@ function renderMeetingProto(v, { book, list, sel, plan, top }) {
     meetingBody.replaceChildren(top(null), main);
   } else if (v === "C") {
     // Pager: date tabs on top, one full page per meeting, swipe between them.
-    const tabs = el("div", { class: "pc-tabs", role: "tablist" },
-      ...list.map((x, i) => el("button", { class: "pc-tab" + (i === sel ? " on" : ""), role: "tab", "aria-selected": String(i === sel), type: "button", onclick: () => pickMeeting(i) },
-        el("span", { class: "pc-tab-day", text: dayWord.format(new Date(x.meets_at)) }),
-        el("span", { class: "pc-tab-num", text: dayNum.format(new Date(x.meets_at)) }),
-        el("span", { class: "pc-tab-mon", text: new Intl.DateTimeFormat("en-GB", { month: "short" }).format(new Date(x.meets_at)) }))),
-      plan ? el("button", { class: "pc-tab pc-add", type: "button", "aria-label": "Plan a meeting", onclick: () => openMeetView({ kind: "plan", id: null }) }, svgIcon(ICONS.plus, 18, 1.8)) : null);
+    const tabs = protoTabs(list, sel, plan);
     const when = new Date(m.meets_at);
     const page = el("div", { class: "mt-main pc-page" },
       el("p", { class: "mt-label mt-gold", text: `${protoWhenLabel(m)} · Meeting ${sel + 1} of ${list.length}` }),
@@ -2010,11 +2042,39 @@ function renderMeetingProto(v, { book, list, sel, plan, top }) {
       el("p", { class: "mt-time", text: `${meetTime.format(when)} · ${meetRange(m, sel, list)}` }),
       el("div", { class: "pc-gap" }), ...askBlocks(m, today, past, plan),
       ...(extras().length ? [el("div", { class: "mt-extras" }, ...extras())] : []));
-    let x0 = null;
-    page.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !e.target.closest(".mdeck-stage")) x0 = e.clientX; });
-    page.addEventListener("pointerup", (e) => { if (x0 == null) return; const dx = e.clientX - x0; x0 = null; if (Math.abs(dx) > 60) pickMeeting(sel + (dx < 0 ? 1 : -1)); });
+    protoSwipe(page, sel);
     meetingBody.replaceChildren(top(change), el("div", { class: "pc-book" }, bookLine), tabs, page);
-    requestAnimationFrame(() => meetingBody.querySelector(".pc-tab.on")?.scrollIntoView({ inline: "center", block: "nearest" }));
+  } else if (v === "E" || v === "F") {
+    // E: C's date tabs over D's invitation card. F: a slimmer date rail, no card, the session reads top to bottom.
+    const when = new Date(m.meets_at);
+    const ex = extras();
+    const rsvp = ex.find((n) => n.classList?.contains("rsvp"));
+    const cal = ex.find((n) => !n.classList?.contains("rsvp"));
+    const small = el("button", { class: "pe-book", type: "button", "data-key": "meet-book", onclick: () => swapScreens("book") },
+      coverNode(book.cover_url, book.title, "cover mt-cover"), el("span", { text: book.title }), chevronIcon());
+    let page;
+    if (v === "E") {
+      page = el("div", { class: "mt-main pe-page" },
+        el("section", { class: "pd-card pe-card" + (today ? " today" : "") },
+          el("p", { class: "mt-label mt-gold", text: `${protoWhenLabel(m)} · Meeting ${sel + 1} of ${list.length}` }),
+          el("h1", { id: "meeting-title", class: "pe-date", text: meetDate.format(when) }),
+          el("p", { class: "pd-sub", text: `${meetTime.format(when)} · ${meetRange(m, sel, list)}` }),
+          rsvp || null,
+          cal ? el("div", { class: "mt-extras pe-cal" }, cal) : null),
+        ...askBlocks(m, today, past, plan));
+      meetingBody.replaceChildren(top(change), small, protoTabs(list, sel, plan), page);
+    } else {
+      page = el("div", { class: "mt-main pf-page" },
+        el("p", { class: "mt-label mt-gold", text: protoWhenLabel(m) }),
+        el("h1", { id: "meeting-title", class: "pf-date", text: `${meetDate.format(when)}` }),
+        el("p", { class: "pf-sub" }, el("b", { text: meetTime.format(when) }), ` · ${meetRange(m, sel, list)}`),
+        el("div", { class: "pf-actions" },
+          cal ? el("div", { class: "mt-extras pf-cal" }, cal) : null),
+        ...askBlocks(m, today, past, plan),
+        rsvp ? el("div", { class: "mt-extras pf-rsvp" }, rsvp) : null);
+      meetingBody.replaceChildren(top(change), el("div", { class: "pf-head" }, small, protoTabs(list, sel, plan, { rail: true })), page);
+    }
+    protoSwipe(page, sel);
   } else {
     // Invitation: one card says when, where in the book, and asks if you're coming.
     const when = new Date(m.meets_at);

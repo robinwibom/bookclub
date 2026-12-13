@@ -2504,3 +2504,41 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .pd-chip.done .meet-tile { opacity: 0.55; }
 .pd-chip-text { font-size: 12px; font-variant-numeric: tabular-nums; }
 .pd-add .meet-tile, .pd-add > svg { width: 44px; height: 48px; padding: 13px; border: 1px dashed var(--m-edge); border-radius: 8px; stroke: currentColor; }
+
+/* E: tabs + invitation */
+.pe-book { display: flex; align-items: center; gap: 10px; margin: 4px 20px 0; padding: 0; border: 0; background: none; color: var(--m-ink-2); font: 600 14px var(--sans); cursor: pointer; }
+.pe-book .cover.mt-cover { width: 24px; height: 36px; font-size: 4px; padding: 2px; }
+.pe-book .card-chev { position: static; translate: none; width: 14px; height: 14px; stroke: var(--m-ink-3); }
+.pc-tab.done:not(.on) { opacity: 0.55; }
+.pc-tab.next:not(.on) { border-color: var(--m-gold); color: var(--m-gold); }
+.pe-page { padding-top: 4px; }
+.pe-card { margin-top: 12px; }
+.pe-date { margin: 10px 0 0; font-family: var(--serif); font-size: 34px; font-weight: 600; line-height: 1.05; color: var(--m-head); }
+.pe-card .rsvp { margin: 18px 0 0; padding: 16px 0 0; border-top: 1px solid var(--m-line); background: none; box-shadow: none; border-radius: 0; }
+.pe-card .rsvp-label { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--m-ink-3); }
+.pe-card .rsvp-btn { color: var(--m-ink); background: transparent; border: 1px solid var(--m-edge); font-weight: 600; }
+.pe-card .rsvp-btn[aria-pressed="true"] { background: var(--m-gold-faint); border-color: var(--m-gold); }
+.pe-card .rsvp-counts { color: var(--m-ink-3); }
+.mt-extras.pe-cal { padding: 14px 0 0; margin-top: 16px; border-top: 1px solid var(--m-line); }
+.pe-cal .cal-btn { min-height: 40px !important; padding: 0 !important; background: none !important; box-shadow: none !important; }
+.pe-cal .cal-btn.btn-quiet { padding: 0 4px !important; }
+
+/* F: date rail */
+.pf-head { position: sticky; top: 0; z-index: 2; background: var(--m-bg); padding-bottom: 8px; border-bottom: 1px solid var(--m-line); }
+.pf-rail { display: flex; gap: 4px; overflow-x: auto; padding: 10px 16px 0; scrollbar-width: none; }
+.pf-tab { position: relative; flex: none; min-width: 52px; height: 52px; padding: 0 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 0; border-radius: 12px; background: none; color: var(--m-ink-3); font: inherit; cursor: pointer; transition: background-color 150ms ease, color 150ms ease, transform 160ms var(--ease-out); }
+.pf-tab:active { transform: scale(0.95); }
+.pf-tab.on { background: var(--m-soft); color: var(--m-head); }
+.pf-tab.next { color: var(--m-ink); }
+.pf-num { font-family: var(--serif); font-size: 20px; font-weight: 600; line-height: 1.1; }
+.pf-mon { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+.pf-next-dot { position: absolute; top: 6px; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--m-gold); }
+.pf-tab.pc-add { border: 1px dashed var(--m-edge); color: var(--m-ink-2); width: 52px; }
+.pf-page { padding: 24px 20px 0; touch-action: pan-y; }
+.pf-date { margin: 10px 0 0; font-family: var(--serif); font-size: 44px; font-weight: 600; line-height: 1.05; color: var(--m-head); }
+.pf-sub { margin: 8px 0 0; font-size: 17px; color: var(--m-ink-2); }
+.pf-sub b { color: var(--m-ink); font-weight: 600; }
+.pf-actions { margin: 16px 0 8px; }
+.mt-extras.pf-cal { padding: 0; }
+.pf-page .mdeck, .pf-page .mt-extras.pf-rsvp, .pf-page > section, .pf-page .mt-stackwrap { margin-left: -16px; margin-right: -16px; }
+.pf-page .mt-card { margin-left: -4px; margin-right: -4px; }
