@@ -2692,8 +2692,24 @@ const SYMBOLS = {
   wave: "M2 12q2.5 2 5 0t5 0 5 0 5 0M2 19q2.5 2 5 0t5 0 5 0 5 0M2 5q2.5 2 5 0t5 0 5 0 5 0",
   key: "M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4zM16.5 7.5h.01",
   mountain: "M9.895 2.553a1 1 0 0 0-1.777-.021l-.061.135-6 17A1 1 0 0 0 3 21h18a1 1 0 0 0 .942-1.336l-5-14a1 1 0 0 0-1.717-.296l-1.208 1.993a1 1 0 0 1-1.752-.067z",
+  // Added later (see supabase/badge_symbols.sql):
+  bookmarked: "M10 2v7.751a.25.25 0 0 0 .407.195l2.28-1.834a.5.5 0 0 1 .627 0l2.28 1.834A.25.25 0 0 0 16 9.751V2M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20",
+  bookmark: "M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z",
+  glasses: "M2 15a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M14 15a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M14 15a2 2 0 0 0-2-2 2 2 0 0 0-2 2M2.5 13 5 7c.7-1.3 1.4-2 3-2M21.5 13 19 7c-.7-1.3-1.5-2-3-2",
+  feather: "M14.086 18.412A2 2 0 0 1 12.67 19H5v-7.672a2 2 0 0 1 .586-1.414L11.75 3.75a6 6 0 1 1 8.49 8.49zM16 8 2 22M17.488 15H9",
+  sparkles: "M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594zM20 2v4M22 4h-4M2 20a2 2 0 1 0 4 0a2 2 0 1 0 -4 0",
+  wand: "M21.64 3.64l-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72M14 7l 3 3M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4M11 3H9",
+  rocket: "M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09M9 12a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.4 22.4 0 0 1-4 2zM9 12H4s.55-3.03 2-4c1.62-1.08 5 .05 5 .05",
+  telescope: "M10.065 12.493l-6.18 1.318a.934.934 0 0 1-1.108-.702l-.537-2.15a1.07 1.07 0 0 1 .691-1.265l13.504-4.44M13.56 11.747l 4.332-.924M16 21l-3.105-6.21M16.485 5.94a2 2 0 0 1 1.455-2.425l1.09-.272a1 1 0 0 1 1.212.727l1.515 6.06a1 1 0 0 1-.727 1.213l-1.09.272a2 2 0 0 1-2.425-1.455zM6.158 8.633l 1.114 4.456M8 21l 3.105-6.21M10 13a2 2 0 1 0 4 0a2 2 0 1 0 -4 0",
+  swords: "M13 19l 6-6M14.5 17.5 3.586 6.586A2 2 0 0 1 3 5.172V3h2.172a2 2 0 0 1 1.414.586L17.5 14.5M14.828 6.172l 2.586-2.586A2 2 0 0 1 18.828 3H21v2.172a2 2 0 0 1-.586 1.414l-2.586 2.586M16 16l 4 4M19 21l 2-2M5 14l 4 4M5 21l-2-2M7.5 16.5 4 20",
+  crown: "M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294zM5 21h14",
+  ghost: "M15 10v1M7.528 20.472a1.6 1.6 0 0 1 2.277 0l1.057 1.056a1.6 1.6 0 0 0 2.276 0l1.057-1.056a1.6 1.6 0 0 1 2.277 0l1.114 1.114a1.4 1.4 0 0 0 2.414-1V10a8 8 0 0 0-16 0v10.586a1.4 1.4 0 0 0 2.414 1zM9 10v1",
+  heart: "M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5",
 };
-const SYMBOL_NAMES = { book: "Book", moon: "Moon", cup: "Cup", leaf: "Leaf", star: "Star", wave: "Wave", key: "Key", mountain: "Mountain" };
+const SYMBOL_NAMES = { book: "Book", moon: "Moon", cup: "Cup", leaf: "Leaf", star: "Star", wave: "Wave", key: "Key", mountain: "Mountain", bookmarked: "Marked book", bookmark: "Bookmark", glasses: "Glasses", feather: "Feather", sparkles: "Sparkles", wand: "Wand", rocket: "Rocket", telescope: "Telescope", swords: "Swords", crown: "Crown", ghost: "Ghost", heart: "Heart" };
+// What the badge picker offers, in this order. Wave, key and mountain are no longer offered, but
+// clubs that already have them keep them (they still draw, and the picker shows a club's own).
+const PICKER_SYMBOLS = ["book", "bookmarked", "bookmark", "glasses", "feather", "moon", "star", "sparkles", "wand", "rocket", "telescope", "swords", "crown", "ghost", "heart", "cup", "leaf"];
 
 function svgIcon(d, size, stroke = 1.5, cls = "", grid = 16) {
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -3029,7 +3045,7 @@ function colourPicker(selected, onPick) {
 }
 function symbolPicker(selected, colour, onPick) {
   return el("div", { class: "symbols", role: "radiogroup", "aria-label": "Badge" },
-    ...Object.keys(SYMBOLS).map((s) => el("button", { type: "button", class: "symbol-pick", role: "radio",
+    ...(PICKER_SYMBOLS.includes(selected) || !SYMBOLS[selected] ? PICKER_SYMBOLS : [selected, ...PICKER_SYMBOLS]).map((s) => el("button", { type: "button", class: "symbol-pick", role: "radio",
       "aria-checked": String(s === selected), "aria-label": SYMBOL_NAMES[s], style: `--club: ${colour}`, onclick: (e) => {
         for (const b of e.currentTarget.parentNode.children) b.setAttribute("aria-checked", String(b === e.currentTarget));
         onPick(s);

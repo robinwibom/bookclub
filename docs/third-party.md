@@ -2,9 +2,11 @@
 
 ## Lucide icons
 
-The club badge symbols (book, moon, cup, leaf, star, wave, key, mountain) are
-[Lucide](https://lucide.dev) icons (`book-open`, `moon`, `coffee`, `leaf`, `star`,
-`waves`, `key-round`, `mountain`), copied into `SYMBOLS` in `app.js` as path data.
+The club badge symbols are [Lucide](https://lucide.dev) icons, copied into
+`SYMBOLS` in `app.js` as path data. The stored key and the Lucide icon it comes from:
+book (`book-open`), moon, cup (`coffee`), leaf, star, wave (`waves`), key (`key-round`),
+mountain, bookmarked (`book-marked`), bookmark, glasses, feather, sparkles,
+wand (`wand-sparkles`), rocket, telescope, swords, crown, ghost, heart.
 
 ISC License. Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022
 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide
