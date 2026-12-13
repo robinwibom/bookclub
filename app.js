@@ -3796,11 +3796,11 @@ function welcomeHello() {
     el("span", { class: "hello-words" }, el("strong", { text: title }), el("span", { text })));
   const pitch = el("section", { class: "hello" + (helloSeen ? " seen" : ""), "aria-labelledby": "hello-title" },
     el("h2", { id: "hello-title", class: "hello-title", text: "Pick your next book, together." }),
-    el("p", { class: "hello-text", text: "A home for your book club: everyone says what they'd like to read, the group picks, and you plan the meetings." }),
+    el("p", { class: "hello-text", text: "A home for your book club: everyone says what they'd like to read, and the group picks the next one." }),
     el("ol", { class: "hello-steps" },
       step(1, "Suggest", "Anyone adds a book they'd love to read."),
       step(2, "Vote", "Everyone picks their top three."),
-      step(3, "Read", "The winner is split into sessions with dates.")));
+      step(3, "Discuss", "Read it, then meet to talk it over.")));
   helloSeen = true;
   return pitch;
 }
