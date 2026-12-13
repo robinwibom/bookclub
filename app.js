@@ -4140,7 +4140,7 @@ async function renderAdmin() {
     adminRequests.length
       ? el("ul", { class: "admin-list" }, ...adminRequests.map((r) => el("li", { class: "admin-row" },
           el("span", { class: "admin-row-text" }, el("strong", { text: r.username }),
-            el("span", { class: "club-tile-sub", text: `${r.status === "confirmed" ? "An organiser confirmed" : "No organiser can confirm"} · ${dayShort.format(new Date(r.at))}` })),
+            el("span", { class: "admin-sub", text: `${r.status === "confirmed" ? "An organiser confirmed" : "No organiser can confirm"} · ${dayShort.format(new Date(r.at))}` })),
           armButton("New PIN", "Sure?", () => reset(r.username), `admin-reset-${r.username}`))))
       : el("p", { class: "join-msg profile-note", text: "No one is waiting." })));
   parts.push(el("div", { class: "member-field" },
@@ -4165,10 +4165,10 @@ async function renderAdmin() {
     });
     parts.push(el("div", { class: "admin-card" },
       el("strong", { class: "admin-name", text: a.username }),
-      el("span", { class: "club-tile-sub", text: `Joined ${dayShort.format(new Date(a.created_at))}` }),
+      el("span", { class: "admin-sub", text: `Joined ${dayShort.format(new Date(a.created_at))}` }),
       a.clubs.length
         ? el("ul", { class: "admin-list" }, ...a.clubs.map((c) => el("li", { class: "admin-club" },
-            el("span", { text: c.club }), el("span", { class: "club-tile-sub", text: `${c.name} · ${ROLE_NAMES[c.role] || c.role}` }))))
+            el("span", { text: c.club }), el("span", { class: "admin-sub", text: `${c.name} · ${ROLE_NAMES[c.role] || c.role}` }))))
         : el("p", { class: "join-msg profile-note", text: "Not in any club." }),
       armButton("New PIN", "Sure?", () => reset(a.username), "admin-reset-found"),
       el("div", { class: "field-inline" }, rename, renameBtn), renameMsg));
