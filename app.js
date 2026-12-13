@@ -3422,14 +3422,16 @@ async function openJoinFlow(mode, { code = "" } = {}) {
   flow = { mode, code, colour: CLUB_COLOURS[1], symbol: "book" };
   if (mode === "invite") {
     const ok = await loadPreview(code);
-    if (!ok) { flow.mode = "code"; renderFlow(); joinMessage("That invite doesn't work anymore. Ask for a new link.", true); }
+    if (!ok) { flow.mode = "code"; renderFlow(); joinMessage(previewLimited ? FLOW_ERRORS.RATE_LIMITED : "That invite doesn't work anymore. Ask for a new link.", true); }
   } else renderFlow();
   if (!joinEl.open) joinEl.showModal();
   joinEl.querySelector("input")?.focus();
 }
 
+let previewLimited = false; // the last invite lookup was refused for too many wrong codes
 async function loadPreview(code) {
   const { data, error } = await db.rpc("club_preview", { p_code: code });
+  previewLimited = /RATE_LIMITED/.test(error?.message || "");
   if (error || !data) return false;
   flow.mode = "invite";
   flow.code = code;
@@ -3455,12 +3457,18 @@ joinEl.addEventListener("close", () => {
   openClubBySlug(slug);
 });
 
+// How long a PIN lock lasts: 15 minutes, then 1 hour, then 24 hours.
+const lockedText = (min) => {
+  const t = !min ? "a while" : min >= 1440 ? "24 hours" : min > 60 ? `${Math.ceil(min / 60)} hours` : min === 60 ? "1 hour" : `${min} minutes`;
+  return `Too many wrong PINs. Wait ${t} and try again.`;
+};
 const FLOW_ERRORS = {
   NAME_TAKEN: "Unfortunately, that name is taken.",
   WRONG_USERNAME_OR_PIN: "That username and PIN don't match. Check both and try again.",
   USERNAME_TAKEN: "That username is taken. Try another.",
   BAD_USERNAME: "A username is 3 to 20 characters: letters, numbers, dots, dashes and underscores.",
-  LOCKED: "Too many wrong PINs. Wait 15 minutes and try again.",
+  LOCKED: "Too many wrong PINs. Wait a while and try again.",
+  RATE_LIMITED: "Too many tries from this phone. Wait a few minutes and try again.",
   BAD_NAME: "Names can be up to 30 characters.",
   BAD_YOUR_NAME: "Your name can be up to 30 characters.",
   BAD_PIN: "The PIN needs exactly 4 digits.",
@@ -3483,7 +3491,7 @@ byId("join-form").addEventListener("submit", async (e) => {
     btn.disabled = true;
     const ok = await loadPreview(code);
     btn.disabled = false;
-    if (!ok) joinMessage(FLOW_ERRORS.BAD_CODE, true);
+    if (!ok) joinMessage(previewLimited ? FLOW_ERRORS.RATE_LIMITED : FLOW_ERRORS.BAD_CODE, true);
     else joinEl.querySelector("input")?.focus();
     return;
   }
@@ -3524,7 +3532,7 @@ byId("join-form").addEventListener("submit", async (e) => {
     : await db.rpc("claim_member", { p_username: username, p_pin: pin });
   btn.disabled = false;
   if (error || !data) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
-  if (!data.ok) { joinMessage(FLOW_ERRORS[data.error] || "Something went wrong. Try again.", true); return; }
+  if (!data.ok) { joinMessage(data.error === "LOCKED" ? lockedText(data.minutes) : FLOW_ERRORS[data.error] || "Something went wrong. Try again.", true); return; }
   if (f.mode === "create" && state.account) {
     // On to the second screen: the club is made, now your name in it.
     await loadClubs().catch(() => {});
@@ -3887,7 +3895,7 @@ function renderProfile() {
     if (error || !data?.ok) {
       pinSave.disabled = false;
       say(pinMsg, data?.error === "WRONG_PIN" ? "That's not your current PIN."
-        : data?.error === "LOCKED" ? "Too many wrong PINs. Wait 15 minutes and try again." : "Couldn't save. Try again.", true);
+        : data?.error === "LOCKED" ? lockedText(data.minutes) : "Couldn't save. Try again.", true);
       return;
     }
     oldPin.value = ""; newPin.value = "";
@@ -4222,7 +4230,7 @@ function renderAdminLock() {
     const { data, error } = await db.rpc("admin_unlock", { p_pin: pin.value });
     go.disabled = false;
     if (error || !data?.ok) {
-      say(msg, data?.error === "WRONG_PIN" ? "That's not your PIN." : data?.error === "LOCKED" ? "Too many wrong PINs. Wait 15 minutes and try again." : "Couldn't open Admin.", true);
+      say(msg, data?.error === "WRONG_PIN" ? "That's not your PIN." : data?.error === "LOCKED" ? lockedText(data.minutes) : "Couldn't open Admin.", true);
       return;
     }
     state.adminUntil = Date.now() + ADMIN_OPEN_MS;
@@ -4262,7 +4270,7 @@ byId("force-pin-form").addEventListener("submit", async (e) => {
   byId("force-pin-ok").disabled = false;
   if (error || !data?.ok) {
     say(msg, data?.error === "WRONG_PIN" ? "That's not the temporary PIN."
-      : data?.error === "LOCKED" ? "Too many wrong PINs. Wait 15 minutes and try again."
+      : data?.error === "LOCKED" ? lockedText(data.minutes)
       : data?.error === "SAME_PIN" ? "Pick a PIN that's different from the temporary one." : "Couldn't save. Try again.", true);
     return;
   }
