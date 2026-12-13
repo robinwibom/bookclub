@@ -681,7 +681,7 @@ function bottomSheet(dialog, gripId, closeId, onClosed, onClosing, canClose) {
   let start = null;
   const grip = byId(gripId);
   grip.addEventListener("pointerdown", (e) => {
-    if (!matchMedia("(max-width: 719px)").matches || e.target.closest("button")) return;
+    if (!matchMedia("(max-width: 719px)").matches || e.target.closest("button, .sheet-more")) return;
     start = { y: e.clientY, t: performance.now() };
     grip.setPointerCapture(e.pointerId);
     dialog.classList.add("dragging");
@@ -715,6 +715,7 @@ const sheet = bottomSheet(byId("sheet"), "sheet-grip", "sheet-close", () => {
   state.sheetPrompt = false;
   stopFinishHold();
   sheetMenuOpen = false;
+  setSheetMore(null);
   finishDone = false;
   state.meetView = null;
   state.meetSel = null;
@@ -722,6 +723,13 @@ const sheet = bottomSheet(byId("sheet"), "sheet-grip", "sheet-close", () => {
 });
 const sheetEl = byId("sheet");
 let sheetArmedRemove = false;
+
+// The corner "⋯" lives in the sheet's header, not in the content. The content
+// slides when you flip between books, and a transformed parent would carry the
+// button along with it. Here it stays put beside the close button.
+const sheetMoreSlot = el("div", { class: "sheet-more-slot" });
+byId("sheet-grip").append(sheetMoreSlot);
+const setSheetMore = (node) => sheetMoreSlot.replaceChildren(...(node ? [node] : []));
 
 function openSheet(id, { prompt = false } = {}) {
   state.sheetId = id;
@@ -758,7 +766,7 @@ function renderSheet() {
   if (!book) { if (sheet.open) closeSheet(); return; }
   syncBrowse(book);
   if (book.status === "read") { renderReadSheet(book); return; }
-  if (book.status === "reading") { renderReadingSheet(book); return; }
+  if (book.status === "reading") { setSheetMore(null); renderReadingSheet(book); return; }
 
   const { rankOf, readers, iRead } = tallies();
   const rank = rankOf.get(book.id) || 0;
@@ -801,8 +809,8 @@ function renderSheet() {
   const pages = pagesText(book.pages);
 
   // replaceChildren would print a null child as the word "null", so drop empty parts first.
+  setSheetMore(more);
   byId("sheet-body").replaceChildren(...[
-    more,
     el("div", { class: "sheet-head" },
       coverWithReaders(book, readCount, "cover cover-lg sheet-cover", takeReadersReveal()),
       el("div", { class: "sheet-meta" },
@@ -896,6 +904,8 @@ function syncBrowse(book) {
   const order = book.status === "suggested" ? boardOrder() : [];
   const i = order.indexOf(book.id);
   browseNav.hidden = i < 0 || order.length < 2;
+  // While flipping on desktop, the sheet hangs from a fixed top edge, so the arrows stay under the cursor.
+  sheetEl.classList.toggle("browsing", !browseNav.hidden);
   if (browseNav.hidden) return;
   browseCount.textContent = `${i + 1} of ${order.length}`;
   browsePrev.disabled = i === 0;
@@ -928,7 +938,11 @@ function slideSheetContent(dir, change, fromX = 0) {
     ghost.classList.add("browse-ghost");
     ghost.setAttribute("aria-hidden", "true");
     ghost.inert = true;
-    Object.assign(ghost.style, { top: `${body.offsetTop}px`, width: `${body.offsetWidth}px`, height: `${body.offsetHeight}px` });
+    // Held where it was, like the content that replaces it, so only the sheet's edge moves: from the bottom
+    // on a phone, where the sheet is anchored to the bottom, and from the top on desktop.
+    Object.assign(ghost.style, { width: `${body.offsetWidth}px`, height: `${body.offsetHeight}px` });
+    if (phoneSheet.matches) ghost.style.bottom = "0";
+    else ghost.style.top = `${body.offsetTop}px`;
     sheetEl.append(ghost);
     ghost.scrollTop = body.scrollTop;
   }
@@ -956,8 +970,26 @@ function slideSheetContent(dir, change, fromX = 0) {
     { opacity: 0, offset: 0.12 },
     { transform: "none", opacity: 1 },
   ], { ...timing, delay: 60, fill: "backwards" });
-  if (Math.abs(toH - fromH) > 1) sheetEl.animate({ height: [`${fromH}px`, `${toH}px`] }, timing);
+  if (Math.abs(toH - fromH) > 1) glideSheetEdge(fromH, toH, timing);
   return true;
+}
+
+// The sheet's edge glides to the new height while the content stays where it
+// will end up, pinned to the bottom: the buttons never move, and the header
+// rides the edge. Without this the new content hangs from the top of a box
+// that is still the old size, so everything below the title (the buttons
+// above all) starts off in the wrong place and slides in.
+const phoneSheet = matchMedia("(max-width: 719px)");
+function glideSheetEdge(from, to, timing) {
+  const anim = sheetEl.animate({ height: [`${from}px`, `${to}px`] }, timing);
+  // On desktop the top edge is fixed and the content hangs from it, which is already still.
+  if (!phoneSheet.matches) return;
+  // Taller than the sheet may grow, the content scrolls inside it, so there is no bottom to pin to.
+  const most = parseFloat(getComputedStyle(sheetEl).maxHeight);
+  if (!(Math.max(from, to) < most - 1)) return;
+  sheetEl.classList.add("gliding");
+  const done = () => sheetEl.classList.remove("gliding");
+  anim.finished.then(done, done);
 }
 
 // A change inside one view (a section opening or closing): the sheet eases to
@@ -2023,9 +2055,9 @@ function renderReadSheet(book) {
   // so they sit behind a quiet corner button instead of on the sheet itself.
   const more = state.canWrite && !prompt && (isModerator() || canEdit(book)) ? readMenu(book) : null;
 
+  setSheetMore(more);
   byId("sheet-body").replaceChildren(...[
-    more,
-    el("div", { class: "sheet-head read-head" },
+    el("div", { class: "sheet-head read-head" + (more ? " has-more" : "") },
       // "Read by" helps pick a book few have read, so a read book's cover goes without it.
       coverNode(book.cover_url, book.title, "cover cover-lg sheet-cover"),
       el("div", { class: "sheet-meta" },
