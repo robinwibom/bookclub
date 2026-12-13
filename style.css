@@ -2073,7 +2073,7 @@ html.club-link #club-main[hidden] { display: block !important; }
   position: absolute; inset: 0; transform-origin: 50% 0; /* stretches from its top edge at the top of the page */
   clip-path: inset(var(--lift-top) var(--lift-side) 0 round var(--lift-round));
 }
-/* Inside a club the stretch below replaces the browser's own bounce and pull-to-refresh. */
+/* Inside a club the stretch replaces the browser's own bounce and pull-to-refresh. */
 html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .club-hero::before, .club-hero::after {
   content: ""; position: absolute; top: var(--lift-top); left: var(--lift-side); right: var(--lift-side); bottom: 0;
@@ -2126,6 +2126,13 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .glyph-btn:focus-visible { outline: 2px solid #fff; outline-offset: 0; }
 .club-home { left: calc(max(1px, (100vw - 1180px) / 2 + 1px) + 6px * var(--t, 0)); }
 .club-menu-btn { right: calc(max(1px, (100vw - 1180px) / 2 + 1px) + 6px * var(--t, 0)); }
+/* Balance the two glyphs. The chevron is one dark stroke and read bigger and heavier than three
+   small dots, and the dots sat about 4 px closer to the island's edge. So: a lighter, slightly
+   smaller chevron, and the dots moved in until both inks are the same distance from their edge.
+   Only the drawn icons move: the buttons and their hit areas stay put. */
+.club-home svg { width: 21px; height: 21px; }
+.club-home path { stroke-width: 1.85; }
+.club-menu-btn svg { translate: -4.5px 0; }
 .club-hero[hidden] ~ .glyph-btn, .club-hero[hidden] .glyph-btn { display: none; }
 
 /* The club menu and the Create or join sheet: rows with a round icon. */
