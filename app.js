@@ -901,6 +901,8 @@ function syncBrowse(book) {
   const order = book.status === "suggested" ? boardOrder() : [];
   const i = order.indexOf(book.id);
   browseNav.hidden = i < 0 || order.length < 2;
+  // While flipping on desktop, the sheet hangs from a fixed top edge, so the arrows stay under the cursor.
+  sheetEl.classList.toggle("browsing", !browseNav.hidden);
   if (browseNav.hidden) return;
   browseCount.textContent = `${i + 1} of ${order.length}`;
   browsePrev.disabled = i === 0;
@@ -933,8 +935,11 @@ function slideSheetContent(dir, change, fromX = 0) {
     ghost.classList.add("browse-ghost");
     ghost.setAttribute("aria-hidden", "true");
     ghost.inert = true;
-    // Pinned to the bottom, like the content that replaces it: the sheet's edge moves, the old content doesn't.
-    Object.assign(ghost.style, { bottom: "0", width: `${body.offsetWidth}px`, height: `${body.offsetHeight}px` });
+    // Held where it was, like the content that replaces it, so only the sheet's edge moves: from the bottom
+    // on a phone, where the sheet is anchored to the bottom, and from the top on desktop.
+    Object.assign(ghost.style, { width: `${body.offsetWidth}px`, height: `${body.offsetHeight}px` });
+    if (phoneSheet.matches) ghost.style.bottom = "0";
+    else ghost.style.top = `${body.offsetTop}px`;
     sheetEl.append(ghost);
     ghost.scrollTop = body.scrollTop;
   }
@@ -971,8 +976,11 @@ function slideSheetContent(dir, change, fromX = 0) {
 // rides the edge. Without this the new content hangs from the top of a box
 // that is still the old size, so everything below the title (the buttons
 // above all) starts off in the wrong place and slides in.
+const phoneSheet = matchMedia("(max-width: 719px)");
 function glideSheetEdge(from, to, timing) {
   const anim = sheetEl.animate({ height: [`${from}px`, `${to}px`] }, timing);
+  // On desktop the top edge is fixed and the content hangs from it, which is already still.
+  if (!phoneSheet.matches) return;
   // Taller than the sheet may grow, the content scrolls inside it, so there is no bottom to pin to.
   const most = parseFloat(getComputedStyle(sheetEl).maxHeight);
   if (!(Math.max(from, to) < most - 1)) return;

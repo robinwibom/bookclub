@@ -1406,10 +1406,17 @@ html.theme-fade::view-transition-new(root) {
 .sheet:has(.browse:not([hidden])) .sheet-body { touch-action: pan-y; }
 /* The old content, leaving on top of the new. */
 .browse-ghost { position: absolute; left: 0; overflow: hidden; pointer-events: none; margin: 0; }
-/* While the sheet's edge glides to a new height, the content is pinned to the bottom
-   and the header rides the edge, covering what slides up under it. */
+/* While the sheet's edge glides to a new height on a phone, the content is pinned to the
+   bottom and the header rides the edge, covering what slides up under it. */
 .sheet.gliding .sheet-body { position: absolute; left: 0; right: 0; bottom: 0; overflow: visible; }
 .sheet.gliding .sheet-grip { z-index: 1; background: var(--surface); }
+
+/* Desktop, flipping between suggestions: the sheet hangs from a fixed top edge instead of
+   sitting in the middle, so a book with more or less to show only moves the bottom edge. The
+   arrows stay where the cursor is, and you can step through the books without moving it. */
+@media (min-width: 720px) {
+  .sheet.browsing { margin: 12vh auto auto; max-height: min(720px, calc(100dvh - 12vh - 24px)); }
+}
 @media (min-width: 720px) {
   .browse { left: 18px; top: 8px; transform: none; height: 44px; }
 }
