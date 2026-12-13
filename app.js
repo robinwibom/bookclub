@@ -2472,7 +2472,7 @@ function starControl(book, value, onPick, { caption = "", trailing = null } = {}
   );
 }
 
-// One of the three numbers under the stars: You, Group, Other (Hardcover, linked).
+// One of the three numbers under the stars: You, Group, Hardcover (linked).
 function trioCell(label, value, cls = null, link = null) {
   return el("div", { class: "trio-cell" + (cls ? " " + cls : "") },
     el("p", { class: "trio-value" + (value == null ? " trio-none" : "") },
@@ -2538,7 +2538,7 @@ function renderReadSheet(book) {
     trio = el("div", { class: "rate-trio" + (reveal ? " reveal" : "") },
       trioCell("You", saved, "rate-you"),
       trioCell(club ? `Group · ${club.ratings}` : "Group", club?.average ?? null),
-      trioCell("Other", book.hc_rating, null, book.hc_url && isHttps(book.hc_url) ? book.hc_url : null),
+      trioCell("Hardcover", book.hc_rating, null, book.hc_url && isHttps(book.hc_url) ? book.hc_url : null),
     );
     // A negative delay starts a rebuilt cell at the point its animation had reached.
     if (reveal) [...trio.children].forEach((cell, i) => { cell.style.animationDelay = `${[0, 60, 110][i] - elapsed}ms`; });
@@ -2656,12 +2656,12 @@ async function lookupHardcover(book) {
   const { data, error } = await db.functions.invoke("hardcover-rating", { body: { book_id: book.id } });
   if (!error && data?.ok) {
     scheduleReload();
-    return { found: data, message: data.hc_rating != null ? `Other rating: ${oneDecimal(data.hc_rating)}.` : "Found it, but it has no other ratings yet." };
+    return { found: data, message: data.hc_rating != null ? `Hardcover rating: ${oneDecimal(data.hc_rating)}.` : "Found it on Hardcover, but it has no ratings there yet." };
   }
   const code = data?.error;
-  return { found: null, message: code === "NO_TOKEN" ? "Rating lookup isn't connected yet, so the other rating wasn't looked up."
-    : code === "NOT_FOUND" ? "Couldn't find its other rating. Type it in with Edit."
-    : "Couldn't look up its other rating. Try Look up rating from Edit." };
+  return { found: null, message: code === "NO_TOKEN" ? "Rating lookup isn't connected yet, so the Hardcover rating wasn't looked up."
+    : code === "NOT_FOUND" ? "Couldn't find it on Hardcover. Type its rating in with Edit."
+    : "Couldn't look up its Hardcover rating. Try Look up rating from Edit." };
 }
 
 /* ---------- reading ---------- */
@@ -2803,7 +2803,7 @@ async function finishReading(book, { confirmed: held = false } = {}) {
     toast("Couldn't move the book. Try again.");
     return;
   }
-  toast(`“${book.title}” moved to Read. Looking up its other rating…`);
+  toast(`“${book.title}” moved to Read. Looking up its Hardcover rating…`);
   toast(`“${book.title}” moved to Read. ${(await lookupHardcover(book)).message}`);
 }
 
@@ -5843,10 +5843,10 @@ function renderStats({ grow = false } = {}) {
       pick("Favourite", best),
       worst ? pick("Least favourite", worst) : null) : null,
     el("div", { class: "stats-compare-head" },
-      el("h3", { class: "rank-pool-title", text: "Group and Other" }),
+      el("h3", { class: "rank-pool-title", text: "Group and Hardcover" }),
       el("span", { class: "stats-key", "aria-hidden": "true" },
         el("span", { class: "stats-swatch group" }), "Group",
-        el("span", { class: "stats-swatch other" }), "Other")),
+        el("span", { class: "stats-swatch other" }), "Hardcover")),
     el("ol", { class: "stats-rows" + (grow ? " grow" : "") }, ...rows),
   );
 }
@@ -6191,7 +6191,8 @@ async function lookupCover(title, author, settled = false) {
   if (!enoughTyped(title) && !settled) return;
   showCover("Finding a cover…", true);
   // Hardcover (through book-search) knows a title from its start and forgives
-  // typos; Open Library, with exact titles only, stands in when it can't answer.
+  // typos; Open Library, with exact titles only, stands in when it can't answer
+  // (the token is reset, Hardcover is down, or it has no such book).
   let found = null;
   let reached = false;
   if (enoughTyped(title)) {
@@ -6201,14 +6202,19 @@ async function lookupCover(title, author, settled = false) {
     if (data?.ok) found = { title: data.title || null, cover: isCoverUrl(data.cover_url) ? data.cover_url : null, author: data.author || null,
       pages: data.pages || null, description: data.description || null, hcUrl: data.hc_url || null };
   }
-  if (!found && !reached) {
+  // Open Library also answers when Hardcover has no such book, or knows it without a cover.
+  if (!found || !found.cover) {
     try {
-      found = await openLibraryMatch(title, author);
+      const ol = await openLibraryMatch(title, author);
+      if (!found) found = ol;
+      else if (ol?.cover) found = { ...found, cover: ol.cover };
     } catch {
       if (seq !== form.lookupSeq) return;
-      form.coverKey = null;
-      showCover(settled ? "Couldn't look for a cover. You can still suggest it." : "");
-      return;
+      if (!found && !reached) {
+        form.coverKey = null;
+        showCover(settled ? "Couldn't look for a cover. You can still suggest it." : "");
+        return;
+      }
     }
     if (seq !== form.lookupSeq) return;
   }
