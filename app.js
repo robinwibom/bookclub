@@ -4349,12 +4349,12 @@ function renderFlow() {
       p.member || signedIn ? null : field("Username", usernameInput("join-username")),
       p.member || signedIn ? null : field("4-digit PIN", pinInput("join-pin")),
       p.member ? null : field("Your name here", nameInput("join-name", signedIn ? p.my_name || "" : "")),
-      p.member || signedIn ? null : el("button", { class: "btn btn-quiet", type: "button", "data-key": "join-have-account", onclick: () => {
-        afterJoin = () => openJoinFlow("invite", { code: f.code });
-        flow = { mode: "signin" };
+      // A username that already exists signs in with its PIN and joins; a new one makes an account.
+      p.member || signedIn ? null : el("button", { class: "btn btn-quiet", type: "button", "data-key": "join-forgot", onclick: () => {
+        flow = { mode: "forgot" };
         renderFlow();
         joinEl.querySelector("input")?.focus();
-      } }, "Already have an account? Sign in"),
+      } }, "Forgot PIN?"),
     ].filter(Boolean));
     if (!p.member && !signedIn) {
       // The name you go by here follows the username until you type your own.
@@ -4521,12 +4521,22 @@ byId("join-form").addEventListener("submit", async (e) => {
   const pin = needPin ? val("join-pin") : null;
   const { data, error } =
     f.mode === "profile" ? await db.rpc("create_account", { p_username: username, p_pin: pin })
-    : f.mode === "invite" ? await db.rpc("join_club", { p_code: f.code, p_name: val("join-name") || null, p_pin: pin, p_username: needPin ? username : null })
+    : f.mode === "invite" ? await db.rpc("join_or_sign_in", { p_code: f.code, p_name: val("join-name") || null, p_pin: pin, p_username: needPin ? username : null })
     : f.mode === "create" ? await db.rpc("create_club", { p_name: val("create-name"), p_colour: f.colour, p_symbol: f.symbol, p_display_name: val("join-name") || null, p_pin: pin, p_username: needPin ? username : null })
     : await db.rpc("claim_member", { p_username: username, p_pin: pin });
   btn.disabled = false;
   if (error || !data) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
-  if (!data.ok) { joinMessage(data.error === "LOCKED" ? lockedText(data.minutes) : FLOW_ERRORS[data.error] || "Something went wrong. Try again.", true); return; }
+  if (!data.ok) {
+    const why = data.error === "LOCKED" ? lockedText(data.minutes) : FLOW_ERRORS[data.error] || "Something went wrong. Try again.";
+    if (data.signed_in) {
+      // The PIN opened an existing account but the club said no (name taken, three clubs already).
+      // This phone is signed in now, so show the rest of the form as for someone signed in.
+      await loadClubs().catch(() => {});
+      await loadPreview(f.code);
+    }
+    joinMessage(why, true);
+    return;
+  }
   if (f.mode === "profile") {
     // The profile exists and this phone is signed in. On to the club.
     await loadClubs().catch(() => {});
