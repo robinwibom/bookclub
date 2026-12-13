@@ -2084,6 +2084,80 @@ html.club-link #club-main[hidden] { display: block !important; }
 .crop-foot { justify-content: space-between; }
 .crop-foot .btn-quiet { margin-left: -10px; }
 
+/* Plan form: the hint under From and To when To was pulled back into range. It keeps its line, so nothing shifts. */
+.meet-hint { margin: -4px 0 -4px; min-height: 16px; font-size: 13px; line-height: 16px; color: var(--ink-2); }
+
+/* Plan a meeting, Repeat: the stepper and the list of meetings it makes. */
+.meet-run-slot:empty { display: none; }
+.meet-run { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.meet-how { display: flex; align-items: center; justify-content: space-between; }
+.meet-stepper { display: flex; align-items: center; gap: 2px; }
+.meet-stepper .meet-count { min-width: 28px; text-align: center; font-size: 16px; font-weight: 600; color: var(--ink); }
+.meet-step-btn {
+  width: 44px; height: 44px; padding: 0; font: inherit; font-size: 20px; line-height: 1; cursor: pointer;
+  color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 50%;
+  transition: transform 160ms var(--ease-out), opacity 150ms ease, background-color 150ms ease;
+}
+.meet-step-btn:active { transform: scale(0.94); }
+.meet-step-btn[aria-disabled="true"] { opacity: 0.35; cursor: default; }
+.meet-step-btn[aria-disabled="true"]:active { transform: none; }
+.meet-step-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.meet-run-head, .meet-run-note { margin: 0; font-size: 13px; color: var(--ink-2); }
+.meet-run-note[hidden] { display: none; }
+.meet-run-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); }
+.meet-run-list:empty { display: none; }
+.meet-run-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 14px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.meet-run-row + .meet-run-row { border-top: 1px solid var(--line); }
+.meet-run-when { color: var(--ink); }
+.meet-run-range { color: var(--ink-2); text-align: right; }
+@media (prefers-reduced-motion: reduce) {
+  .meet-step-btn { transition: none; }
+  .meet-step-btn:active { transform: none; }
+}
+
+/* ---------- after the last meeting ---------- */
+
+/* On the card: the path is all soft, and the left of the head line says when the group last met. */
+.meet-head .meet-over { font-weight: 500; color: var(--cover-ink-2, var(--ink-2)); }
+
+/* In the sheet: the next meeting, ready to plan in one tap. */
+.meet-offer { display: flex; flex-direction: column; gap: 4px; margin-top: 14px; padding: 16px; border-radius: 14px; background: var(--star-soft); }
+.meet-offer-label { margin: 0 0 4px; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.meet-offer-when { margin: 0; font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.meet-offer-range { margin: 0; font-family: var(--serif); font-size: 24px; font-weight: 600; line-height: 1.15; color: var(--ink); }
+.meet-offer .meet-msg { min-height: 0; margin-top: 4px; }
+.meet-offer .meet-msg:empty { display: none; }
+.meet-offer-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.meet-offer-actions .btn { min-height: 44px; }
+.meet-offer-actions .btn-quiet { margin-left: auto; }
+.meet-offer-done { margin-bottom: 0; font-size: 14px; color: var(--ink-2); background: var(--bg); }
+.meet-offer + .meet-add { margin-top: 10px; }
+
+/* Can you come? Two toggles under a meeting's details, then the head counts (never names). */
+.rsvp { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.rsvp-label { margin: 0; font-size: 14px; font-weight: 500; color: var(--ink-2); }
+.rsvp-btns { display: flex; gap: 8px; }
+.rsvp-btn {
+  flex: 1 1 0; min-height: 44px; padding: 0 12px; font: inherit; font-size: 15px; font-weight: 500; cursor: pointer;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  transition: transform 120ms var(--ease-out), background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.rsvp-btn:active { transform: scale(0.97); }
+.rsvp-btn[aria-pressed="true"] { color: #1a1405; background: var(--star); border-color: var(--star); font-weight: 600; }
+.rsvp-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .rsvp-btn[aria-pressed="false"]:hover { border-color: var(--ink-3); } }
+/* Keeps its line when empty so the first answer doesn't push things down. */
+.rsvp-counts { margin: 0; min-height: 20px; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) {
+  .rsvp-btn { transition: none; }
+  .rsvp-btn:active { transform: none; }
+}
+
+/* Add to calendar: one or two buttons under the meeting's details. */
+.cal-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.cal-btn { display: inline-flex; align-items: center; gap: 6px; }
+.cal-btn .check-icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cal-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* Forgot PIN requests, Admin */
 .pin-requests { margin: 0 0 18px; }
 .pin-request { display: flex; flex-direction: column; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
@@ -2102,3 +2176,12 @@ html.club-link #club-main[hidden] { display: block !important; }
 .btn.armed { background: #f7e1dc; color: #b3261e; }
 .admin-sub { font-size: 13px; line-height: 18px; color: var(--ink-3); }
 .admin-row .btn { white-space: nowrap; flex: none; }
+
+/* Leave a club, delete an account */
+.leave-field { margin-top: 8px; }
+.btn.danger, .btn.danger-fill { color: #b3261e; }
+.btn.danger-fill { background: #b3261e; color: #fff; border-color: #b3261e; }
+.btn.danger-fill:disabled { opacity: 0.6; }
+.danger-text { min-height: 0; font-size: 14px; line-height: 20px; color: var(--ink-2); }
+.danger-panel { display: flex; flex-direction: column; gap: 10px; }
+.danger-panel[hidden] { display: none; }
