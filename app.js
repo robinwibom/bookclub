@@ -3706,6 +3706,113 @@ let settleTimer = 0;
 if ("onscrollend" in window) addEventListener("scrollend", () => { if (!glide) settleFold(); });
 else addEventListener("scroll", () => { clearTimeout(settleTimer); if (!glide) settleTimer = setTimeout(settleFold, 140); }, { passive: true });
 
+/* The banner stretches at the top of the page ----------------------------------
+   Pull past the top (wheel, trackpad or finger) or fling up into it and the banner
+   stretches, with the page below riding down with it, then settles back on a spring.
+   One value, `pull`, drives it; `nativePull` is the browser's own overscroll (older
+   iOS, scrollY < 0) and is followed 1:1 if the browser still does that. */
+const STRETCH = {
+  max: 120,         // px the banner can stretch at most (the rubber band flattens towards it)
+  hardness: 0.55,   // the rubber band's constant: lower is stiffer
+  wheel: 0.5,       // px of pull per px of wheel delta
+  leak: 0.18,       // s: wheel pull relaxes this fast unless more wheel arrives
+  kickFrom: 800,    // px/s: a fling arriving slower than this just stops
+  kick: 0.4,        // spring velocity per px/s of arriving fling
+  kickMax: 1500,    // px/s
+  stiffness: 200,   // spring: critically damped (damping = 2 * sqrt(stiffness)), settles in ~0.4 s
+  damping: 28.3,
+};
+const stretchEls = [byId("club-banner"), clubHead.querySelector(".club-hero-inner"), byId("club-main")];
+let nativePull = 0, sawNative = false;
+let raw = 0, leaky = false, holding = false;   // input before the rubber band
+let pull = 0, pullVel = 0;                       // what is shown, px and px/s
+let stretchFrame = 0, stretchLast = 0, releaseTimer = 0;
+const stretchOn = () => !clubHead.hidden && !reduceMotion.matches && !sawNative;
+const stretchBand = (x) => STRETCH.max * (1 - 1 / (x * STRETCH.hardness / STRETCH.max + 1));
+const unrubber = (p) => (STRETCH.max / STRETCH.hardness) * (1 / (1 - Math.min(p, STRETCH.max * 0.99) / STRETCH.max) - 1);
+function requestStretch() { if (!stretchFrame) stretchFrame = requestAnimationFrame(stretchTick); }
+function releaseStretch() { holding = false; raw = 0; clearTimeout(releaseTimer); requestStretch(); }
+function paintStretch() {
+  const total = nativePull + pull;
+  if (total < 0.05) { for (const n of stretchEls) n.style.transform = ""; return; }
+  const [banner, inner, main] = stretchEls;
+  // The browser's own overscroll has already moved everything down by nativePull. The banner
+  // takes that back (its top stays on the screen's top) and grows by the whole stretch, from
+  // the top. Our own pull moves nothing by itself, so the title and the cards ride down by it.
+  banner.style.transform = `translateY(${-nativePull}px) scale(${1 + total / clubHead.offsetHeight})`;
+  inner.style.transform = main.style.transform = `translateY(${pull}px)`;
+}
+function stretchTick(now) {
+  stretchFrame = 0;
+  const dt = stretchLast ? Math.min(0.032, (now - stretchLast) / 1000) : 1 / 60;
+  stretchLast = now;
+  nativePull = scrollY < 0 ? -scrollY : 0;
+  if (nativePull) { sawNative = true; raw = pull = pullVel = 0; holding = false; }
+  else if (holding) {
+    if (scrollY >= 1 || !stretchOn()) releaseStretch();   // scrolled away: let go
+    else {
+      if (leaky) raw *= Math.exp(-dt / STRETCH.leak);
+      const next = stretchBand(raw);
+      pullVel = (next - pull) / dt;
+      pull = next;
+    }
+  }
+  if (!holding && (pull > 0 || pullVel > 0)) {            // springing home
+    pullVel += (-STRETCH.stiffness * pull - STRETCH.damping * pullVel) * dt;
+    pull += pullVel * dt;
+    if (pull < 0.05 && Math.abs(pullVel) < 5) pull = pullVel = 0;
+    if (pull < 0) pull = pullVel = 0;
+  }
+  paintStretch();
+  if (holding || pull > 0 || pullVel > 0) requestStretch(); else stretchLast = 0;
+}
+// Wheel and trackpad: only when already at the top and heading up.
+addEventListener("wheel", (e) => {
+  if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || !stretchOn()) return;
+  const d = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
+  if (d < 0 && scrollY < 1) {
+    holding = leaky = true;
+    raw = Math.min(raw - d * STRETCH.wheel, STRETCH.max * 6);
+    clearTimeout(releaseTimer);
+    releaseTimer = setTimeout(releaseStretch, 90);
+    requestStretch();
+  }
+}, { passive: true });
+// A finger: from the moment the page is at the top, pulling down stretches it. Catching it
+// mid-spring picks it up where it is.
+let touchAnchor = null, touchBase = 0;
+addEventListener("touchstart", (e) => {
+  touchAnchor = e.touches.length === 1 && scrollY < 1 ? e.touches[0].clientY : null;
+  touchBase = unrubber(pull);
+  if (touchAnchor !== null && pull > 0 && stretchOn()) { holding = true; leaky = false; raw = touchBase; requestStretch(); }
+}, { passive: true });
+addEventListener("touchmove", (e) => {
+  if (e.touches.length !== 1 || !stretchOn()) return;
+  const y = e.touches[0].clientY;
+  if (scrollY >= 1) { touchAnchor = null; return; }
+  if (touchAnchor === null) { touchAnchor = y; touchBase = 0; }
+  const dy = touchBase + y - touchAnchor;
+  if (dy > 0) { holding = true; leaky = false; raw = dy; requestStretch(); }
+  else { touchAnchor = y; touchBase = 0; if (holding) releaseStretch(); }
+}, { passive: true });
+for (const type of ["touchend", "touchcancel"]) addEventListener(type, () => { touchAnchor = null; if (holding && !leaky) releaseStretch(); }, { passive: true });
+// A fling that arrives at the top at speed gives the spring a kick. Jumps (scrollTo(0, 0) on
+// changing view), a finger dragging, the fold's own glide and slow arrivals do not.
+let lastY = scrollY, lastScrollAt = 0, lastSpeed = 0, upRun = 0;
+addEventListener("scroll", () => {
+  const now = performance.now(), y = scrollY;
+  if (y < 0) { requestStretch(); return; }          // the browser's own overscroll: follow it
+  const dy = lastY - y, dtMs = now - lastScrollAt;
+  const smooth = dtMs > 0 && dtMs < 64 && Math.abs(dy) < 200;
+  if (y < 1 && lastY >= 1 && upRun >= 3 && lastSpeed > STRETCH.kickFrom && !fingers && !holding && !glide && stretchOn()) {
+    pullVel = Math.min(lastSpeed * STRETCH.kick, STRETCH.kickMax);
+    requestStretch();
+  }
+  upRun = dy > 0 && smooth ? upRun + 1 : 0;
+  lastSpeed = smooth && dy > 0 ? dy / dtMs * 1000 : 0;
+  lastY = y; lastScrollAt = now;
+}, { passive: true });
+
 byId("club-home").append(svgIcon(ICONS.back, 22, 2));
 byId("club-menu-btn").append(Object.assign(dotsIcon(), { style: "width: 22px; height: 22px; fill: currentColor" }));
 byId("club-home").addEventListener("click", () => goHome());

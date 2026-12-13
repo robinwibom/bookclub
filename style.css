@@ -1876,6 +1876,7 @@ html.club-link #club-main[hidden] { display: block !important; }
   user-select: none; -webkit-user-select: none;
   --t: 0; --out: 0; --in: 0; --cut: 0px;
   position: sticky; top: -88px; z-index: 30; height: 156px; color: #fff; margin-bottom: 22px;
+  overflow-x: clip; /* the stretched banner is wider than the screen: never a horizontal scrollbar */
   /* Folded, the strip lifts off the edges and floats: 8 px from the top, 10 px
      from the sides, rounded, with a soft layered shadow and a thin light rim. */
   --lift-top: calc(var(--cut) + 8px * var(--t));
@@ -1888,9 +1889,11 @@ html.club-link #club-main[hidden] { display: block !important; }
 .club-hero.tappable .glyph-btn { pointer-events: auto; }
 .club-hero.tappable .club-banner { pointer-events: auto; cursor: pointer; }
 .club-banner {
-  position: absolute; inset: 0;
+  position: absolute; inset: 0; transform-origin: 50% 0; /* stretches from its top edge at the top of the page */
   clip-path: inset(var(--lift-top) var(--lift-side) 0 round var(--lift-round));
 }
+/* Inside a club the stretch below replaces the browser's own bounce and pull-to-refresh. */
+html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .club-hero::before, .club-hero::after {
   content: ""; position: absolute; top: var(--lift-top); left: var(--lift-side); right: var(--lift-side); bottom: 0;
   border-radius: var(--lift-round); pointer-events: none; opacity: var(--t);
