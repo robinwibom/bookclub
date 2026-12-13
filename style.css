@@ -1774,6 +1774,7 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .banner-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .banner-tint { position: absolute; inset: 0; background: var(--club); opacity: 0.55; }
 .banner-art.is-photo .banner-tint { opacity: 0.18; }
+.banner-art.is-photo.no-tint .banner-tint { opacity: 0; } /* a club with no colour: the photo as it is */
 .banner-scrim { position: absolute; inset: 0; background: linear-gradient(rgb(0 0 0 / 0.22), rgb(0 0 0 / 0) 28%, rgb(0 0 0 / 0) 45%, rgb(0 0 0 / 0.5)); }
 
 /* The badge: a symbol on the club colour, or a photo, in a circle. */
@@ -1914,6 +1915,11 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
   display: grid; place-items: center; transition: transform 160ms var(--ease-out), box-shadow 150ms ease;
 }
 .swatch { border: 0; background: var(--club); }
+/* No colour: an empty circle with a slash through it. */
+.swatch-none {
+  --club: var(--ink-2); border: 1.5px solid var(--line);
+  background: linear-gradient(to top right, transparent calc(50% - 0.75px), var(--ink-3) calc(50% - 0.75px), var(--ink-3) calc(50% + 0.75px), transparent calc(50% + 0.75px));
+}
 .swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--club); }
 .symbol-pick { border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); }
 .symbol-pick[aria-checked="true"] { border-color: var(--club); background: var(--club); color: #f3ead6; }
