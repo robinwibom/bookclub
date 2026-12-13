@@ -678,7 +678,7 @@ function bottomSheet(dialog, gripId, closeId, onClosed, onClosing, canClose) {
   let start = null;
   const grip = byId(gripId);
   grip.addEventListener("pointerdown", (e) => {
-    if (!matchMedia("(max-width: 719px)").matches || e.target.closest("button")) return;
+    if (!matchMedia("(max-width: 719px)").matches || e.target.closest("button, .sheet-more")) return;
     start = { y: e.clientY, t: performance.now() };
     grip.setPointerCapture(e.pointerId);
     dialog.classList.add("dragging");
@@ -712,6 +712,7 @@ const sheet = bottomSheet(byId("sheet"), "sheet-grip", "sheet-close", () => {
   state.sheetPrompt = false;
   stopFinishHold();
   sheetMenuOpen = false;
+  setSheetMore(null);
   finishDone = false;
   state.meetView = null;
   state.meetSel = null;
@@ -719,6 +720,13 @@ const sheet = bottomSheet(byId("sheet"), "sheet-grip", "sheet-close", () => {
 });
 const sheetEl = byId("sheet");
 let sheetArmedRemove = false;
+
+// The corner "⋯" lives in the sheet's header, not in the content. The content
+// slides when you flip between books, and a transformed parent would carry the
+// button along with it. Here it stays put beside the close button.
+const sheetMoreSlot = el("div", { class: "sheet-more-slot" });
+byId("sheet-grip").append(sheetMoreSlot);
+const setSheetMore = (node) => sheetMoreSlot.replaceChildren(...(node ? [node] : []));
 
 function openSheet(id, { prompt = false } = {}) {
   state.sheetId = id;
@@ -755,7 +763,7 @@ function renderSheet() {
   if (!book) { if (sheet.open) closeSheet(); return; }
   syncBrowse(book);
   if (book.status === "read") { renderReadSheet(book); return; }
-  if (book.status === "reading") { renderReadingSheet(book); return; }
+  if (book.status === "reading") { setSheetMore(null); renderReadingSheet(book); return; }
 
   const { rankOf, readers, iRead } = tallies();
   const rank = rankOf.get(book.id) || 0;
@@ -798,8 +806,8 @@ function renderSheet() {
   const pages = pagesText(book.pages);
 
   // replaceChildren would print a null child as the word "null", so drop empty parts first.
+  setSheetMore(more);
   byId("sheet-body").replaceChildren(...[
-    more,
     el("div", { class: "sheet-head" },
       coverWithReaders(book, readCount, "cover cover-lg sheet-cover", takeReadersReveal()),
       el("div", { class: "sheet-meta" },
@@ -2020,9 +2028,9 @@ function renderReadSheet(book) {
   // so they sit behind a quiet corner button instead of on the sheet itself.
   const more = state.canWrite && !prompt && (isModerator() || canEdit(book)) ? readMenu(book) : null;
 
+  setSheetMore(more);
   byId("sheet-body").replaceChildren(...[
-    more,
-    el("div", { class: "sheet-head read-head" },
+    el("div", { class: "sheet-head read-head" + (more ? " has-more" : "") },
       // "Read by" helps pick a book few have read, so a read book's cover goes without it.
       coverNode(book.cover_url, book.title, "cover cover-lg sheet-cover"),
       el("div", { class: "sheet-meta" },

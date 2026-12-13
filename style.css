@@ -537,7 +537,7 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .sheet-more-btn[aria-expanded="true"] { color: var(--ink); background: var(--line); }
 @media (hover: hover) and (pointer: fine) { .sheet-more-btn:hover { color: var(--ink); background: var(--line); } }
 .sheet-more-btn:focus-visible, .sheet-menu-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.sheet-more + .read-head { padding-top: 14px; }
+.read-head.has-more { padding-top: 14px; }
 .move-back h2 { margin-bottom: 16px; }
 .dots-icon { width: 18px; height: 18px; fill: currentColor; }
 .sheet-menu {
