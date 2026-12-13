@@ -1474,21 +1474,85 @@ async function loadMeetMembers() {
   return meetMembers;
 }
 
+// Where a new meeting starts and how far it reads, in the chosen unit: just
+// after the last meeting of that unit, as long as that one was. With none
+// before, about a quarter of the book in pages (a tidy number), else empty.
+// Pages never go past the book's last page.
+function planStart(list, unit, pages) {
+  const prev = list.filter((m) => m.unit === unit).pop();
+  const from = prev ? prev.to_n + 1 : 1;
+  let len = null;
+  if (prev) len = prev.to_n - meetFrom(prev, list.indexOf(prev), list) + 1;
+  else if (unit === "pages" && pages) { const q = pages / 4, step = q >= 50 ? 10 : 5; len = Math.max(step, Math.round(q / step) * step); }
+  if (!(len >= 1)) return { from, to: "" };
+  const to = unit === "pages" && pages ? Math.min(from + len - 1, pages) : from + len - 1;
+  return { from, to: to >= from ? to : "" };
+}
+
+// The next meeting's day: the last one's weekday and time, as far on as the
+// last two were apart (14 days with just one), and never already past.
+function planWhen(list) {
+  const last = list[list.length - 1];
+  if (!last) { const d = new Date(); d.setDate(d.getDate() + 14); d.setHours(19, 0, 0, 0); return d; }
+  const prev = list[list.length - 2];
+  let gap = prev ? Math.round((dayStart(new Date(last.meets_at)) - dayStart(new Date(prev.meets_at))) / 86400000) : 14;
+  if (gap < 1) gap = 14;
+  if (gap >= 7) gap = Math.round(gap / 7) * 7; // a week day stays a week day
+  const step = (d) => { const n = new Date(d); n.setDate(n.getDate() + gap); return n; };
+  let when = step(new Date(last.meets_at));
+  while (when < new Date()) when = step(when);
+  return when;
+}
+
+// The highest To there can be: the book's last page, while reading pages.
+const planMax = (d, book, from) => (d.unit === "pages" && book.pages >= from ? book.pages : null);
+
+// From moved: To keeps its distance from From until the person has typed in To
+// themselves. Either way To never sits below From. Says whether To changed.
+function planFollow(d, book) {
+  const from = parseInt(d.from, 10);
+  if (!(from >= 1)) return false;
+  if (!d.toTouched && d.span != null) {
+    const max = planMax(d, book, from);
+    d.to = String(Math.min(from + d.span, max ?? Infinity));
+    return true;
+  }
+  if (parseInt(d.to, 10) < from) { d.to = String(from); return true; }
+  return false;
+}
+
+// To was left: pull it back inside From and the last page. Gives the hint to show.
+function planSettleTo(d, book) {
+  const from = parseInt(d.from, 10), to = parseInt(d.to, 10);
+  if (Number.isNaN(to)) return "";
+  const low = from >= 1 ? from : 1;
+  if (to < low) { d.to = String(low); return from >= 1 ? "To starts at From" : "To starts at 1"; }
+  const max = planMax(d, book, low);
+  if (max && to > max) { d.to = String(max); return `The book ends at page ${max}`; }
+  return "";
+}
+
 // What the plan screen starts with: the meeting being changed, or a new one
-// that picks up where the last left off (From after the last To, two weeks on).
+// that picks up where the last left off (From after the last To, the same
+// length, the next day on the same rhythm).
 function planDefaults(book, editing) {
   const list = state.meetings;
   const last = list[list.length - 1];
-  let when;
-  if (editing) when = new Date(editing.meets_at);
-  else if (last) when = new Date(new Date(last.meets_at).getTime() + 14 * 86400000);
-  else { when = new Date(); when.setDate(when.getDate() + 14); when.setHours(19, 0, 0, 0); }
+  const when = editing ? new Date(editing.meets_at) : planWhen(list);
   const src = editing || {};
+  const unit = src.unit || last?.unit || "pages";
+  const start = editing ? null : planStart(list, unit, book.pages);
+  const from = editing ? meetFrom(editing, list.indexOf(editing), list) : start.from;
+  const to = editing ? src.to_n ?? "" : start.to;
   return {
     when: localInput(when),
-    unit: src.unit || last?.unit || "pages",
-    from: editing ? meetFrom(editing, list.indexOf(editing), list) : last ? last.to_n + 1 : 1,
-    to: src.to_n ?? "",
+    unit,
+    from,
+    to,
+    // How far To sits from From while the person leaves To alone; an existing meeting keeps its own.
+    span: typeof to === "number" ? to - from : null,
+    toTouched: !!editing,
+    fromTouched: !!editing,
     ask: src.ask || "none",
     member: src.ask_member || null,
     text: src.ask_text || "",
@@ -1519,9 +1583,49 @@ function renderPlanSheet(book, view) {
         } }, label)));
     return group;
   };
+  // From and To: To follows From and stays inside From and the last page. It is
+  // corrected when left, not while typing ("1" on the way to "120" is fine).
+  const nums = {};
+  const hint = el("p", { class: "meet-hint", id: "meet-hint", role: "status" });
+  let hintTimer;
+  const say = (text) => {
+    clearTimeout(hintTimer);
+    hint.textContent = text;
+    if (!text) return;
+    if (!reduceMotion.matches) hint.animate({ opacity: [0, 1] }, { duration: 140, easing: "ease-out" });
+    hintTimer = setTimeout(() => { hint.textContent = ""; }, 4000);
+  };
+  const bounds = () => {
+    const from = parseInt(d.from, 10), max = planMax(d, book, from >= 1 ? from : 1);
+    nums.to.min = from >= 1 ? from : 1;
+    if (max) nums.to.max = max; else nums.to.removeAttribute("max");
+  };
+  let fresh = false; // so the click that focuses To doesn't undo the selection
   const num = (key, label) => el("label", { class: "meet-num" }, label,
-    el("input", { type: "number", inputmode: "numeric", min: "1", value: String(d[key] ?? ""),
-      oninput: (e) => { d[key] = e.target.value; } }));
+    nums[key] = el("input", { type: "number", inputmode: "numeric", min: "1", value: String(d[key] ?? ""), "aria-describedby": "meet-hint",
+      oninput: (e) => {
+        d[key] = e.target.value;
+        d[key + "Touched"] = true;
+        say("");
+        if (key === "from" && planFollow(d, book)) nums.to.value = d.to;
+        bounds();
+      },
+      onchange: key === "to" ? () => { say(planSettleTo(d, book)); nums.to.value = d.to; } : null,
+      onfocus: key === "to" ? (e) => { e.target.select(); fresh = true; } : null,
+      onmouseup: key === "to" ? (e) => { if (fresh) e.preventDefault(); fresh = false; } : null }));
+  // Pages and chapters count differently: a new meeting starts over in the new unit.
+  const unitPicked = () => {
+    if (!editing) {
+      const start = planStart(list, d.unit, book.pages);
+      if (!d.fromTouched) d.from = start.from;
+      d.span = typeof start.to === "number" ? start.to - start.from : null;
+      if (!d.toTouched) d.to = "";
+      planFollow(d, book);
+      nums.from.value = d.from;
+      nums.to.value = d.to;
+    }
+    bounds();
+  };
 
   // Who has the task: only there when Ask is Someone, and it eases in and out.
   const someoneSlot = el("div", { class: "meet-someone-slot" });
@@ -1558,8 +1662,8 @@ function renderPlanSheet(book, view) {
       el("label", {}, "When", el("input", { type: "datetime-local", required: true, value: d.when,
         oninput: (e) => { d.when = e.target.value; } })),
       el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Read" }),
-        seg([["pages", "Pages"], ["chapters", "Chapters"]], "unit"),
-        el("div", { class: "meet-nums" }, num("from", "From"), num("to", "To"))),
+        seg([["pages", "Pages"], ["chapters", "Chapters"]], "unit", unitPicked),
+        el("div", { class: "meet-nums" }, num("from", "From"), num("to", "To")), hint),
       el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Ask" }),
         seg([["none", "Nothing"], ["quote", "A quote"], ["task", "Someone"]], "ask", showSomeone), someoneSlot),
       msg,
@@ -1568,6 +1672,7 @@ function renderPlanSheet(book, view) {
         el("button", { class: "btn btn-primary", type: "submit", disabled: view.saving || null }, "Save")),
     ),
   );
+  bounds();
 }
 
 async function saveMeeting(book, editing, view) {

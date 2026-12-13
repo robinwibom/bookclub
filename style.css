@@ -2064,3 +2064,6 @@ html.club-link #club-main[hidden] { display: block !important; }
 .banner-art canvas.banner-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .crop-foot { justify-content: space-between; }
 .crop-foot .btn-quiet { margin-left: -10px; }
+
+/* Plan form: the hint under From and To when To was pulled back into range. It keeps its line, so nothing shifts. */
+.meet-hint { margin: -4px 0 -4px; min-height: 16px; font-size: 13px; line-height: 16px; color: var(--ink-2); }
