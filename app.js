@@ -2884,6 +2884,10 @@ const ICONS = {
   pen: "M10.5 3l2.5 2.5L6 12.5H3.5V10z",
 };
 
+const PHOTO_ICONS = {
+  photo: "M2.5 3.5h11v9h-11zM2.5 11l3.5-3.5 3 3 1.5-1.5 3 3M10.5 6.2h.01",
+  trash: "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5M7 7v3.5M9 7v3.5",
+};
 const isPhotoUrl = (url) => typeof url === "string" && /^https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/club-photos\//.test(url);
 // A person: their photo, or the first letter of their name on their colour.
 // Until someone picks a colour they get one chosen from their id, out of this
@@ -4064,19 +4068,37 @@ function renderSettings() {
 
   const symbols = symbolPicker(d.symbol, d.colour, (s) => { d.symbol = s; d.badge = "symbol"; sync(); });
   // The photo tab shows the photo in use, with what you can do about it beside it.
-  // Removing falls back to the other tab (Symbol, Covers); the file itself goes when you save.
+  // Edit frames the stored photo again, Replace picks a new file, and Remove
+  // falls back to the other tab (Symbol, Covers); the file itself goes when you save.
   const photoPanel = (key) => {
     const url = d[`${key}_url`];
     const fallback = key === "badge" ? "symbol" : "covers";
+    const act = (name, icon, label, onclick, cls = "") =>
+      el("button", { class: `btn photo-action ${cls}`.trim(), type: "button", "data-key": `${key}-${name}`, "aria-label": `${label} ${key} photo`, onclick }, svgIcon(icon, 16, 1.5), el("span", { text: label }));
+    const edit = async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("fetch");
+        const blob = await res.blob();
+        openCrop(key, blob, await createImageBitmap(blob));
+      } catch {
+        btn.disabled = false;
+        say(msg, "Couldn't open the photo. Try again.", true);
+      }
+    };
     const remove = () => {
       d[`${key}_url`] = null; d[key] = fallback; renderSettings();
       byId("club-body").querySelector(`[data-key="${key}-${fallback}"]`)?.focus({ preventScroll: true });
     };
+    if (!url) return el("div", { class: `photo-current is-${key}` }, el("div", { class: "photo-actions" }, act("upload", PHOTO_ICONS.photo, "Choose a photo", () => pickPhoto(key))));
     return el("div", { class: `photo-current is-${key}` },
-      url ? el("span", { class: "photo-thumb" }, el("img", { src: url, alt: `Current ${key} photo`, decoding: "async" })) : null,
+      el("span", { class: "photo-thumb" }, el("img", { src: url, alt: `Current ${key} photo`, decoding: "async" })),
       el("div", { class: "photo-actions" },
-        el("button", { class: "btn btn-sm", type: "button", "data-key": `${key}-upload`, onclick: () => pickPhoto(key) }, url ? "Choose another photo" : "Choose a photo"),
-        url ? el("button", { class: "btn btn-quiet btn-sm sheet-remove", type: "button", "data-key": `${key}-remove`, onclick: remove }, "Remove photo") : null));
+        act("edit", ICONS.pen, "Edit", edit),
+        act("replace", PHOTO_ICONS.photo, "Replace", () => pickPhoto(key)),
+        act("remove", PHOTO_ICONS.trash, "Remove", remove, "sheet-remove")));
   };
 
   save.disabled = true;
