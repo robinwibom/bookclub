@@ -2,7 +2,7 @@
 // so the Reading now card can take that colour. It runs here and not in the
 // browser because Hardcover's images can't be read from a web page.
 // The app calls it once for a book whose cover has no colour yet; changing
-// the cover clears the colour again (see supabase/cover_color.sql).
+// the cover clears the colour again (trigger books_clear_cover_color).
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { decode } from "https://deno.land/x/imagescript@1.3.0/mod.ts";
 import { preflight, reply } from "../_shared/hardcover.ts";
