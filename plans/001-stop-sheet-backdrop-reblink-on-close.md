@@ -1,6 +1,6 @@
 # 001 — Stop the sheet backdrop (and sheet) re-appearing right after it closes
 
-- **Status**: TODO
+- **Status**: DONE
 - **Commit**: 7575dd8
 - **Severity**: HIGH
 - **Category**: Interruptibility / state handoff (exit animation undone by cleanup)
