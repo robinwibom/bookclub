@@ -34,4 +34,4 @@ The site name, theme and Supabase project are in `config.js`. The publishable ke
 Deploy an Edge Function together with `supabase/functions/_shared/`, which both functions import.
 
 
-GitHub Pages lets browsers keep files for up to 10 minutes. `index.html` loads `style.css` and `app.js` with a `?v=` version, so bump that value in both places with every change and people get the new code as soon as `index.html` refreshes.
+GitHub Pages lets browsers keep files for up to 10 minutes. `index.html` loads `style.css` and `app.js` with a `?v=` version, so bump that value everywhere it appears in `index.html` (the stylesheet, the `app.js` script and its `modulepreload` link) with every change and people get the new code as soon as `index.html` refreshes. `vendor/supabase.js` has its own version in its `?v=`; see `docs/third-party.md`.
