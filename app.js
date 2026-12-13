@@ -739,8 +739,10 @@ function openSheet(id, { prompt = false } = {}) {
   sheetMenuOpen = false;
   revealPending = null;
   readersReveal = "rise";
+  sheetEl.style.removeProperty("--browse-h");
   renderSheet();
   sheet.show();
+  fitBrowseHeight();
   fitAbout();
   sheetEl.querySelector('[data-key="sheet-rank"], [data-key="rate-stars"], [data-key="finish-hold"]')?.focus({ preventScroll: true });
 }
@@ -853,13 +855,38 @@ function aboutBook(book, { lines = 0 } = {}) {
         aboutOpenFor = open ? null : book.id;
         // Grow or shrink in place: the sheet's edge glides instead of jumping.
         const from = sheetEl.offsetHeight;
+        // Flipping between books, the sheet keeps its set height; it only grows when this text needs more room.
+        const fixed = parseFloat(sheetEl.style.getPropertyValue("--browse-h"));
+        if (fixed) sheetEl.style.removeProperty("--browse-h");
         renderSheet();
+        // Opening grows it if needed; closing returns it to the height every book shares.
+        if (fixed) sheetEl.style.setProperty("--browse-h", open ? `${sheetEl.dataset.baseH}px` : `${Math.max(fixed, sheetEl.offsetHeight)}px`);
         const to = sheetEl.offsetHeight;
         if (!reduceMotion.matches && Math.abs(to - from) > 1) {
           sheetEl.animate({ height: [`${from}px`, `${to}px`] }, { duration: 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
         }
       } }, open ? "Show less" : "Show more") : null,
   );
+}
+
+// While you flip between suggestions the sheet keeps one height, the tallest of them, and
+// the buttons sit at its bottom. Then the arrows at the top stay where the cursor is, on a
+// phone and on desktop, instead of moving with each book's amount of text. Measured by
+// drawing every book once, right after the sheet is shown and before anything is painted.
+function fitBrowseHeight() {
+  if (browseNav.hidden) return;
+  const keep = state.sheetId;
+  let tallest = 0;
+  for (const id of boardOrder()) {
+    state.sheetId = id;
+    renderSheet();
+    tallest = Math.max(tallest, sheetEl.offsetHeight);
+  }
+  state.sheetId = keep;
+  readersReveal = "rise";
+  renderSheet();
+  sheetEl.dataset.baseH = tallest;
+  sheetEl.style.setProperty("--browse-h", `${tallest}px`);
 }
 
 // A clamped description that already fits needs no "Show more". Only measurable
@@ -904,7 +931,6 @@ function syncBrowse(book) {
   const order = book.status === "suggested" ? boardOrder() : [];
   const i = order.indexOf(book.id);
   browseNav.hidden = i < 0 || order.length < 2;
-  // While flipping on desktop, the sheet hangs from a fixed top edge, so the arrows stay under the cursor.
   sheetEl.classList.toggle("browsing", !browseNav.hidden);
   if (browseNav.hidden) return;
   browseCount.textContent = `${i + 1} of ${order.length}`;
@@ -938,11 +964,8 @@ function slideSheetContent(dir, change, fromX = 0) {
     ghost.classList.add("browse-ghost");
     ghost.setAttribute("aria-hidden", "true");
     ghost.inert = true;
-    // Held where it was, like the content that replaces it, so only the sheet's edge moves: from the bottom
-    // on a phone, where the sheet is anchored to the bottom, and from the top on desktop.
-    Object.assign(ghost.style, { width: `${body.offsetWidth}px`, height: `${body.offsetHeight}px` });
-    if (phoneSheet.matches) ghost.style.bottom = "0";
-    else ghost.style.top = `${body.offsetTop}px`;
+    // Pinned to the bottom, like the content that replaces it: the sheet's edge moves, the old content doesn't.
+    Object.assign(ghost.style, { bottom: "0", width: `${body.offsetWidth}px`, height: `${body.offsetHeight}px` });
     sheetEl.append(ghost);
     ghost.scrollTop = body.scrollTop;
   }
@@ -979,11 +1002,8 @@ function slideSheetContent(dir, change, fromX = 0) {
 // rides the edge. Without this the new content hangs from the top of a box
 // that is still the old size, so everything below the title (the buttons
 // above all) starts off in the wrong place and slides in.
-const phoneSheet = matchMedia("(max-width: 719px)");
 function glideSheetEdge(from, to, timing) {
   const anim = sheetEl.animate({ height: [`${from}px`, `${to}px`] }, timing);
-  // On desktop the top edge is fixed and the content hangs from it, which is already still.
-  if (!phoneSheet.matches) return;
   // Taller than the sheet may grow, the content scrolls inside it, so there is no bottom to pin to.
   const most = parseFloat(getComputedStyle(sheetEl).maxHeight);
   if (!(Math.max(from, to) < most - 1)) return;
