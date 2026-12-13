@@ -1272,25 +1272,28 @@ function finishHold(book, onDone) {
       }, reduceMotion.matches ? 300 : 700);
     }, FINISH_HOLD_MS);
   };
-  const stop = () => {
+  // The nudge is for a press the person let go of early. When the browser takes
+  // the touch over (a scroll), nothing was dropped, so the fill resets quietly.
+  const stop = (dropped) => {
     if (!finishTimer) return;
     stopFinishHold();
     hold.classList.remove("pressing");
+    if (!dropped) return;
     hint.textContent = "Keep holding until it fills";
     hint.classList.add("nudge");
   };
   hold = el("button", {
     class: "hold", type: "button", "data-key": "finish-hold", "aria-describedby": "finish-hint",
     onpointerdown: (e) => { if (e.button !== 0) return; hold.setPointerCapture(e.pointerId); start(); },
-    onpointerup: stop,
-    onpointercancel: stop,
+    onpointerup: () => stop(true),
+    onpointercancel: () => stop(false),
     oncontextmenu: (e) => e.preventDefault(),
     onkeydown: (e) => {
       if (e.key !== " " && e.key !== "Enter") return;
       e.preventDefault();
       if (!e.repeat) start();
     },
-    onkeyup: (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); stop(); } },
+    onkeyup: (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); stop(true); } },
     // Screen readers activate with a plain click and can't hold: ask instead.
     onclick: (e) => {
       if (e.detail !== 0 || finishTimer || finishDone) return;
