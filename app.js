@@ -869,10 +869,11 @@ function aboutBook(book, { lines = 0 } = {}) {
   );
 }
 
-// While you flip between suggestions the sheet keeps one height, the tallest of them, and
-// the buttons sit at its bottom. Then the arrows at the top stay where the cursor is, on a
-// phone and on desktop, instead of moving with each book's amount of text. Measured by
-// drawing every book once, right after the sheet is shown and before anything is painted.
+// While you flip between suggestions on a phone the sheet keeps one height, the tallest of them,
+// and the buttons sit at its bottom. Then the arrows at the top stay where the thumb is, instead
+// of moving with each book's amount of text. (Desktop has room to let the height follow the
+// book; there the top edge is fixed instead, see style.css.) Measured by drawing every book once,
+// right after the sheet is shown and before anything is painted.
 function fitBrowseHeight() {
   if (browseNav.hidden) return;
   const keep = state.sheetId;
@@ -964,8 +965,11 @@ function slideSheetContent(dir, change, fromX = 0) {
     ghost.classList.add("browse-ghost");
     ghost.setAttribute("aria-hidden", "true");
     ghost.inert = true;
-    // Pinned to the bottom, like the content that replaces it: the sheet's edge moves, the old content doesn't.
-    Object.assign(ghost.style, { bottom: "0", width: `${body.offsetWidth}px`, height: `${body.offsetHeight}px` });
+    // Held where it was, like the content that replaces it, so only the sheet's edge moves: pinned to the
+    // bottom, or to the top when flipping on desktop, where the sheet hangs from a fixed top edge.
+    Object.assign(ghost.style, { width: `${body.offsetWidth}px`, height: `${body.offsetHeight}px` });
+    if (hangsFromTop()) ghost.style.top = `${body.offsetTop}px`;
+    else ghost.style.bottom = "0";
     sheetEl.append(ghost);
     ghost.scrollTop = body.scrollTop;
   }
@@ -1002,8 +1006,12 @@ function slideSheetContent(dir, change, fromX = 0) {
 // rides the edge. Without this the new content hangs from the top of a box
 // that is still the old size, so everything below the title (the buttons
 // above all) starts off in the wrong place and slides in.
+const phoneSheet = matchMedia("(max-width: 719px)");
+// Flipping between suggestions on desktop: the top edge stays put and the content hangs from it.
+const hangsFromTop = () => !phoneSheet.matches && sheetEl.classList.contains("browsing");
 function glideSheetEdge(from, to, timing) {
   const anim = sheetEl.animate({ height: [`${from}px`, `${to}px`] }, timing);
+  if (hangsFromTop()) return;
   // Taller than the sheet may grow, the content scrolls inside it, so there is no bottom to pin to.
   const most = parseFloat(getComputedStyle(sheetEl).maxHeight);
   if (!(Math.max(from, to) < most - 1)) return;

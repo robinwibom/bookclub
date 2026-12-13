@@ -1411,13 +1411,20 @@ html.theme-fade::view-transition-new(root) {
 .sheet.gliding .sheet-body { position: absolute; left: 0; right: 0; bottom: 0; overflow: visible; }
 .sheet.gliding .sheet-grip { z-index: 1; background: var(--surface); }
 
-/* Flipping between suggestions: one height for every book (set from the tallest), with the
-   buttons at the bottom, so the arrows at the top stay where the cursor is. */
-.sheet.browsing { height: var(--browse-h, fit-content); }
-.sheet.browsing .sheet-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
-.sheet.browsing .sheet-body > * { flex-shrink: 0; }
-.sheet.browsing .sheet-body > :nth-last-child(2) { margin-bottom: 18px; }
-.sheet.browsing .sheet-actions { margin-top: auto; }
+/* Flipping between suggestions on a phone: one height for every book (set from the tallest), with
+   the buttons at the bottom, so the arrows at the top stay where the thumb is. */
+@media (max-width: 719px) {
+  .sheet.browsing { height: var(--browse-h, fit-content); }
+  .sheet.browsing .sheet-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  .sheet.browsing .sheet-body > * { flex-shrink: 0; }
+  .sheet.browsing .sheet-body > :nth-last-child(2) { margin-bottom: 18px; }
+  .sheet.browsing .sheet-actions { margin-top: auto; }
+}
+/* Desktop: the height follows the book, but the sheet hangs from a fixed top edge instead of sitting
+   in the middle, so only the bottom edge moves and the arrows stay where the cursor is. */
+@media (min-width: 720px) {
+  .sheet.browsing { margin: 12vh auto auto; max-height: min(720px, calc(100dvh - 12vh - 24px)); }
+}
 @media (min-width: 720px) {
   .browse { left: 18px; top: 8px; transform: none; height: 44px; }
 }
