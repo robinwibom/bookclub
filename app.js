@@ -4364,7 +4364,6 @@ function renderFlow() {
     title.textContent = "Create your profile";
     ok.textContent = "Continue";
     body.replaceChildren(field("Username", usernameInput("join-username")), field("4-digit PIN", pinInput("join-pin")));
-    joinMessage("Your username and PIN sign you in on another phone. The username can't be changed and nobody else sees it. Don't reuse a PIN from anywhere else.");
   } else if (f.mode === "create") {
     title.textContent = "Start a club";
     ok.textContent = "Create";
