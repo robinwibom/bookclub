@@ -1762,7 +1762,7 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 
 /* The banner: two tilted rows of covers, tinted with the club colour, with a
    darker foot so the name reads on any cover. */
-.banner-art { position: absolute; inset: 0; overflow: hidden; background: var(--club); }
+.banner-art { position: absolute; inset: 0; overflow: hidden; background: var(--club); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .banner-rows {
   position: absolute; left: 0; top: -30px; display: flex; flex-direction: column; gap: 10px;
   transform: rotate(-6deg); transform-origin: 0 0;
@@ -1771,6 +1771,7 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
 .banner-row:nth-child(1) { margin-left: -30px; }
 .banner-row:nth-child(2) { margin-left: -80px; }
 .banner-row img { flex: none; object-fit: cover; border-radius: 4px; box-shadow: 0 6px 16px rgb(0 0 0 / 0.35); background: rgb(255 255 255 / 0.08); }
+.banner-art img { -webkit-user-drag: none; }
 .banner-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .banner-tint { position: absolute; inset: 0; background: var(--club); opacity: 0.55; }
 .banner-art.is-photo .banner-tint { opacity: 0.18; }
@@ -1836,6 +1837,9 @@ button.meet-row-head:focus-visible { outline: 2px solid var(--focus); outline-of
    scroll. It sticks 88 px up, so only its foot stays; --t (0 to 1, set from the
    scroll) swaps the big name for a small centred one. */
 .club-hero {
+  /* Nothing in the banner is meant to be selected: a click or a tap there would otherwise
+     select the covers and wash the lower row in the browser's selection blue. */
+  user-select: none; -webkit-user-select: none;
   --t: 0; --out: 0; --in: 0; --cut: 0px;
   position: sticky; top: -88px; z-index: 30; height: 156px; color: #fff; margin-bottom: 22px;
   /* Folded, the strip lifts off the edges and floats: 8 px from the top, 10 px
