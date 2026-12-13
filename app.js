@@ -1930,7 +1930,7 @@ function renderMeeting() {
 // it; once shown it is a deck, one quote at a time.
 /* ---------- PROTOTYPE: meeting screen layouts (throwaway, never merge) ---------- */
 // ?variant=A|B|C|D picks a layout; the bar at the bottom and ← → cycle them.
-const PROTO_VARIANTS = [["A", "Today's screen"], ["B", "Timeline"], ["C", "Pager"], ["D", "Invitation"], ["E", "Tabs + invitation"], ["F", "Date rail"], ["G", "E, quiet card"], ["H", "E, card asks"], ["I", "E, no card"], ["J", "I, iterated"]];
+const PROTO_VARIANTS = [["A", "Today's screen"], ["B", "Timeline"], ["C", "Pager"], ["D", "Invitation"], ["E", "Tabs + invitation"], ["F", "Date rail"], ["G", "E, quiet card"], ["H", "E, card asks"], ["I", "E, no card"], ["J", "I, iterated"], ["K", "J, percent text"], ["L", "J, percent ring"]];
 let protoV = (new URLSearchParams(location.search).get("variant") || "A").toUpperCase();
 if (!PROTO_VARIANTS.some(([k]) => k === protoV)) protoV = "A";
 function protoGo(dir) {
@@ -2113,7 +2113,7 @@ function renderMeetingProto(v, { book, list, sel, plan, top }) {
     }
     meetingBody.replaceChildren(top(change), small, protoTabs(list, sel, plan), page);
     protoSwipe(page, sel);
-  } else if (v === "J") {
+  } else if (v === "J" || v === "K" || v === "L") {
     // I, iterated: the time joins the headline, the book's progress shows as a
     // percentage, and one calendar button asks which meetings to add.
     const when = new Date(m.meets_at);
@@ -2123,7 +2123,19 @@ function renderMeetingProto(v, { book, list, sel, plan, top }) {
     const total = Number(book.pages) || 0;
     const from = meetFrom(m, sel, list);
     const pct = (n) => Math.max(0, Math.min(100, Math.round((n / total) * 100)));
-    const prog = m.unit === "pages" && total > 0
+    const end = pct(m.to_n);
+    const ring = () => {
+      const svg = document.createElementNS(SVG_NS, "svg");
+      svg.setAttribute("viewBox", "0 0 20 20"); svg.setAttribute("class", "pl-ring"); svg.setAttribute("aria-hidden", "true");
+      const c = (cls, extra = {}) => { const n = document.createElementNS(SVG_NS, "circle"); n.setAttribute("cx", 10); n.setAttribute("cy", 10); n.setAttribute("r", 8); n.setAttribute("class", cls); for (const [k, v2] of Object.entries(extra)) n.setAttribute(k, v2); return n; };
+      const len = 2 * Math.PI * 8;
+      svg.append(c("pl-ring-bg"), c("pl-ring-fg", { "stroke-dasharray": `${(len * end) / 100} ${len}`, transform: "rotate(-90 10 10)" }));
+      return svg;
+    };
+    const prog = v !== "J" && m.unit === "pages" && total > 0
+      ? el("p", { class: "pk-sub" }, el("span", { text: meetRange(m, sel, list) }), el("span", { class: "pk-dot", text: "·" }),
+          v === "L" ? ring() : null, el("span", { class: "pk-pct" }, el("b", { text: `${end}%` }), v === "L" ? " of the book" : " through the book"))
+      : m.unit === "pages" && total > 0
       ? el("div", { class: "pj-prog", role: "img", "aria-label": `Pages ${from} to ${m.to_n}: ${pct(from - 1)}% to ${pct(m.to_n)}% of the book` },
           el("div", { class: "pj-bar" },
             el("i", { class: "pj-before", style: `width: ${pct(from - 1)}%` }),

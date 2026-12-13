@@ -2598,3 +2598,11 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .pj-menu button:focus-visible { outline: 2px solid var(--m-gold); outline-offset: -2px; }
 .meeting:not(.bookscreen) .pj-menu { background: var(--surface); }
 @media (prefers-reduced-motion: reduce) { .pj-menu, .pj-menu.open { transform: none; } }
+
+/* K and L: only the percentage you'll be at */
+.pk-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; font-size: 17px; color: var(--m-ink-2); font-variant-numeric: tabular-nums; }
+.pk-dot { color: var(--m-ink-3); }
+.pk-pct b { color: var(--m-ink); font-weight: 600; }
+.pl-ring { width: 18px; height: 18px; flex: none; margin-right: -2px; }
+.pl-ring-bg { fill: none; stroke: var(--m-track); stroke-width: 3; }
+.pl-ring-fg { fill: none; stroke: var(--m-gold); stroke-width: 3; stroke-linecap: round; }
