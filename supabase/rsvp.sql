@@ -2,7 +2,7 @@
 -- Needs clubs.sql first (book_sessions with the club check, is_club_member,
 -- name_in, current_member) and sessions.sql (sessions, quotes_open,
 -- touch_updated_at). Run it once in the Supabase SQL editor; safe to run again.
--- Not yet applied to the live database.
+-- Applied to the live database on 2026-12-13.
 --
 -- Each coming meeting asks every member with a name: going, or can't make it.
 -- Everyone sees how many said each, never who. The app gets counts and your
