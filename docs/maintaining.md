@@ -39,6 +39,14 @@ The site name, theme and Supabase project are in `config.js`. The publishable ke
 
 - Connect Hardcover (once a year, as its tokens expire): sign in at hardcover.app, copy the API token from Settings, then in the Supabase dashboard open Edge Functions, Secrets, and save it as `HARDCOVER_TOKEN`. Until then, books move to Read without a Hardcover rating, and it can be typed in with Edit. Pasted links can't be imported either, so type the title and add the details manually.
 
+## Running SQL and migrations from a thread
+
+Claude threads use the Supabase CLI with the `SUPABASE_ACCESS_TOKEN` secret from the cloud environment (never print or commit it). Only `api.supabase.com` is reachable, so use commands that go through the Management API. `migration list`, `db push` and `db pull` connect straight to Postgres and hang.
+
+- Read-only: `npx supabase db query --remote=<project ref> --read-only "select ..."`. The project ref is the part of `supabaseUrl` in `config.js` before `.supabase.co`. Applied migrations are in `supabase_migrations.schema_migrations`.
+- Writes and migrations: the same command without `--read-only`. Apply a migration only after Robin says so in the thread. A thread asks first, then runs it.
+- Remove `supabase/.temp/` afterwards; it is not committed.
+
 ## Backups
 
 The free Supabase plan takes no backups of its own, and Supabase recommends exporting free projects by hand and keeping the copies elsewhere ([Database Backups](https://supabase.com/docs/guides/platform/backups)). So once a month, on the 1st, take a dump yourself. Put a repeating reminder in your calendar; nothing else will remind you.
