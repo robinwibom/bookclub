@@ -5148,28 +5148,28 @@ function renderAdminLock() {
 const forcePinEl = byId("force-pin");
 function openForcedPin() {
   if (forcePinEl.open) return;
-  for (const id of ["force-pin-old", "force-pin-new"]) byId(id).value = "";
+  byId("force-pin-new").value = "";
   byId("force-pin-msg").textContent = "";
   forcePinEl.showModal();
-  byId("force-pin-old").focus();
+  byId("force-pin-new").focus();
 }
-for (const id of ["force-pin-old", "force-pin-new"]) {
-  byId(id).addEventListener("input", (e) => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); });
-}
+byId("force-pin-new").addEventListener("input", (e) => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); });
 forcePinEl.addEventListener("cancel", (e) => e.preventDefault());
 byId("force-pin-out").addEventListener("click", () => { forcePinEl.close(); logOut(); });
+// Signing in with the temporary PIN already proved who this is, so only the new PIN is asked for.
 byId("force-pin-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const old = byId("force-pin-old").value, next = byId("force-pin-new").value;
+  const next = byId("force-pin-new").value;
   const msg = byId("force-pin-msg");
-  if (!/^\d{4}$/.test(old) || !/^\d{4}$/.test(next)) { say(msg, "Both PINs need exactly 4 digits.", true); return; }
-  if (old === next) { say(msg, "Pick a PIN that's different from the temporary one.", true); return; }
+  if (!/^\d{4}$/.test(next)) { say(msg, "The PIN needs exactly 4 digits.", true); return; }
   byId("force-pin-ok").disabled = true;
-  const { data, error } = await db.rpc("change_pin", { p_old: old, p_new: next });
+  const { data, error } = await db.rpc("set_new_pin", { p_new: next });
   byId("force-pin-ok").disabled = false;
+  // Already replaced (another tab, or an earlier try that went through): nothing left to ask.
+  if (!error && data?.error === "NOT_REQUIRED") { forcePinEl.close(); return; }
   if (error || !data?.ok) {
-    say(msg, data?.error === "WRONG_PIN" ? "That's not the temporary PIN."
-      : data?.error === "LOCKED" ? lockedText(data.minutes)
+    say(msg, data?.error === "LOCKED" ? lockedText(data.minutes)
+      : data?.error === "RATE_LIMITED" ? FLOW_ERRORS.RATE_LIMITED
       : data?.error === "SAME_PIN" ? "Pick a PIN that's different from the temporary one." : "Couldn't save. Try again.", true);
     return;
   }
