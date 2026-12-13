@@ -3793,7 +3793,7 @@ let helloSeen = false;
 function welcomeHello() {
   const hello = el("section", { class: "hello" + (helloSeen ? " seen" : ""), "aria-labelledby": "hello-title" },
     el("h2", { id: "hello-title", class: "hello-title", text: "Pick your next book, together." }),
-    el("p", { class: "hello-text", text: "A home for your book club: everyone says what they'd like to read, and the group picks the next one." }));
+    el("p", { class: "hello-text", text: "A place for you and your friends to gather, swap book ideas, and find new stories to read." }));
   helloSeen = true;
   return hello;
 }
@@ -3814,7 +3814,7 @@ function renderHome() {
     items.push(welcomeHello());
     items.push(el("div", { class: "welcome-actions" },
       el("button", { class: "btn btn-primary", type: "button", "data-key": "welcome-join", onclick: () => openJoinFlow("code") }, "Join with a code"),
-      el("button", { class: "btn", type: "button", "data-key": "welcome-create", onclick: () => openJoinFlow("create") }, "Create a club"),
+      el("button", { class: "btn", type: "button", "data-key": "welcome-create", onclick: () => openJoinFlow("create") }, "Start a club"),
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "welcome-signin", onclick: () => openJoinFlow("signin") }, "Sign in")));
   }
   byId("club-list").replaceChildren(...items);
@@ -4232,7 +4232,7 @@ function renderFlow() {
       n.addEventListener("input", () => { n.dataset.touched = "1"; });
     }
   } else if (f.mode === "create") {
-    title.textContent = "Create a club";
+    title.textContent = "Start a club";
     ok.textContent = "Create";
     const preview = el("span", { class: "create-badge" });
     const paint = () => preview.replaceChildren(clubBadge({ colour: f.colour, symbol: f.symbol }, 44, "club-badge"));
