@@ -4393,7 +4393,7 @@ function renderFlow() {
     // an existing one signs in), then the name they go by in this club.
     const p = f.preview;
     const first = !p.member && !signedIn;
-    title.textContent = p.member ? p.name : first ? "Create your account" : "What do your friends call you?";
+    title.textContent = p.member ? p.name : first ? `Before joining ${p.name}` : "What do your friends call you?";
     ok.textContent = p.member ? "Open" : first ? "Continue" : "Join";
     const tile = el("div", { class: "invite-tile", style: `--club: ${clubColour(p)}` }, bannerArt(p, 48),
       el("span", { class: "club-tile-text" }, clubBadge(p, 40, "club-badge ringed"),
@@ -4401,7 +4401,7 @@ function renderFlow() {
           el("span", { class: "club-tile-name", text: p.name }),
           el("span", { class: "club-tile-sub", text: clubSub(p) }))));
     body.replaceChildren(...(first ? [
-      el("p", { class: "join-lede", text: `Before joining ${p.name}.` }),
+      el("p", { class: "join-lede", text: "Create your account" }),
       field("Username", usernameInput("join-username")),
       field("4-digit PIN", pinInput("join-pin")),
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "join-forgot", onclick: () => {
