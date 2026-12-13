@@ -1826,6 +1826,8 @@ html.theme-fade::view-transition-new(root) {
 }
 .mt-booklink:active { transform: scale(0.97); }
 .cover.mt-cover, .cover.bk-cover { transform-origin: 0 0; }
+/* A real cover fills its frame. These screens' own padding (for the title-only cover) would otherwise show as a rim around the image. */
+.cover.has-img.mt-cover, .cover.has-img.bk-cover { padding: 0; }
 .cover.mt-cover { width: 36px; height: 54px; font-size: 6px; padding: 4px; flex: none; }
 .mt-book { margin: 0; font-family: var(--serif); font-size: 16px; font-weight: 600; color: var(--m-head); }
 .mt-hero { padding: 20px 20px 0; }
