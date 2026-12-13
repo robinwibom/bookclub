@@ -3915,9 +3915,20 @@ function paintAccount() {
   acct.setAttribute("aria-label", "Profile");
 }
 
+// The first thing a stranger sees: what the app is for, in a headline and a line. It
+// fades up once; later redraws (a slow sign-in check, a theme change) keep it still.
+let helloSeen = false;
+function welcomeHello() {
+  const hello = el("section", { class: "hello" + (helloSeen ? " seen" : ""), "aria-labelledby": "hello-title" },
+    el("h2", { id: "hello-title", class: "hello-title", text: "Pick your next book, together." }),
+    el("p", { class: "hello-text", text: "A place for you and your friends to gather, share book recommendations and explore stories you'd never have picked alone." }));
+  helloSeen = true;
+  return hello;
+}
+
 function renderHome() {
   const signedIn = !!state.account;
-  byId("home-title").textContent = signedIn ? "Your clubs" : "Welcome";
+  byId("home-title").textContent = signedIn ? "Your clubs" : CONFIG.siteName;
   document.title = CONFIG.siteName;
   byId("account-btn").hidden = !signedIn;
   if (signedIn) paintAccount();
@@ -3927,11 +3938,12 @@ function renderHome() {
     items.push(el("button", { class: "club-cta", type: "button", "data-key": "club-start", onclick: openStart },
       svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Create or join a club" })));
   } else {
-    // No account on this browser yet: come in with a code, start a club, or sign in.
+    // No account on this browser yet: say what this is, then come in with a code, start a club, or sign in.
+    items.push(welcomeHello());
     items.push(el("div", { class: "welcome-actions" },
       el("button", { class: "btn btn-primary", type: "button", "data-key": "welcome-join", onclick: () => openJoinFlow("code") }, "Join with a code"),
-      el("button", { class: "btn", type: "button", "data-key": "welcome-create", onclick: () => openJoinFlow("create") }, "Create a club"),
-      el("button", { class: "btn btn-quiet", type: "button", "data-key": "welcome-signin", onclick: () => openJoinFlow("signin") }, "I've been here")));
+      el("button", { class: "btn", type: "button", "data-key": "welcome-create", onclick: () => openJoinFlow("create") }, "Start a club"),
+      el("button", { class: "btn btn-quiet", type: "button", "data-key": "welcome-signin", onclick: () => openJoinFlow("signin") }, "or sign in")));
   }
   byId("club-list").replaceChildren(...items);
   if (focusKey) document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
@@ -4348,7 +4360,7 @@ function renderFlow() {
       n.addEventListener("input", () => { n.dataset.touched = "1"; });
     }
   } else if (f.mode === "create") {
-    title.textContent = "Create a club";
+    title.textContent = "Start a club";
     ok.textContent = "Create";
     const preview = el("span", { class: "create-badge" });
     const paint = () => preview.replaceChildren(clubBadge({ colour: f.colour, symbol: f.symbol }, 44, "club-badge"));
