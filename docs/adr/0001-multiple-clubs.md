@@ -47,8 +47,10 @@ instead. Photos are resized in the browser before upload.
 - Inside a club: a 156 px banner with the badge, the club name in white and the
   member count, with drop shadows. When you scroll, it folds into a 68 px strip
   showing only the name. Back to Your clubs is top left. Top right is "···", the
-  club menu: Invite for everyone; Members, History and Club settings only for
-  people who manage the club. The profile lives on Your clubs, not inside a club.
+  club menu: Invite and Members for everyone (everyone sees names and roles; only
+  organisers can change a role or remove someone); History and Club settings only
+  for people who manage the club. Tapping the banner opens Members, and for
+  organisers anywhere but the member count opens Club settings. The profile lives on Your clubs, not inside a club.
 - Back, the profile and the menu sit on the 20 px content edge, centred on the
   folded strip, so nothing moves when the banner folds.
 
