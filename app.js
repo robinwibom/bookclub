@@ -2815,7 +2815,11 @@ function personAvatar(p, cls = "") {
   }
   return node;
 }
-const clubColour = (c) => (/^#[0-9a-f]{6}$/.test(c?.colour || "") ? c.colour : CLUB_COLOURS[0]);
+// A club can have no colour (null), so a photo badge or banner isn't tinted. What is
+// drawn on a plain charcoal instead: the symbol badge, a banner of covers, the tile.
+const NO_COLOUR = "#3b342c";
+const hasColour = (c) => /^#[0-9a-f]{6}$/.test(c?.colour || "");
+const clubColour = (c) => (hasColour(c) ? c.colour : NO_COLOUR);
 
 // The badge: a symbol on the club colour, or a photo cut to a circle.
 // Small badges get a heavier stroke so the symbol still reads. The stroke is in
@@ -2834,7 +2838,7 @@ function clubBadge(c, size, cls = "club-badge") {
 // current read, then suggestions), tinted with the club colour so white text
 // stays readable. No covers: just the colour. A photo, if the club chose one.
 function bannerArt(c, coverWidth = 96) {
-  const art = el("div", { class: "banner-art", style: `--club: ${clubColour(c)}` });
+  const art = el("div", { class: `banner-art${hasColour(c) ? "" : " no-tint"}`, style: `--club: ${clubColour(c)}` });
   if (c.banner === "photo" && isPhotoUrl(c.banner_url)) {
     art.classList.add("is-photo");
     art.append(el("img", { class: "banner-photo", src: c.banner_url, alt: "", decoding: "async" }));
@@ -3114,18 +3118,21 @@ const pinInput = (id) => {
   return i;
 };
 
-function colourPicker(selected, onPick) {
+function colourPicker(selected, onPick, { none = false } = {}) {
+  const pick = (e, c) => {
+    for (const b of e.currentTarget.parentNode.children) b.setAttribute("aria-checked", String(b === e.currentTarget));
+    onPick(c);
+  };
   return el("div", { class: "swatches", role: "radiogroup", "aria-label": "Colour" },
+    none ? el("button", { type: "button", class: "swatch swatch-none", role: "radio", "aria-checked": String(selected == null),
+      "aria-label": "No colour", title: "No colour", onclick: (e) => pick(e, null) }) : null,
     ...CLUB_COLOURS.map((c) => el("button", { type: "button", class: "swatch", role: "radio", style: `--club: ${c}`,
-      "aria-checked": String(c === selected), "aria-label": c, onclick: (e) => {
-        for (const b of e.currentTarget.parentNode.children) b.setAttribute("aria-checked", String(b === e.currentTarget));
-        onPick(c);
-      } })));
+      "aria-checked": String(c === selected), "aria-label": c, onclick: (e) => pick(e, c) })));
 }
 function symbolPicker(selected, colour, onPick) {
   return el("div", { class: "symbols", role: "radiogroup", "aria-label": "Badge" },
     ...PICKER_SYMBOLS.map((s) => el("button", { type: "button", class: "symbol-pick", role: "radio",
-      "aria-checked": String(s === selected), "aria-label": SYMBOL_NAMES[s], style: `--club: ${colour}`, onclick: (e) => {
+      "aria-checked": String(s === selected), "aria-label": SYMBOL_NAMES[s], style: `--club: ${colour || NO_COLOUR}`, onclick: (e) => {
         for (const b of e.currentTarget.parentNode.children) b.setAttribute("aria-checked", String(b === e.currentTarget));
         onPick(s);
       } }, svgIcon(SYMBOLS[s], 19, 2.3, "", 24))));
@@ -3851,7 +3858,7 @@ async function renderInvite() {
 let clubDraft = null;
 function renderSettings() {
   const c = state.club;
-  if (!clubDraft || clubDraft.id !== c.id) clubDraft = { id: c.id, name: c.name, colour: clubColour(c), badge: c.badge, symbol: c.symbol, badge_url: c.badge_url, banner: c.banner, banner_url: c.banner_url };
+  if (!clubDraft || clubDraft.id !== c.id) clubDraft = { id: c.id, name: c.name, colour: hasColour(c) ? c.colour : null, badge: c.badge, symbol: c.symbol, badge_url: c.badge_url, banner: c.banner, banner_url: c.banner_url };
   const d = clubDraft;
   const preview = el("div", { class: "settings-preview" });
   const paint = () => preview.replaceChildren(clubTile({ ...c, ...d, covers: c.covers }));
@@ -3891,7 +3898,7 @@ function renderSettings() {
     preview,
     el("div", { class: "member-field" }, el("label", { class: "member-label", for: "settings-name", text: "Name" }), nameField),
     el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Colour" }),
-      colourPicker(d.colour, (col) => { d.colour = col; symbols.querySelectorAll(".symbol-pick").forEach((b) => b.style.setProperty("--club", col)); sync(); })),
+      colourPicker(d.colour, (col) => { d.colour = col; symbols.querySelectorAll(".symbol-pick").forEach((b) => b.style.setProperty("--club", col || NO_COLOUR)); sync(); }, { none: true })),
     el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Badge" }),
       seg("badge", [["symbol", "Symbol"], ["photo", "Photo"]]),
       d.badge === "photo" ? photoBtn("badge") : symbols),

@@ -28,7 +28,7 @@ create table public.clubs (
   id          uuid primary key default gen_random_uuid(),
   slug        text not null unique check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(slug) between 2 and 48),
   name        text not null check (char_length(btrim(name)) between 1 and 40),
-  colour      text not null default '#7a3e22' check (colour ~ '^#[0-9a-f]{6}$'),
+  colour      text default '#7a3e22' check (colour ~ '^#[0-9a-f]{6}$'),
   badge       text not null default 'symbol' check (badge in ('symbol', 'photo')),
   symbol      text not null default 'book'
               check (symbol in ('book', 'moon', 'cup', 'leaf', 'star', 'bookmarked', 'bookmark', 'glasses', 'feather', 'sparkles', 'wand',
