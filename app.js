@@ -4025,16 +4025,20 @@ let afterJoin = null;
 
 function joinMessage(text, isError = false) {
   const m = byId("join-msg");
+  const wrap = m.closest(".join-msg-wrap");
+  // Hints and a change of step settle at once; only an error eases open.
+  if (!isError) wrap.classList.add("instant");
   m.textContent = text;
   m.classList.toggle("error", isError);
+  if (!isError) { void wrap.offsetHeight; wrap.classList.remove("instant"); }
 }
 const field = (label, input) => el("label", {}, label, input);
-const nameInput = (id, value = "") => el("input", { id, maxlength: "30", autocomplete: "nickname", placeholder: "Robin", value });
+const nameInput = (id, value = "") => el("input", { id, maxlength: "30", autocomplete: "nickname", placeholder: "Alex", value });
 // The username is how you sign in: lowercase letters, numbers, dot, dash, underscore.
 // Typing anything else is quietly dropped, so what you see is what gets sent.
 const USERNAME_RE = /^[a-z0-9._-]{3,20}$/;
 const usernameInput = (id) => {
-  const i = el("input", { id, maxlength: "20", autocomplete: "username", autocapitalize: "none", spellcheck: "false", placeholder: "robin" });
+  const i = el("input", { id, maxlength: "20", autocomplete: "username", autocapitalize: "none", spellcheck: "false", placeholder: "alex" });
   i.addEventListener("input", () => { i.value = i.value.toLowerCase().replace(/[^a-z0-9._-]/g, ""); });
   return i;
 };
@@ -4077,6 +4081,7 @@ function renderFlow() {
     title.textContent = "Join a club";
     ok.textContent = "Continue";
     body.replaceChildren(field("Invite code", el("input", { id: "join-code", maxlength: "60", autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "k7m2xq9p", value: f.code || "" })));
+    joinMessage("Ask your friends for an invite code.");
   } else if (f.mode === "invite") {
     const p = f.preview;
     title.textContent = p.member ? p.name : `Join ${p.name}`;
@@ -4102,7 +4107,6 @@ function renderFlow() {
       const u = byId("join-username"), n = byId("join-name");
       u.addEventListener("input", () => { if (!n.dataset.touched) n.value = u.value; });
       n.addEventListener("input", () => { n.dataset.touched = "1"; });
-      joinMessage("Your username and PIN sign you in on another phone. The username can't be changed and nobody else sees it. Don't reuse a PIN from anywhere else.");
     }
   } else if (f.mode === "create") {
     title.textContent = "Create a club";
@@ -4148,7 +4152,6 @@ function renderFlow() {
         renderFlow();
         joinEl.querySelector("input")?.focus();
       } }, "Forgot PIN?"));
-    joinMessage("Your username, not the name you go by in a club. It's in Profile on a phone you're already signed in on.");
   }
 }
 
@@ -5186,28 +5189,28 @@ function renderAdminLock() {
 const forcePinEl = byId("force-pin");
 function openForcedPin() {
   if (forcePinEl.open) return;
-  for (const id of ["force-pin-old", "force-pin-new"]) byId(id).value = "";
+  byId("force-pin-new").value = "";
   byId("force-pin-msg").textContent = "";
   forcePinEl.showModal();
-  byId("force-pin-old").focus();
+  byId("force-pin-new").focus();
 }
-for (const id of ["force-pin-old", "force-pin-new"]) {
-  byId(id).addEventListener("input", (e) => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); });
-}
+byId("force-pin-new").addEventListener("input", (e) => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); });
 forcePinEl.addEventListener("cancel", (e) => e.preventDefault());
 byId("force-pin-out").addEventListener("click", () => { forcePinEl.close(); logOut(); });
+// Signing in with the temporary PIN already proved who this is, so only the new PIN is asked for.
 byId("force-pin-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const old = byId("force-pin-old").value, next = byId("force-pin-new").value;
+  const next = byId("force-pin-new").value;
   const msg = byId("force-pin-msg");
-  if (!/^\d{4}$/.test(old) || !/^\d{4}$/.test(next)) { say(msg, "Both PINs need exactly 4 digits.", true); return; }
-  if (old === next) { say(msg, "Pick a PIN that's different from the temporary one.", true); return; }
+  if (!/^\d{4}$/.test(next)) { say(msg, "The PIN needs exactly 4 digits.", true); return; }
   byId("force-pin-ok").disabled = true;
-  const { data, error } = await db.rpc("change_pin", { p_old: old, p_new: next });
+  const { data, error } = await db.rpc("set_new_pin", { p_new: next });
   byId("force-pin-ok").disabled = false;
+  // Already replaced (another tab, or an earlier try that went through): nothing left to ask.
+  if (!error && data?.error === "NOT_REQUIRED") { forcePinEl.close(); return; }
   if (error || !data?.ok) {
-    say(msg, data?.error === "WRONG_PIN" ? "That's not the temporary PIN."
-      : data?.error === "LOCKED" ? lockedText(data.minutes)
+    say(msg, data?.error === "LOCKED" ? lockedText(data.minutes)
+      : data?.error === "RATE_LIMITED" ? FLOW_ERRORS.RATE_LIMITED
       : data?.error === "SAME_PIN" ? "Pick a PIN that's different from the temporary one." : "Couldn't save. Try again.", true);
     return;
   }
