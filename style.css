@@ -2013,7 +2013,8 @@ html.theme-fade::view-transition-new(root) {
 }
 .club-cta:active { transform: scale(0.985); }
 @media (hover: hover) and (pointer: fine) { .club-cta:hover { border-color: var(--ink-3); } }
-/* What the app is, for someone who has just arrived: a headline, a line, three steps. */
+
+/* What the app is, for someone who has just arrived: a headline and a line. */
 .hello { grid-column: 1 / -1; max-width: 520px; margin: 4px 0 18px; }
 .hello:not(.seen) {
   transition: opacity 300ms var(--ease-out), transform 300ms var(--ease-out);
@@ -2021,15 +2022,6 @@ html.theme-fade::view-transition-new(root) {
 }
 .hello-title { font-size: 32px; font-weight: var(--title-weight); line-height: 1.12; text-wrap: balance; }
 .hello-text { margin: 10px 0 0; font-size: 16px; line-height: 1.5; color: var(--ink-2); text-wrap: pretty; }
-.hello-steps { list-style: none; margin: 22px 0 0; padding: 0; display: grid; gap: 14px; }
-.hello-steps li { display: flex; align-items: baseline; gap: 14px; }
-.hello-n {
-  flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
-  font-family: var(--serif); font-size: 14px; font-weight: 600; color: var(--ink-2);
-  border: 1.5px solid var(--line); translate: 0 4px;
-}
-.hello-words { display: flex; flex-direction: column; gap: 1px; font-size: 15px; line-height: 1.4; color: var(--ink-2); }
-.hello-words strong { color: var(--ink); font-size: 16px; font-weight: 600; }
 @media (min-width: 760px) { .hello-title { font-size: 40px; } }
 @media (prefers-reduced-motion: reduce) { .hello:not(.seen) { transition: opacity 200ms ease; @starting-style { opacity: 0; transform: none; } } }
 .welcome-actions { display: flex; flex-direction: column; gap: 10px; max-width: 340px; }

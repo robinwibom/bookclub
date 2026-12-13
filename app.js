@@ -3787,22 +3787,15 @@ function paintAccount() {
   acct.setAttribute("aria-label", "Profile");
 }
 
-// The first thing a stranger sees: what the app is for, in three steps. It
+// The first thing a stranger sees: what the app is for, in a headline and a line. It
 // fades up once; later redraws (a slow sign-in check, a theme change) keep it still.
 let helloSeen = false;
 function welcomeHello() {
-  const step = (n, title, text) => el("li", {},
-    el("span", { class: "hello-n", "aria-hidden": "true", text: String(n) }),
-    el("span", { class: "hello-words" }, el("strong", { text: title }), el("span", { text })));
-  const pitch = el("section", { class: "hello" + (helloSeen ? " seen" : ""), "aria-labelledby": "hello-title" },
+  const hello = el("section", { class: "hello" + (helloSeen ? " seen" : ""), "aria-labelledby": "hello-title" },
     el("h2", { id: "hello-title", class: "hello-title", text: "Pick your next book, together." }),
-    el("p", { class: "hello-text", text: "A home for your book club: everyone says what they'd like to read, and the group picks the next one." }),
-    el("ol", { class: "hello-steps" },
-      step(1, "Suggest", "Anyone adds a book they'd love to read."),
-      step(2, "Vote", "Everyone picks their top three."),
-      step(3, "Discuss", "Read it, then meet to talk it over.")));
+    el("p", { class: "hello-text", text: "A home for your book club: everyone says what they'd like to read, and the group picks the next one." }));
   helloSeen = true;
-  return pitch;
+  return hello;
 }
 
 function renderHome() {
