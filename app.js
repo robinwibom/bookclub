@@ -14,6 +14,7 @@ const db = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
 const state = {
   me: null,          // this browser's anonymous user id
   account: null,     // this browser's account id, once it has joined or started a club
+  profile: { colour: null, photo: null }, // your own avatar: a chosen colour (null: picked from your id) and a photo URL
   clubs: [],         // every club this account is in (my_clubs), with your name and role there
   club: null,        // the club open now, or null on Your clubs
   member: null,      // { id, name, role, own_books } once this browser has a name
@@ -2722,6 +2723,29 @@ const ICONS = {
 };
 
 const isPhotoUrl = (url) => typeof url === "string" && /^https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/club-photos\//.test(url);
+// A person: their photo, or the first letter of their name on their colour.
+// Until someone picks a colour they get one from the same palette, chosen from
+// their id, so it stays put between visits.
+const isProfilePhoto = (url) => typeof url === "string" && /^(blob:|https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/profile-photos\/)/.test(url);
+function personColour(p) {
+  if (/^#[0-9a-f]{6}$/.test(p?.colour || "")) return p.colour;
+  let h = 0;
+  for (const ch of String(p?.id || p?.name || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return CLUB_COLOURS[h % CLUB_COLOURS.length];
+}
+// The letter sits under the photo, so a slow photo fades in over it.
+function personAvatar(p, cls = "") {
+  const node = el("span", { class: `avatar is-coloured ${cls}`.trim(), "aria-hidden": "true", style: `--av: ${personColour(p)}`,
+    text: (p?.name || "?").slice(0, 1).toUpperCase() });
+  if (isProfilePhoto(p?.photo)) {
+    const img = el("img", { src: p.photo, alt: "", decoding: "async" });
+    img.addEventListener("load", () => img.classList.add("is-loaded"));
+    img.addEventListener("error", () => img.remove());
+    node.append(img);
+    if (img.complete && img.naturalWidth) img.classList.add("is-loaded");
+  }
+  return node;
+}
 const clubColour = (c) => (/^#[0-9a-f]{6}$/.test(c?.colour || "") ? c.colour : CLUB_COLOURS[0]);
 
 // The badge: a symbol on the club colour, or a photo cut to a circle.
@@ -2774,6 +2798,7 @@ async function loadClubs() {
   const { data, error } = await db.rpc("my_clubs");
   if (error) throw error;
   state.account = data?.account || null;
+  state.profile = data?.profile || { colour: null, photo: null };
   state.clubs = data?.clubs || [];
   // The open club's name, look and covers stay fresh too.
   if (state.club) {
@@ -2795,17 +2820,20 @@ function clubTile(c) {
       chevronIcon()));
 }
 
+// You, as the profile button on Your clubs shows you.
+const accountPerson = () => ({ id: state.account, name: state.clubs[0]?.name_here || "?", ...state.profile });
+function paintAccount() {
+  const acct = byId("account-btn");
+  acct.replaceChildren(personAvatar(accountPerson(), "you-avatar"));
+  acct.setAttribute("aria-label", "Profile");
+}
+
 function renderHome() {
   const signedIn = !!state.account;
   byId("home-title").textContent = signedIn ? "Your clubs" : "Welcome";
   document.title = CONFIG.siteName;
-  const acct = byId("account-btn");
-  acct.hidden = !signedIn;
-  if (signedIn) {
-    const name = state.clubs[0]?.name_here || "?";
-    acct.replaceChildren(el("span", { class: "avatar you-avatar", text: name.slice(0, 1).toUpperCase() }));
-    acct.setAttribute("aria-label", "Profile");
-  }
+  byId("account-btn").hidden = !signedIn;
+  if (signedIn) paintAccount();
   const focusKey = document.activeElement?.dataset?.key;
   const items = state.clubs.map(clubTile);
   if (signedIn) {
@@ -3290,7 +3318,7 @@ function renderLeaderboard({ books = [], people = null }) {
   });
 
   const personRows = (people || []).map((p) => el("li", { class: "lb-person" },
-    el("span", { class: "avatar", "aria-hidden": "true", text: p.name.slice(0, 1).toUpperCase() }),
+    personAvatar(p),
     el("span", { class: "lb-main" },
       el("span", { class: "slot-title", text: p.name }),
       el("span", { class: "result-status" + (p.complete ? " done" : ""),
@@ -3393,6 +3421,7 @@ function goTo(tab) {
 }
 
 function openClub() {
+  clearProfilePreview();
   setClubTab("profile");
   renderProfile();
   clubSheet.show();
@@ -3467,7 +3496,9 @@ function renderClubMenu() {
   ]);
 }
 
-// Profile, on Your clubs: your PIN works for every club you're in.
+// Profile, on Your clubs: you, your PIN. Everything here belongs to the account,
+// so it follows you into every club. Each part is its own section below the
+// hero; more (a username, Leave this club, Delete my account) slot in as sections.
 let pinOpen = false;
 function renderProfile() {
   if (!state.account) return;
@@ -3498,6 +3529,10 @@ function renderProfile() {
   const pinOpenBtn = el("button", { class: "btn", type: "button", "data-key": "profile-pin-open", onclick: () => { pinOpen = true; renderProfile(); byId("profile-pin-old")?.focus(); } }, "Change PIN");
 
   byId("club-body").replaceChildren(...[
+    el("div", { class: "profile-hero" }),
+    el("div", { class: "member-field" },
+      el("span", { class: "member-label", text: "Colour" }),
+      colourPicker(personColour(accountPerson()), pickProfileColour)),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "PIN" }),
       pinOpen ? el("div", { class: "member-pin settle-in" }, oldPin, newPin, pinSave) : pinOpenBtn,
@@ -3505,6 +3540,149 @@ function renderProfile() {
     el("div", { class: "club-foot" },
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "log-out", onclick: logOut }, "Log out")),
   ].filter(Boolean));
+  paintProfileHero();
+}
+
+/* Your photo and colour. Colour saves the moment you tap it; a photo is cut to
+   a square from its middle, shrunk to 256 px and saved as a small JPEG
+   (about 30 KB, 256 KB at the very most: the bucket says no to more). Each
+   account has one file, replaced in place, so nobody holds more than one. */
+
+const PHOTO_PX = 256;
+const PHOTO_MAX_BYTES = 200 * 1024;
+const PHOTO_MAX_PICKED = 15 * 1024 * 1024;
+const photoPath = () => `${state.account}/avatar.jpg`;
+let profilePreview = null; // the photo just picked, shown until it's the saved one
+let profileBusy = false;
+let avatarSaving = Promise.resolve();
+
+function clearProfilePreview() {
+  if (profilePreview) URL.revokeObjectURL(profilePreview);
+  profilePreview = null;
+}
+
+// Saves whatever the profile holds when its turn comes, one save at a time, so a
+// colour tapped during an upload can't undo the photo (or the other way round).
+function saveAvatar() {
+  const run = () => db.rpc("set_avatar", { p_colour: state.profile.colour, p_photo_url: state.profile.photo });
+  const next = avatarSaving.then(run, run);
+  avatarSaving = next.catch(() => {});
+  return next;
+}
+const saved = ({ data, error }) => !error && data?.ok;
+const photoMsg = () => byId("club-body")?.querySelector(".profile-photo-msg");
+
+function paintProfileHero() {
+  const hero = byId("club-body")?.querySelector(".profile-hero");
+  if (!hero || clubTab !== "profile") return;
+  const who = { ...accountPerson(), photo: profilePreview || state.profile.photo };
+  const has = !!who.photo;
+  const pick = () => pickProfilePhoto();
+  hero.replaceChildren(
+    el("button", { class: "profile-avatar" + (profileBusy ? " is-busy" : ""), type: "button", "data-key": "profile-photo",
+      "aria-label": has ? "Change photo" : "Add photo", "aria-busy": String(profileBusy), onclick: pick },
+      personAvatar(who, "avatar-xl"),
+      el("span", { class: "profile-avatar-ring", "aria-hidden": "true" })),
+    el("div", { class: "profile-photo-actions" },
+      el("button", { class: "btn btn-sm", type: "button", "data-key": "profile-photo-pick", disabled: profileBusy, onclick: pick },
+        has ? "Change photo" : "Add photo"),
+      has ? el("button", { class: "btn btn-sm btn-quiet", type: "button", "data-key": "profile-photo-remove", disabled: profileBusy, onclick: removeProfilePhoto }, "Remove") : null),
+    el("p", { class: "join-msg profile-msg profile-photo-msg", "aria-live": "polite" }));
+}
+
+async function pickProfileColour(colour) {
+  const before = state.profile.colour;
+  if (colour === personColour(accountPerson())) return;
+  state.profile = { ...state.profile, colour };
+  paintProfileHero();
+  paintAccount();
+  const res = await saveAvatar();
+  if (saved(res)) return;
+  // Not saved: go back to the colour you had, unless you've tapped another since.
+  if (state.profile.colour === colour) {
+    state.profile = { ...state.profile, colour: before };
+    paintProfileHero();
+    paintAccount();
+    byId("club-body")?.querySelectorAll(".swatches .swatch").forEach((b) =>
+      b.setAttribute("aria-checked", String(b.style.getPropertyValue("--club").trim() === personColour(accountPerson()))));
+  }
+  const msg = photoMsg();
+  if (msg) say(msg, "Couldn't save the colour. Try again.", true);
+}
+
+function pickProfilePhoto() {
+  if (profileBusy) return;
+  const input = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp" });
+  input.addEventListener("change", () => { if (input.files?.[0]) changeProfilePhoto(input.files[0]); });
+  input.click();
+}
+
+async function squarePhoto(file) {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const side = Math.min(bitmap.width, bitmap.height);
+    const out = Math.min(PHOTO_PX, side);
+    const canvas = el("canvas", { width: String(out), height: String(out) });
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff"; // a see-through PNG becomes white, not black
+    ctx.fillRect(0, 0, out, out);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, out, out);
+    for (const q of [0.85, 0.7, 0.5]) {
+      const blob = await new Promise((ok) => canvas.toBlob(ok, "image/jpeg", q));
+      if (blob && blob.size <= PHOTO_MAX_BYTES) return blob;
+    }
+    throw new Error("too big");
+  } finally { bitmap.close?.(); }
+}
+
+async function changeProfilePhoto(file) {
+  const flash = (text) => { const m = photoMsg(); if (m) say(m, text, true); };
+  if (file.size > PHOTO_MAX_PICKED) { flash("That photo is too big. Try one under 15 MB."); return; }
+  profileBusy = true;
+  let blob;
+  try { blob = await squarePhoto(file); }
+  catch { profileBusy = false; flash("That file isn't a photo we can open."); return; }
+  clearProfilePreview();
+  profilePreview = URL.createObjectURL(blob);
+  const m = photoMsg();
+  if (m) say(m, "");
+  paintProfileHero();
+  const before = state.profile;
+  try {
+    const bucket = db.storage.from("profile-photos");
+    const { error } = await bucket.upload(photoPath(), blob, { contentType: "image/jpeg", upsert: true });
+    if (error) throw error;
+    // A new ?v= each time, so nobody keeps seeing the old photo from a cache.
+    const photo = `${bucket.getPublicUrl(photoPath()).data.publicUrl}?v=${Date.now()}`;
+    state.profile = { ...state.profile, photo };
+    if (!saved(await saveAvatar())) throw new Error("not saved");
+    new Image().src = photo; // warm, so the profile button shows it at once
+    paintAccount();
+  } catch {
+    state.profile = before;
+    clearProfilePreview();
+    flash("Couldn't save the photo. Try again.");
+  }
+  profileBusy = false;
+  paintProfileHero();
+}
+
+async function removeProfilePhoto() {
+  const before = state.profile;
+  state.profile = { ...before, photo: null };
+  clearProfilePreview();
+  paintProfileHero();
+  paintAccount();
+  if (!saved(await saveAvatar())) {
+    state.profile = { ...state.profile, photo: before.photo };
+    paintProfileHero();
+    paintAccount();
+    const m = photoMsg();
+    if (m) say(m, "Couldn't remove the photo. Try again.", true);
+    return;
+  }
+  db.storage.from("profile-photos").remove([photoPath()]); // the file goes too; nothing waits on it
 }
 
 // Your name opens your Profile.
@@ -3517,6 +3695,7 @@ async function logOut() {
   if (error) { toast("Couldn't log out. Try again."); return; }
   clubSheet.close();
   state.account = null;
+  state.profile = { colour: null, photo: null };
   state.clubs = [];
   goHome();
   toast("Logged out");
@@ -3872,7 +4051,7 @@ function renderMembers() {
     el("li", {},
       el("button", { class: "lb-person club-person", type: "button", "data-key": `member-${m.id}`,
         disabled: m.me, onclick: () => openMember(m) },
-        el("span", { class: "avatar", "aria-hidden": "true", text: m.name.slice(0, 1).toUpperCase() }),
+        personAvatar(m),
         el("span", { class: "lb-main" }, el("span", { class: "slot-title", text: m.me ? `${m.name} (you)` : m.name })),
         m.locked ? el("span", { class: "role-tag locked", text: "Locked" }) : null,
         m.role !== "reader" ? el("span", { class: "role-tag " + m.role, text: ROLE_NAMES[m.role] }) : null,
