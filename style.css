@@ -164,13 +164,22 @@
 /* ---------- base ---------- */
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html {
+  -webkit-text-size-adjust: 100%;
+  /* Every control has its own :active press, so the browser's grey tap flash only fights it. */
+  -webkit-tap-highlight-color: transparent;
+}
+/* Taps fire at once (no wait for a double-tap zoom), and a long press on a control selects nothing.
+   Text that is content, like names, notes and codes, stays selectable. */
+button, a, [role="button"], summary, label { touch-action: manipulation; }
+button, [role="button"] { user-select: none; -webkit-user-select: none; }
 body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
   font: 16px/1.55 var(--sans);
   min-height: 100vh;
+  min-height: 100svh; /* the shortest the phone's viewport gets, so a short page never scrolls by the URL bar's height */
   -webkit-font-smoothing: antialiased;
 }
 main { max-width: 1180px; margin: 0 auto; padding: 0 20px 96px; }
