@@ -269,14 +269,6 @@
           <button type="button" data-role="organiser" aria-pressed="false">Organiser</button>
         </div>
       </div>
-      <div class="member-field">
-        <span class="member-label">PIN</span>
-        <button id="member-pin-open" class="btn member-pin-open" type="button">Give a new PIN</button>
-        <div id="member-pin-row" class="member-pin settle-in" hidden>
-          <input id="member-pin" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="New PIN" aria-label="New PIN">
-          <button id="member-pin-ok" class="btn btn-primary is-idle" type="button" disabled>Save</button>
-        </div>
-      </div>
       <p id="member-msg" class="join-msg member-msg" aria-live="polite"></p>
       <div class="confirm-actions member-actions">
         <button id="member-remove" class="btn btn-quiet sheet-remove" type="button"><span id="member-remove-text">Remove from club</span></button>
@@ -293,6 +285,22 @@
       <div class="confirm-actions">
         <button id="join-cancel" class="btn btn-quiet" type="button">Cancel</button>
         <button id="join-ok" class="btn btn-primary" type="submit">Continue</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="force-pin" class="confirm join" aria-labelledby="force-pin-title">
+    <form id="force-pin-form" novalidate>
+      <h2 id="force-pin-title">Choose a new PIN</h2>
+      <div class="join-body">
+        <p class="join-msg force-pin-note">You signed in with a temporary PIN. Pick your own before you carry on.</p>
+        <label>Temporary PIN <input id="force-pin-old" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••" class="pin-input"></label>
+        <label>New PIN <input id="force-pin-new" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••" class="pin-input"></label>
+      </div>
+      <p id="force-pin-msg" class="join-msg" aria-live="polite"></p>
+      <div class="confirm-actions">
+        <button id="force-pin-out" class="btn btn-quiet" type="button">Log out</button>
+        <button id="force-pin-ok" class="btn btn-primary" type="submit">Save</button>
       </div>
     </form>
   </dialog>
