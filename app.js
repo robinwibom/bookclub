@@ -1872,6 +1872,8 @@ function renderMeeting() {
   const today = days === 0, past = days < 0;
   const at = nextMeetingIndex();
   meetingEl.classList.toggle("is-today", today);
+  protoLabel();
+  if (protoV !== "A") { renderMeetingProto(protoV, { book, list, sel, plan, top }); return; }
 
   // Hero: the day. On the day it is the book, tonight.
   const label = past ? "Done" : today ? `${meetDay(m.meets_at)} · ${meetTime.format(when)}` : days === 1 ? "Tomorrow" : `In ${days} days`;
@@ -1926,6 +1928,116 @@ function renderMeeting() {
 // What the meeting asks for: a quote or a task. Before the day a quote is
 // something to bring; on the day it is a hidden stack, until a moderator shows
 // it; once shown it is a deck, one quote at a time.
+/* ---------- PROTOTYPE: meeting screen layouts (throwaway, never merge) ---------- */
+// ?variant=A|B|C|D picks a layout; the bar at the bottom and ← → cycle them.
+const PROTO_VARIANTS = [["A", "Today's screen"], ["B", "Timeline"], ["C", "Pager"], ["D", "Invitation"]];
+let protoV = (new URLSearchParams(location.search).get("variant") || "A").toUpperCase();
+if (!PROTO_VARIANTS.some(([k]) => k === protoV)) protoV = "A";
+function protoGo(dir) {
+  const i = PROTO_VARIANTS.findIndex(([k]) => k === protoV);
+  protoV = PROTO_VARIANTS[(i + dir + PROTO_VARIANTS.length) % PROTO_VARIANTS.length][0];
+  const u = new URL(location.href); u.searchParams.set("variant", protoV); history.replaceState(null, "", u);
+  renderMeeting(); meetingBody.scrollTop = 0;
+}
+const protoBar = el("div", { class: "proto-bar" },
+  el("button", { type: "button", "aria-label": "Previous layout", onclick: () => protoGo(-1) }, "‹"),
+  el("span", { class: "proto-label" }),
+  el("button", { type: "button", "aria-label": "Next layout", onclick: () => protoGo(1) }, "›"));
+meetingEl.append(protoBar);
+document.addEventListener("keydown", (e) => {
+  if (!meetingEl.open || sheet.open || e.target.closest?.("input, textarea, [contenteditable]")) return;
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") protoGo(e.key === "ArrowLeft" ? -1 : 1);
+});
+function protoLabel() { protoBar.querySelector(".proto-label").textContent = `${protoV} · ${PROTO_VARIANTS.find(([k]) => k === protoV)[1]}`; }
+
+// Select a meeting without jumping to the top (B and D keep their place).
+function protoPick(i) { state.meetSel = i; state.meetRevealArmed = null; state.quoteIx = 0; renderMeeting(); }
+
+function protoDateTile(when, cls = "") {
+  return el("span", { class: "meet-tile " + cls }, el("span", { class: "meet-tile-day", text: dayWord.format(when) }), el("span", { class: "meet-tile-num", text: dayNum.format(when) }));
+}
+function protoWhenLabel(m) {
+  const d = daysUntil(m.meets_at);
+  return d < 0 ? "Done" : d === 0 ? "Tonight" : d === 1 ? "Tomorrow" : `In ${d} days`;
+}
+
+function renderMeetingProto(v, { book, list, sel, plan, top }) {
+  const m = list[sel];
+  const days = daysUntil(m.meets_at);
+  const today = days === 0, past = days < 0;
+  const at = nextMeetingIndex();
+  const change = plan ? mtButton("Change", { cls: "quiet", key: "meet-change", onclick: () => openMeetView({ kind: "plan", id: m.id }) }) : null;
+  const extras = () => meetDetailExtras.map((extra) => extra(m, sel)).filter(Boolean);
+  const planBtn = () => plan ? el("button", { class: "mt-plan", type: "button", "data-key": "meet-add", onclick: () => openMeetView({ kind: "plan", id: null }) },
+    svgIcon(ICONS.plus, 16, 1.8), el("span", { text: "Plan a meeting" })) : null;
+  const bookLine = el("button", { class: "mt-bookline", type: "button", "data-key": "meet-book", onclick: () => swapScreens("book") },
+    coverNode(book.cover_url, book.title, "cover mt-cover"), el("p", { class: "mt-book mt-bookline-text", text: book.title }), chevronIcon());
+
+  let main;
+  if (v === "B") {
+    // Timeline: every meeting is a stop on one line; the chosen one opens in place.
+    const stops = list.map((x, i) => {
+      const when = new Date(x.meets_at);
+      const open = i === sel;
+      const st = at < 0 || i < at ? "done" : i === at ? "now" : "next";
+      const head = el("button", { class: "pb-head", type: "button", "aria-expanded": String(open), onclick: () => protoPick(i) },
+        el("span", { class: `pb-dot ${st}` }),
+        el("span", { class: "pb-head-text" },
+          el("span", { class: "pb-when", text: protoWhenLabel(x) }),
+          el("b", { text: meetDate.format(when) }),
+          el("span", { class: "pb-range", text: `${meetTime.format(when)} · ${meetRange(x, i, list)}` })),
+        open ? null : chevronIcon());
+      return el("li", { class: "pb-stop" + (open ? " open" : "") + ` ${st}` }, head,
+        open ? el("div", { class: "pb-body" }, ...askBlocks(x, today, past, plan), ...(extras().length ? [el("div", { class: "mt-extras" }, ...extras())] : []),
+          change ? el("div", { class: "pb-change" }, change) : null) : null);
+    });
+    main = el("div", { class: "mt-main pb" }, bookLine,
+      el("h1", { id: "meeting-title", class: "pb-title", text: "Meetings" }),
+      el("ol", { class: "pb-line" }, ...stops), el("div", { class: "pb-plan" }, planBtn()));
+    meetingBody.replaceChildren(top(null), main);
+  } else if (v === "C") {
+    // Pager: date tabs on top, one full page per meeting, swipe between them.
+    const tabs = el("div", { class: "pc-tabs", role: "tablist" },
+      ...list.map((x, i) => el("button", { class: "pc-tab" + (i === sel ? " on" : ""), role: "tab", "aria-selected": String(i === sel), type: "button", onclick: () => pickMeeting(i) },
+        el("span", { class: "pc-tab-day", text: dayWord.format(new Date(x.meets_at)) }),
+        el("span", { class: "pc-tab-num", text: dayNum.format(new Date(x.meets_at)) }),
+        el("span", { class: "pc-tab-mon", text: new Intl.DateTimeFormat("en-GB", { month: "short" }).format(new Date(x.meets_at)) }))),
+      plan ? el("button", { class: "pc-tab pc-add", type: "button", "aria-label": "Plan a meeting", onclick: () => openMeetView({ kind: "plan", id: null }) }, svgIcon(ICONS.plus, 18, 1.8)) : null);
+    const when = new Date(m.meets_at);
+    const page = el("div", { class: "mt-main pc-page" },
+      el("p", { class: "mt-label mt-gold", text: `${protoWhenLabel(m)} · Meeting ${sel + 1} of ${list.length}` }),
+      el("h1", { id: "meeting-title", class: "mt-date", text: today ? book.title : meetDate.format(when) }),
+      el("p", { class: "mt-time", text: `${meetTime.format(when)} · ${meetRange(m, sel, list)}` }),
+      el("div", { class: "pc-gap" }), ...askBlocks(m, today, past, plan),
+      ...(extras().length ? [el("div", { class: "mt-extras" }, ...extras())] : []));
+    let x0 = null;
+    page.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !e.target.closest(".mdeck-stage")) x0 = e.clientX; });
+    page.addEventListener("pointerup", (e) => { if (x0 == null) return; const dx = e.clientX - x0; x0 = null; if (Math.abs(dx) > 60) pickMeeting(sel + (dx < 0 ? 1 : -1)); });
+    meetingBody.replaceChildren(top(change), el("div", { class: "pc-book" }, bookLine), tabs, page);
+    requestAnimationFrame(() => meetingBody.querySelector(".pc-tab.on")?.scrollIntoView({ inline: "center", block: "nearest" }));
+  } else {
+    // Invitation: one card says when, where in the book, and asks if you're coming.
+    const when = new Date(m.meets_at);
+    const rsvp = extras().find((n) => n.classList?.contains("rsvp"));
+    const cal = extras().find((n) => !n.classList?.contains("rsvp"));
+    const card = el("section", { class: "pd-card" + (today ? " today" : "") },
+      el("div", { class: "pd-row" }, protoDateTile(when, "pd-tile"),
+        el("div", { class: "pd-what" },
+          el("p", { class: "mt-label mt-gold", text: protoWhenLabel(m) }),
+          el("h1", { id: "meeting-title", class: "pd-date", text: `${meetDate.format(when)}` }),
+          el("p", { class: "pd-sub", text: `${meetTime.format(when)} · ${meetRange(m, sel, list)}` }))),
+      rsvp || null);
+    const others = list.map((x, i) => i === sel ? null : el("button", { class: "pd-chip" + (i < (at < 0 ? list.length : at) ? " done" : ""), type: "button", onclick: () => protoPick(i) },
+      protoDateTile(new Date(x.meets_at)), el("span", { class: "pd-chip-text", text: shortRange(x, i, list) }))).filter(Boolean);
+    main = el("div", { class: "mt-main pd" }, bookLine, card,
+      el("div", { class: "pd-ask" }, ...askBlocks(m, today, past, plan)),
+      cal ? el("div", { class: "mt-extras" }, cal) : null,
+      el("section", { class: "pd-others" }, el("h2", { class: "mt-label", text: "Other meetings" }),
+        el("div", { class: "pd-chips" }, ...others, plan ? el("button", { class: "pd-chip pd-add", type: "button", onclick: () => openMeetView({ kind: "plan", id: null }) }, svgIcon(ICONS.plus, 18, 1.8), el("span", { class: "pd-chip-text", text: "Plan" })) : null)));
+    meetingBody.replaceChildren(top(change), main);
+  }
+}
+
 function askBlocks(m, today, past, plan) {
   if (m.ask === "quote") {
     if (m.shown) return quoteDeck(m);
