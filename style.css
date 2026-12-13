@@ -238,9 +238,11 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; letter-spacing: -0.01em; }
 .btn-primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .btn-quiet { background: transparent; border-color: transparent; color: var(--ink-2); box-shadow: none; }
 .btn-sm { font-size: 13px; padding: 4px 8px; }
+.btn-primary:disabled { opacity: 0.4; cursor: default; box-shadow: none; }
+.btn-primary:disabled:active { transform: none; }
 @media (hover: hover) and (pointer: fine) {
   .btn-quiet:hover { color: var(--ink); background: var(--line); }
-  .btn-primary:hover { opacity: 0.88; }
+  .btn-primary:hover:not(:disabled) { opacity: 0.88; }
   /* Plain buttons warm up under the pointer: a tint of ink on the surface, and a firmer edge. */
   .btn:not(.btn-primary):not(.btn-quiet):hover:not(:disabled) {
     background: color-mix(in srgb, var(--ink) 7%, var(--surface));
@@ -299,43 +301,38 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 /* Title gets its own row. Pages is a short number, so it sits beside the
    author in a narrow column, on phones too. */
 .field-pair.author-pages { grid-template-columns: minmax(0, 1fr) 120px; }
-/* Folds away once a pasted link has found the book: height, the gap below
-   it and opacity ease out together, at the app's calm pace. */
-.link-field {
-  display: grid; grid-template-rows: 1fr; margin-bottom: 0;
-  transition: grid-template-rows 380ms cubic-bezier(0.33, 0, 0.2, 1), margin-bottom 380ms cubic-bezier(0.33, 0, 0.2, 1), opacity 240ms ease;
-}
-.link-inner { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
-.link-field.folded { grid-template-rows: 0fr; margin-bottom: -12px; opacity: 0; }
-.link-field.folded > .link-inner { overflow: hidden; }
+/* The one field a suggestion starts with: its hint, status and the toggle for
+   manual details sit right under it. */
+.title-inner { display: flex; flex-direction: column; gap: 4px; }
 /* While a link is looked up: a small ring turns slowly inside the field. */
 .link-input { position: relative; display: block; }
-.link-field.looking input { padding-right: 40px; }
+.title-field.looking input { padding-right: 40px; }
 .link-spinner {
   position: absolute; right: 13px; top: 50%; width: 16px; height: 16px; margin-top: -8px;
   border-radius: 50%; border: 2px solid color-mix(in srgb, var(--ink-3) 30%, transparent); border-top-color: var(--ink-2);
   opacity: 0; pointer-events: none; transition: opacity 200ms ease;
   animation: link-spin 900ms linear infinite; animation-play-state: paused;
 }
-.link-field.looking .link-spinner { opacity: 1; animation-play-state: running; }
+.title-field.looking .link-spinner { opacity: 1; animation-play-state: running; }
 @keyframes link-spin { to { transform: rotate(360deg); } }
 @keyframes link-breathe { to { opacity: 0.35; } }
 .manual-entry { align-self: flex-start; margin-top: 6px; margin-left: -10px; }
-.book-form:not(.start) .link-field:not(.folded) .manual-entry { display: none; }
-/* The book's own fields open below the link with the same calm curve. The
+.manual-entry[hidden] { display: none; }
+/* The book's own details open below the field with a calm curve. The
    inner padding leaves room for focus rings while the overflow is clipped. */
 .book-fields {
   display: grid; grid-template-rows: 1fr;
   transition: grid-template-rows 380ms cubic-bezier(0.33, 0, 0.2, 1), opacity 300ms ease 80ms, margin-top 380ms cubic-bezier(0.33, 0, 0.2, 1);
 }
 .book-fields-inner { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: hidden; padding: 4px; margin: -4px; }
-.book-form.start .book-fields { grid-template-rows: 0fr; opacity: 0; margin-top: -12px; }
-.book-form.start .form-grid { grid-template-columns: minmax(0, 1fr); }
-.book-form.start .cover-pick, .book-form.start #save-form { display: none; }
-.book-form.opening .cover-pick, .book-form.opening #save-form { animation: haze-in 380ms ease 80ms both; }
-/* Only shows while a pasted link is looked up, or when it can't be. */
-.link-status { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-3); }
-.link-status:empty { display: none; }
+.book-form.details-closed .book-fields { grid-template-rows: 0fr; opacity: 0; margin-top: -12px; }
+/* Before anything is typed there's no book to show a cover for. */
+.book-form.idle .form-grid { grid-template-columns: minmax(0, 1fr); }
+.book-form.idle .cover-pick { display: none; }
+.book-form.opening .cover-pick { animation: haze-in 380ms ease 80ms both; }
+/* A quiet hint while the field is empty; then what a pasted link is doing, or why it couldn't. */
+.title-status { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.title-status:empty { display: none; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 
 /* ---------- covers ---------- */
@@ -1021,7 +1018,7 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
   .btn, .rank-btn, .add-card, .form-card, .toast, .confirm, .topbar-btn, .account-btn { transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease; }
   .btn:active, .rank-btn:active, .add-card:active, .topbar-btn:active, .account-btn:active { transform: none; }
   .slot { transition: none; }
-  .link-field, .book-fields { transition: opacity 150ms ease; }
+  .book-fields { transition: opacity 150ms ease; }
   .cover-pick.searching .cover-lg { animation-duration: 2000ms; }
   .link-spinner { animation: link-breathe 800ms ease-in-out infinite alternate; animation-play-state: paused; }
   .read-band.rise, .read-fade.rise { animation: reveal-fade 150ms ease both; }
