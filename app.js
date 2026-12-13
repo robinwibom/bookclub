@@ -4151,6 +4151,8 @@ function syncForm() {
   }
   wasIdle = idle;
   bookForm.classList.toggle("idle", idle);
+  // With the details open the field is just the title; the link is for the start.
+  $("title-label").textContent = form.detailsOpen || editing ? "Title" : "Title or link";
   const manual = $("manual-entry");
   // Once the details are open there's no reason to go back, so the toggle goes.
   manual.hidden = editing || form.detailsOpen;
@@ -4535,7 +4537,7 @@ async function lookupLink(url) {
   }
   showCover(form.author.value.trim() ? `by ${form.author.value.trim()}` : "");
   if (!form.coverFromLink) queueCoverLookup();
-  setStatus(`Imported from ${site}.`);
+  setStatus("");
   // The book is found: open its details so the title, author, pages and description show.
   setDetails(true);
 }
