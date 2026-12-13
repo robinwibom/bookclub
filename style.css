@@ -795,6 +795,7 @@ body.has-topbar { padding-bottom: 96px; }
 .join { width: min(420px, calc(100vw - 32px)); }
 .join form { display: flex; flex-direction: column; }
 .join form > * + * { margin-top: 14px; }
+.join .join-lede { margin: -6px 0 0; font-size: 14px; color: var(--ink-3); }
 /* A field that caused an error: a red outline fades in, then out. */
 .join input { --flag-base: transparent; }
 .join input:focus { --flag-base: var(--focus); }

@@ -4393,23 +4393,25 @@ function renderFlow() {
     // an existing one signs in), then the name they go by in this club.
     const p = f.preview;
     const first = !p.member && !signedIn;
-    title.textContent = p.member ? p.name : first ? `Join ${p.name}` : "What do your friends call you?";
+    title.textContent = p.member ? p.name : first ? "Create your account" : "What do your friends call you?";
     ok.textContent = p.member ? "Open" : first ? "Continue" : "Join";
-    body.replaceChildren(...[
-      el("div", { class: "invite-tile", style: `--club: ${clubColour(p)}` }, bannerArt(p, 48),
-        el("span", { class: "club-tile-text" }, clubBadge(p, 40, "club-badge ringed"),
-          el("span", { class: "club-tile-words" },
-            el("span", { class: "club-tile-name", text: p.name }),
-            el("span", { class: "club-tile-sub", text: clubSub(p) })))),
-      first ? field("Username", usernameInput("join-username")) : null,
-      first ? field("4-digit PIN", pinInput("join-pin")) : null,
-      !p.member && !first ? field("Your name", nameInput("join-name", p.my_name || "")) : null,
-      first ? el("button", { class: "btn btn-quiet", type: "button", "data-key": "join-forgot", onclick: () => {
+    const tile = el("div", { class: "invite-tile", style: `--club: ${clubColour(p)}` }, bannerArt(p, 48),
+      el("span", { class: "club-tile-text" }, clubBadge(p, 40, "club-badge ringed"),
+        el("span", { class: "club-tile-words" },
+          el("span", { class: "club-tile-name", text: p.name }),
+          el("span", { class: "club-tile-sub", text: clubSub(p) }))));
+    body.replaceChildren(...(first ? [
+      el("p", { class: "join-lede", text: `Before joining ${p.name}.` }),
+      field("Username", usernameInput("join-username")),
+      field("4-digit PIN", pinInput("join-pin")),
+      el("button", { class: "btn btn-quiet", type: "button", "data-key": "join-forgot", onclick: () => {
         flow = { mode: "forgot" };
         renderFlow();
         joinEl.querySelector("input")?.focus();
-      } }, "Forgot PIN?") : null,
-    ].filter(Boolean));
+      } }, "Forgot PIN?"),
+      tile,
+    ] : [tile, !p.member ? field("Your name", nameInput("join-name", p.my_name || "")) : null].filter(Boolean)));
+    if (first) joinMessage("Already have an account? Use your username and PIN.");
   } else if (f.mode === "profile") {
     // Step one of starting a club: who you are. The club comes next.
     title.textContent = "Create your profile";
