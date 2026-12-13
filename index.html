@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261213-0700">
+  <link rel="stylesheet" href="style.css?v=20261213-0730">
 </head>
 <body>
   <!-- Your clubs: every club you're in, then a way to start or join one. -->
@@ -59,23 +59,20 @@
       <form id="book-form" class="book-form" novalidate>
         <div class="form-grid">
           <div class="form-fields">
-            <div id="link-field" class="link-field">
-              <div class="link-inner">
-              <label><span class="label-row"><span>Link</span><span id="f-link-error" class="field-error" hidden>Start with https://</span></span>
+            <div id="title-field" class="title-field">
+              <div class="title-inner">
+              <label><span class="label-row"><span id="title-label">Title or link</span><span id="f-title-error" class="field-error" hidden>Add a title first.</span></span>
                 <span class="link-input">
-                  <input id="f-link" name="link" maxlength="500" inputmode="url" autocomplete="off" placeholder="Paste a Goodreads or Hardcover link" aria-describedby="link-status">
+                  <input id="f-title" name="title" maxlength="500" autocomplete="off" placeholder="Search by title or author…" aria-describedby="title-status" required>
                   <span class="link-spinner" aria-hidden="true"></span>
                 </span>
               </label>
-              <p id="link-status" class="link-status" role="status"></p>
-              <button id="manual-entry" class="btn btn-quiet btn-sm manual-entry" type="button">Type it in instead</button>
+              <p id="title-status" class="title-status" role="status"></p>
+              <button id="manual-entry" class="btn btn-quiet btn-sm manual-entry" type="button" aria-controls="book-fields">Can’t find it? Add details manually</button>
               </div>
             </div>
             <div id="book-fields" class="book-fields">
             <div class="book-fields-inner">
-            <label><span class="label-row">Title <span id="f-title-error" class="field-error" hidden>Add a title first.</span></span>
-              <input id="f-title" name="title" maxlength="200" autocomplete="off" placeholder="The Left Hand of Darkness" required>
-            </label>
             <div class="field-pair author-pages">
               <label>Author
                 <input id="f-author" name="author" maxlength="200" autocomplete="off" placeholder="Ursula K. Le Guin">
@@ -85,7 +82,7 @@
               </label>
             </div>
             <label><span>About the book <span class="optional">(optional)</span></span>
-              <textarea id="f-description" name="description" maxlength="5000" rows="4" placeholder="Fills in from a pasted link"></textarea>
+              <textarea id="f-description" name="description" maxlength="5000" rows="4" placeholder="Fills in when you pick a book"></textarea>
             </label>
             <div id="hc-fields" class="hc-fields" hidden>
               <label><span class="label-row"><span>Other rating <span class="optional">(0 to 5)</span></span><span id="f-hc-error" class="field-error" hidden>Use a number from 0 to 5.</span></span>
@@ -113,7 +110,7 @@
         </div>
         <div class="form-actions">
           <button id="cancel-form" class="btn btn-quiet" type="button">Cancel</button>
-          <button id="save-form" class="btn btn-primary" type="submit">Add book</button>
+          <button id="save-form" class="btn btn-primary" type="submit" disabled>Suggest</button>
         </div>
       </form>
     </section>
@@ -335,6 +332,6 @@
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261213-0700"></script>
+  <script type="module" src="app.js?v=20261213-0730"></script>
 </body>
 </html>
