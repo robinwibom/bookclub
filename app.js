@@ -3737,10 +3737,15 @@ const STRETCH = {
   kickPeak: 46,     // px: the most a fling can stretch the banner, however fast
   kickScale: 2600,  // px/s: how fast a fling must be to get most of that (about 63% of it)
   kickRamp: 0.1,    // s: the kick builds over this long, so the stretch eases in instead of snapping
-  stiffness: 140,   // spring: critically damped (damping = 2 * sqrt(stiffness)), settles in ~0.55 s
-  damping: 23.66,
+  stiffness: 200,   // the spring that brings it home
+  ratio: 0.38,      // its damping ratio: 1 would settle with no overshoot, lower bounces more (0.38 rebounds ~27% past rest, then a small second wobble, settles in ~0.8 s)
+  rebound: 30,      // px: the most it can rebound past rest (the banner shortens and the cards move up by this)
 };
-const STRETCH_W = Math.sqrt(STRETCH.stiffness);   // the spring's angular frequency, rad/s
+const STRETCH_W = Math.sqrt(STRETCH.stiffness);                // angular frequency, rad/s
+const STRETCH_C = 2 * STRETCH.ratio * STRETCH_W;               // damping
+const STRETCH_WD = STRETCH_W * Math.sqrt(1 - STRETCH.ratio ** 2);
+const STRETCH_TP = Math.atan2(STRETCH_WD, STRETCH.ratio * STRETCH_W) / STRETCH_WD;   // time of the first peak after a kick, s
+const STRETCH_G = Math.exp(-STRETCH.ratio * STRETCH_W * STRETCH_TP) * Math.sin(STRETCH_WD * STRETCH_TP) / STRETCH_WD;   // first peak per px/s of kick
 const stretchEls = [byId("club-banner"), clubHead.querySelector(".club-hero-inner"), byId("club-main")];
 let nativePull = 0, sawNative = false;
 let raw = 0, leaky = false, holding = false;   // input before the rubber band
@@ -3754,7 +3759,7 @@ function requestStretch() { if (!stretchFrame) stretchFrame = requestAnimationFr
 function releaseStretch() { holding = false; raw = 0; clearTimeout(releaseTimer); requestStretch(); }
 function paintStretch() {
   const total = nativePull + pull;
-  if (total < 0.05) { for (const n of stretchEls) n.style.transform = ""; return; }
+  if (Math.abs(total) < 0.05) { for (const n of stretchEls) n.style.transform = ""; return; }
   const [banner, inner, main] = stretchEls;
   // The browser's own overscroll has already moved everything down by nativePull. The banner
   // takes that back (its top stays on the screen's top) and grows by the whole stretch, from
@@ -3777,20 +3782,20 @@ function stretchTick(now) {
       pull = next;
     }
   }
-  if (!holding && (pull > 0 || pullVel > 0 || kickI > 0)) {   // springing home
+  if (!holding && (pull !== 0 || pullVel !== 0 || kickI > 0)) {   // springing home, and rebounding past rest
     if (kickI > 0) {                                        // the kick is handed over on a half-sine, no sudden start
       const f = (t) => (1 - Math.cos(Math.PI * Math.min(1, t / STRETCH.kickRamp))) / 2;
       pullVel += kickI * (f(kickAge + dt) - f(kickAge));
       kickAge += dt;
       if (kickAge >= STRETCH.kickRamp) kickI = 0;
     }
-    pullVel += (-STRETCH.stiffness * pull - STRETCH.damping * pullVel) * dt;
+    pullVel += (-STRETCH.stiffness * pull - STRETCH_C * pullVel) * dt;
     pull += pullVel * dt;
-    if (pull < 0.05 && Math.abs(pullVel) < 5) pull = pullVel = 0;
-    if (pull < 0) pull = pullVel = 0;
+    if (pull < -STRETCH.rebound) { pull = -STRETCH.rebound; pullVel = Math.max(0, pullVel); }
+    if (Math.abs(pull) < 0.05 && Math.abs(pullVel) < 5 && kickI === 0) pull = pullVel = 0;
   }
   paintStretch();
-  if (holding || pull > 0 || pullVel > 0 || kickI > 0) requestStretch(); else stretchLast = 0;
+  if (holding || pull !== 0 || pullVel !== 0 || kickI > 0) requestStretch(); else stretchLast = 0;
 }
 // Wheel and trackpad: only when already at the top and heading up.
 addEventListener("wheel", (e) => {
@@ -3809,8 +3814,8 @@ addEventListener("wheel", (e) => {
 let touchAnchor = null, touchBase = 0;
 addEventListener("touchstart", (e) => {
   touchAnchor = e.touches.length === 1 && scrollY < 1 ? e.touches[0].clientY : null;
-  touchBase = unrubber(pull);
-  if (touchAnchor !== null && pull > 0 && stretchOn()) { holding = true; leaky = false; raw = touchBase; requestStretch(); }
+  touchBase = unrubber(Math.max(0, pull));
+  if (touchAnchor !== null && pull !== 0 && stretchOn()) { holding = true; leaky = false; raw = touchBase; requestStretch(); }
 }, { passive: true });
 addEventListener("touchmove", (e) => {
   if (e.touches.length !== 1 || !stretchOn()) return;
@@ -3831,11 +3836,10 @@ addEventListener("scroll", () => {
   const dy = lastY - y, dtMs = now - lastScrollAt;
   const smooth = dtMs > 0 && dtMs < 64 && Math.abs(dy) < 200;
   if (y < 1 && lastY >= 1 && upRun >= 3 && lastSpeed > STRETCH.kickFrom && !fingers && !holding && !glide && stretchOn()) {
-    // The harder the fling, the bigger the stretch, flattening towards kickPeak. A critically
-    // damped spring pushed with velocity v peaks at v / (e * w), so ask for the velocity that gives
-    // the wanted peak.
+    // The harder the fling, the bigger the stretch, flattening towards kickPeak. The spring peaks
+    // at STRETCH_G px per px/s of kick, so ask for the kick that gives the wanted peak.
     const peak = STRETCH.kickPeak * (1 - Math.exp(-(lastSpeed - STRETCH.kickFrom) / STRETCH.kickScale));
-    kickI = peak * Math.E * STRETCH_W * 1.65; kickAge = 0;   // 1.65: the ramp and the settling spring take some of the peak back (measured)
+    kickI = peak / STRETCH_G * 1.28; kickAge = 0;   // 1.28: the ramp takes a little of the peak back (measured)
     requestStretch();
   }
   upRun = dy > 0 && smooth ? upRun + 1 : 0;
