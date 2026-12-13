@@ -1930,7 +1930,7 @@ function renderMeeting() {
 // it; once shown it is a deck, one quote at a time.
 /* ---------- PROTOTYPE: meeting screen layouts (throwaway, never merge) ---------- */
 // ?variant=A|B|C|D picks a layout; the bar at the bottom and ← → cycle them.
-const PROTO_VARIANTS = [["A", "Today's screen"], ["B", "Timeline"], ["C", "Pager"], ["D", "Invitation"], ["E", "Tabs + invitation"], ["F", "Date rail"], ["G", "E, quiet card"], ["H", "E, card asks"], ["I", "E, no card"]];
+const PROTO_VARIANTS = [["A", "Today's screen"], ["B", "Timeline"], ["C", "Pager"], ["D", "Invitation"], ["E", "Tabs + invitation"], ["F", "Date rail"], ["G", "E, quiet card"], ["H", "E, card asks"], ["I", "E, no card"], ["J", "I, iterated"]];
 let protoV = (new URLSearchParams(location.search).get("variant") || "A").toUpperCase();
 if (!PROTO_VARIANTS.some(([k]) => k === protoV)) protoV = "A";
 function protoGo(dir) {
@@ -2111,6 +2111,61 @@ function renderMeetingProto(v, { book, list, sel, plan, top }) {
         ...askBlocks(m, today, past, plan),
         rsvp ? el("div", { class: "pi-rsvp" }, rsvp) : null);
     }
+    meetingBody.replaceChildren(top(change), small, protoTabs(list, sel, plan), page);
+    protoSwipe(page, sel);
+  } else if (v === "J") {
+    // I, iterated: the time joins the headline, the book's progress shows as a
+    // percentage, and one calendar button asks which meetings to add.
+    const when = new Date(m.meets_at);
+    const rsvp = extras().find((n) => n.classList?.contains("rsvp"));
+    const small = el("button", { class: "pe-book", type: "button", "data-key": "meet-book", onclick: () => swapScreens("book") },
+      coverNode(book.cover_url, book.title, "cover mt-cover"), el("span", { text: book.title }), chevronIcon());
+    const total = Number(book.pages) || 0;
+    const from = meetFrom(m, sel, list);
+    const pct = (n) => Math.max(0, Math.min(100, Math.round((n / total) * 100)));
+    const prog = m.unit === "pages" && total > 0
+      ? el("div", { class: "pj-prog", role: "img", "aria-label": `Pages ${from} to ${m.to_n}: ${pct(from - 1)}% to ${pct(m.to_n)}% of the book` },
+          el("div", { class: "pj-bar" },
+            el("i", { class: "pj-before", style: `width: ${pct(from - 1)}%` }),
+            el("i", { class: "pj-this", style: `left: ${pct(from - 1)}%; width: ${pct(m.to_n) - pct(from - 1)}%` })),
+          el("p", { class: "pj-cap" }, el("span", { text: meetRange(m, sel, list) }),
+            el("span", { class: "pj-pct" }, `${pct(from - 1)}% `, el("span", { class: "pj-arrow", text: "→" }), el("b", { text: ` ${pct(m.to_n)}%` }), " of the book")))
+      : el("p", { class: "pd-sub", text: meetRange(m, sel, list) });
+
+    // One calendar button. With more than one meeting ahead it asks: this one, or all of them.
+    let cal = null;
+    if (daysUntil(m.meets_at) >= 0) {
+      const coming = list.map((x, n) => ({ m: x, i: n })).filter((x) => daysUntil(x.m.meets_at) >= 0);
+      const say = el("span", { class: "sr-only", role: "status" });
+      const day = meetDate.format(when).split(" ").slice(1).join("-").toLowerCase();
+      const slug = (book.title || "meeting").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "meeting";
+      const btn = el("button", { class: "pj-calbtn", type: "button", "data-key": "cal-one", "aria-haspopup": coming.length > 1 ? "menu" : null, "aria-expanded": coming.length > 1 ? "false" : null },
+        svgIcon(ICONS.calendar, 18, 1.4), "Add to calendar");
+      const close = () => { menu.classList.remove("open"); btn.setAttribute("aria-expanded", "false"); document.removeEventListener("pointerdown", outside, true); };
+      const outside = (e) => { if (!menu.contains(e.target) && e.target !== btn) close(); };
+      const pick = (items, name) => { close(); saveCalendar(btn, say, items, name); btn.focus(); };
+      const menu = el("div", { class: "pj-menu", role: "menu", onkeydown: (e) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close(); btn.focus(); } } },
+        el("button", { role: "menuitem", type: "button", "data-key": "cal-this", onclick: () => pick([{ m, i: sel }], `${slug}-${day}.ics`) },
+          el("b", { text: "This meeting" }), el("span", { text: meetDate.format(when) })),
+        el("button", { role: "menuitem", type: "button", "data-key": "cal-all", onclick: () => pick(coming, `${slug}-meetings.ics`) },
+          el("b", { text: `All ${coming.length} meetings` }), el("span", { text: "Every meeting still to come" })));
+      btn.onclick = () => {
+        if (coming.length < 2) { saveCalendar(btn, say, [{ m, i: sel }], `${slug}-${day}.ics`); return; }
+        if (menu.classList.contains("open")) { close(); return; }
+        menu.classList.add("open"); btn.setAttribute("aria-expanded", "true");
+        document.addEventListener("pointerdown", outside, true);
+        menu.querySelector("button").focus({ preventScroll: true });
+      };
+      cal = el("div", { class: "pj-cal" }, btn, menu, say);
+    }
+
+    const page = el("div", { class: "mt-main pe-page pi pj" },
+      el("div", { class: "pi-hero" },
+        el("p", { class: "mt-label mt-gold", text: protoWhenLabel(m) }),
+        el("h1", { id: "meeting-title", class: "pj-date" }, meetDate.format(when), el("span", { class: "pj-time", text: ` · ${meetTime.format(when)}` })),
+        prog, cal),
+      ...askBlocks(m, today, past, plan),
+      rsvp ? el("div", { class: "pi-rsvp" }, rsvp) : null);
     meetingBody.replaceChildren(top(change), small, protoTabs(list, sel, plan), page);
     protoSwipe(page, sel);
   } else {

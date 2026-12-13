@@ -2567,3 +2567,34 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .mt-extras.pi-cal { padding: 8px 0 0; margin-left: -4px; }
 .pi-cal .cal-btn { background: none !important; box-shadow: none !important; min-height: 40px !important; padding: 0 4px !important; color: var(--m-ink-2) !important; }
 .pi-rsvp { padding: 24px 20px 0; }
+
+/* J: I iterated */
+.pj-date { margin: 10px 0 0; font-family: var(--serif); font-size: 36px; font-weight: 600; line-height: 1.1; color: var(--m-head); text-wrap: balance; }
+.pj-time { color: var(--m-ink-2); font-weight: 500; }
+.pj-prog { margin-top: 18px; }
+.pj-bar { position: relative; height: 6px; border-radius: 3px; background: var(--m-track); overflow: hidden; }
+.pj-bar i { position: absolute; top: 0; bottom: 0; left: 0; }
+.pj-before { background: var(--m-gold-soft); }
+.pj-this { background: var(--m-gold); border-radius: 0 3px 3px 0; }
+.pj-cap { display: flex; justify-content: space-between; gap: 12px; margin: 8px 0 0; font-size: 14px; color: var(--m-ink-2); font-variant-numeric: tabular-nums; }
+.pj-pct b { color: var(--m-ink); font-weight: 600; }
+.pj-arrow { color: var(--m-ink-3); }
+.pj-cal { position: relative; margin-top: 10px; }
+.pj-calbtn { min-height: 44px; margin-left: -6px; padding: 0 8px; display: inline-flex; align-items: center; gap: 10px; border: 0; border-radius: 10px; background: none; color: var(--m-ink-2); font: 600 15px var(--sans); cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease; }
+.pj-calbtn:active { transform: scale(0.97); }
+@media (hover: hover) and (pointer: fine) { .pj-calbtn:hover { background: var(--m-faint); } }
+.pj-calbtn svg { color: var(--m-ink-2); }
+.pj-menu {
+  position: absolute; left: -6px; top: calc(100% + 4px); z-index: 5; min-width: 240px; padding: 6px; display: flex; flex-direction: column;
+  border-radius: 14px; background: var(--m-card); border: 1px solid var(--m-line); box-shadow: var(--shadow-lg);
+  transform-origin: top left; opacity: 0; transform: scale(0.97) translateY(-4px); pointer-events: none; visibility: hidden;
+  transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out), visibility 0s 150ms;
+}
+.pj-menu.open { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out), visibility 0s; }
+.pj-menu button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 0; border-radius: 10px; background: none; color: var(--m-ink); font: inherit; text-align: left; cursor: pointer; }
+.pj-menu button b { font-size: 15px; font-weight: 600; }
+.pj-menu button span { font-size: 13px; color: var(--m-ink-3); }
+@media (hover: hover) and (pointer: fine) { .pj-menu button:hover { background: var(--m-soft); } }
+.pj-menu button:focus-visible { outline: 2px solid var(--m-gold); outline-offset: -2px; }
+.meeting:not(.bookscreen) .pj-menu { background: var(--surface); }
+@media (prefers-reduced-motion: reduce) { .pj-menu, .pj-menu.open { transform: none; } }
