@@ -390,7 +390,9 @@ function render() {
   // Suggestions in the order chosen above the board. Rankings stay private, so they never set the order.
   const sorted = sortSuggestions(suggestions());
   const nodes = sorted.map((book) =>
-    state.formOpen && state.editingId === book.id ? formCard : card(book, rankOf.get(book.id) || 0, readers.get(book.id) || 0));
+    state.formOpen && state.editingId === book.id ? formCard : cardFor(book, rankOf.get(book.id) || 0, readers.get(book.id) || 0));
+  const shown = new Set(sorted.map((b) => b.id));
+  for (const id of cardCache.keys()) if (!shown.has(id)) cardCache.delete(id);
   if (state.formOpen && !state.editingId) nodes.unshift(formCard);
   else if (state.canWrite) nodes.unshift(addCard());
   placeNodes($("board"), nodes);
@@ -572,6 +574,34 @@ function bookText(book, { pitch = true } = {}) {
   ];
 }
 
+// A card that hasn't changed is the same element on the next redraw, so the browser
+// keeps its remembered height (see content-visibility on .board > .book). A new
+// element reads as one card high until it is seen, and the page jumps under you
+// every time a tap redraws the board. The rank badge is the one part that changes
+// on its own, so it is updated in place.
+const cardCache = new Map();
+function cardFor(book, rank, readCount) {
+  const sig = JSON.stringify([book, readCount, state.canWrite, isMine(book)]);
+  const hit = cardCache.get(book.id);
+  if (hit?.sig === sig) {
+    syncRank(hit.node, book, rank);
+    return hit.node;
+  }
+  const node = card(book, rank, readCount);
+  cardCache.set(book.id, { sig, node });
+  return node;
+}
+
+function syncRank(node, book, rank) {
+  const btn = node.querySelector(".rank-btn");
+  if (!btn || Number(btn.dataset.rank || 0) === rank) return;
+  btn.dataset.rank = rank || "";
+  btn.classList.toggle("ranked", !!rank);
+  btn.title = rank ? `Number ${rank} in your top 3` : "Add to your top 3";
+  btn.setAttribute("aria-label", rank ? `Number ${rank} in your top 3: ${book.title}. Open your top 3.` : `Add ${book.title} to your top 3`);
+  btn.querySelector(".count").textContent = rank ? String(rank) : "+";
+}
+
 function card(book, rank, readCount) {
   // The whole card opens the details sheet. The rank button sits
   // above that layer, so tapping it never opens the sheet.
@@ -589,9 +619,11 @@ function card(book, rank, readCount) {
         class: "rank-btn" + (rank ? " ranked" : ""),
         type: "button",
         "data-key": `rank-${book.id}`,
+        "data-rank": rank || "",
         "aria-label": rank ? `Number ${rank} in your top 3: ${book.title}. Open your top 3.` : `Add ${book.title} to your top 3`,
         title: rank ? `Number ${rank} in your top 3` : "Add to your top 3",
-        onclick: () => (rank ? openRankSheet() : addToRanking(book.id)),
+        // Reads the badge as it is now: the card outlives the rank it was drawn with.
+        onclick: (e) => (e.currentTarget.dataset.rank ? openRankSheet() : addToRanking(book.id)),
       }, el("span", { class: "count", text: rank ? String(rank) : "+" }))
     : null;
 
@@ -3219,6 +3251,7 @@ function clearClub() {
   renderedSig = null;
   freshSeen = false;
   coverKeep.clear();
+  cardCache.clear();
   state.books = [];
   state.marks = [];
   state.member = null;
