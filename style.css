@@ -1861,6 +1861,11 @@ html.club-link #club-main[hidden] { display: block !important; }
   --lift-side: calc(var(--t) * max(10px, (100vw - 1180px) / 2 + 10px));
   --lift-round: calc(18px * var(--t));
 }
+/* For organisers the banner is one big button: the header lets clicks through, and only the
+   banner (clipped to the island once folded) and the member count take them. */
+.club-hero.tappable { pointer-events: none; -webkit-tap-highlight-color: transparent; }
+.club-hero.tappable .glyph-btn { pointer-events: auto; }
+.club-hero.tappable .club-banner { pointer-events: auto; cursor: pointer; }
 .club-banner {
   position: absolute; inset: 0;
   clip-path: inset(var(--lift-top) var(--lift-side) 0 round var(--lift-round));
@@ -1891,6 +1896,9 @@ html.club-link #club-main[hidden] { display: block !important; }
 .club-title-text { min-width: 0; }
 .club-hero h1 { font-size: 30px; font-weight: 600; line-height: 1.1; color: #fff; overflow-wrap: anywhere; }
 .club-meta { margin: 3px 0 0; font-size: 14px; color: rgb(255 255 255 / 0.85); }
+/* The member count's hitbox is wider and taller than its text (44 px high), and invisible. */
+.club-hero.tappable .club-meta { position: relative; width: fit-content; pointer-events: auto; cursor: pointer; }
+.club-hero.tappable .club-meta::before { content: ""; position: absolute; inset: -10px -16px -14px; }
 .club-title-small {
   position: absolute; left: 64px; right: 64px; bottom: calc(14px - 4px * var(--t)); height: 40px;
   display: flex; align-items: center; justify-content: center;
@@ -1907,6 +1915,9 @@ html.club-link #club-main[hidden] { display: block !important; }
   transition: transform 160ms var(--ease-out);
 }
 .glyph-btn:active { transform: scale(0.92); }
+/* Back and ··· sit on a tappable banner, so a near miss must not open settings: an invisible
+   64 px square around each 44 px button. */
+.glyph-btn::before { content: ""; position: absolute; inset: -10px; }
 .glyph-btn:focus-visible { outline: 2px solid #fff; outline-offset: 0; }
 .club-home { left: calc(max(1px, (100vw - 1180px) / 2 + 1px) + 6px * var(--t, 0)); }
 .club-menu-btn { right: calc(max(1px, (100vw - 1180px) / 2 + 1px) + 6px * var(--t, 0)); }
