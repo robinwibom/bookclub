@@ -3769,7 +3769,7 @@ const SYMBOLS = {
 };
 const SYMBOL_NAMES = { book: "Book", moon: "Moon", cup: "Cup", leaf: "Leaf", star: "Star", bookmarked: "Marked book", bookmark: "Bookmark", glasses: "Glasses", feather: "Feather", sparkles: "Sparkles", wand: "Wand", rocket: "Rocket", telescope: "Telescope", swords: "Swords", crown: "Crown", ghost: "Ghost", heart: "Heart", puzzle: "Puzzle" };
 // What the badge picker offers, in this order. Wave, key and mountain were dropped and
-// supabase/badge_symbols.sql moves clubs off them; an unknown symbol draws as the book.
+// the database moved clubs off them (2026-12-13 baseline); an unknown symbol draws as the book.
 const PICKER_SYMBOLS = ["book", "bookmarked", "bookmark", "glasses", "feather", "moon", "star", "sparkles", "wand", "rocket", "telescope", "swords", "puzzle", "crown", "ghost", "heart", "cup", "leaf"];
 
 function svgIcon(d, size, stroke = 1.5, cls = "", grid = 16) {
@@ -4756,7 +4756,7 @@ async function clearPicks() {
 // One sheet with depth. On Your clubs it's your Profile (PIN, log out). In a
 // club, ··· opens the club menu: Top candidates, Invite and your name there for
 // everyone; Members, History and Club settings for people who manage the club.
-// Every action is checked again in the database (supabase/clubs.sql).
+// Every action is checked again in the database (supabase/2026-12-13-baseline.sql).
 const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   (state.club ? byId("club-menu-btn") : byId("account-btn")).focus({ preventScroll: true }), null, () => {
   if (!settingsOpen() || !settingsChanged()) return true;
