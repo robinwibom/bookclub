@@ -2680,22 +2680,37 @@ function keyMove(e, index) {
 /* ---------- clubs: Your clubs, the club banner, joining and starting one ---------- */
 
 // Each club has a colour and a badge: a symbol, or an uploaded photo.
-const CLUB_COLOURS = ["#7a3e22", "#22577a", "#3d5a40", "#6b3a5b", "#8a6a1f", "#2f4858", "#9b3d3d", "#4a4e69"];
+const CLUB_COLOURS = ["#7a3e22", "#22577a", "#3d5a40", "#6b3a5b", "#8a6a1f", "#b84f7a", "#9b3d3d", "#4a4e69", "#217a73"];
+// The symbols are icons from Lucide (https://lucide.dev, ISC licence, see docs/third-party.md),
+// drawn on a 24 x 24 grid. The keys are what the database stores, so they stay as they are.
 const SYMBOLS = {
-  book: "M2.5 3.5c2-.6 3.8-.4 5.5.8 1.7-1.2 3.5-1.4 5.5-.8v9c-2-.6-3.8-.4-5.5.8-1.7-1.2-3.5-1.4-5.5-.8zM8 4.3v9",
-  moon: "M12.5 10A5.5 5.5 0 016 3.5a5.5 5.5 0 106.5 6.5z",
-  cup: "M3 5.5h8v3.5a4 4 0 01-8 0zM11 6.5h1a1.8 1.8 0 010 3.6h-1.2M5.5 2v1.5M8.5 2v1.5",
-  leaf: "M3 13c0-6 4-9.5 10-10-.5 6-4 10-10 10zM3 13l5-5",
-  star: "M8 2.5l1.7 3.5 3.8.5-2.8 2.6.7 3.8L8 11.1l-3.4 1.8.7-3.8-2.8-2.6 3.8-.5z",
-  wave: "M2 6c1.5-1.3 3-1.3 4 0s2.5 1.3 4 0 2.5-1.3 4 0M2 10c1.5-1.3 3-1.3 4 0s2.5 1.3 4 0 2.5-1.3 4 0",
-  key: "M6 9.5a3 3 0 110-.01M8.5 8.5L14 3M12 5l1.5 1.5",
-  mountain: "M1.5 13l4.5-8 3 5 1.5-2.5 3.5 5.5z",
+  book: "M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z",
+  moon: "M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401",
+  cup: "M10 2v2M14 2v2M6 2v2M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1",
+  leaf: "M11 20a10 10 0 0 0 10-10 25.9 25.9 0 0 0-1.04-7.281 1 1 0 0 0-1.755-.325C15.833 5.5 13 5.5 9.8 6.1A7 7 0 0 0 11 20M2 21a5 5 0 0 1 2.911-4.544C7.613 15.212 8.351 15.24 11 13",
+  star: "M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z",
+  bookmarked: "M10 2v7.751a.25.25 0 0 0 .407.195l2.28-1.834a.5.5 0 0 1 .627 0l2.28 1.834A.25.25 0 0 0 16 9.751V2M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20",
+  bookmark: "M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z",
+  glasses: "M2 15a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M14 15a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M14 15a2 2 0 0 0-2-2 2 2 0 0 0-2 2M2.5 13 5 7c.7-1.3 1.4-2 3-2M21.5 13 19 7c-.7-1.3-1.5-2-3-2",
+  feather: "M14.086 18.412A2 2 0 0 1 12.67 19H5v-7.672a2 2 0 0 1 .586-1.414L11.75 3.75a6 6 0 1 1 8.49 8.49zM16 8 2 22M17.488 15H9",
+  sparkles: "M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594zM20 2v4M22 4h-4M2 20a2 2 0 1 0 4 0a2 2 0 1 0 -4 0",
+  wand: "M21.64 3.64l-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72M14 7l 3 3M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4M11 3H9",
+  rocket: "M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09M9 12a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.4 22.4 0 0 1-4 2zM9 12H4s.55-3.03 2-4c1.62-1.08 5 .05 5 .05",
+  telescope: "M10.065 12.493l-6.18 1.318a.934.934 0 0 1-1.108-.702l-.537-2.15a1.07 1.07 0 0 1 .691-1.265l13.504-4.44M13.56 11.747l 4.332-.924M16 21l-3.105-6.21M16.485 5.94a2 2 0 0 1 1.455-2.425l1.09-.272a1 1 0 0 1 1.212.727l1.515 6.06a1 1 0 0 1-.727 1.213l-1.09.272a2 2 0 0 1-2.425-1.455zM6.158 8.633l 1.114 4.456M8 21l 3.105-6.21M10 13a2 2 0 1 0 4 0a2 2 0 1 0 -4 0",
+  swords: "M13 19l 6-6M14.5 17.5 3.586 6.586A2 2 0 0 1 3 5.172V3h2.172a2 2 0 0 1 1.414.586L17.5 14.5M14.828 6.172l 2.586-2.586A2 2 0 0 1 18.828 3H21v2.172a2 2 0 0 1-.586 1.414l-2.586 2.586M16 16l 4 4M19 21l 2-2M5 14l 4 4M5 21l-2-2M7.5 16.5 4 20",
+  crown: "M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294zM5 21h14",
+  ghost: "M15 10v1M7.528 20.472a1.6 1.6 0 0 1 2.277 0l1.057 1.056a1.6 1.6 0 0 0 2.276 0l1.057-1.056a1.6 1.6 0 0 1 2.277 0l1.114 1.114a1.4 1.4 0 0 0 2.414-1V10a8 8 0 0 0-16 0v10.586a1.4 1.4 0 0 0 2.414 1zM9 10v1",
+  puzzle: "M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z",
+  heart: "M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5",
 };
-const SYMBOL_NAMES = { book: "Book", moon: "Moon", cup: "Cup", leaf: "Leaf", star: "Star", wave: "Wave", key: "Key", mountain: "Mountain" };
+const SYMBOL_NAMES = { book: "Book", moon: "Moon", cup: "Cup", leaf: "Leaf", star: "Star", bookmarked: "Marked book", bookmark: "Bookmark", glasses: "Glasses", feather: "Feather", sparkles: "Sparkles", wand: "Wand", rocket: "Rocket", telescope: "Telescope", swords: "Swords", crown: "Crown", ghost: "Ghost", heart: "Heart", puzzle: "Puzzle" };
+// What the badge picker offers, in this order. Wave, key and mountain were dropped and
+// supabase/badge_symbols.sql moves clubs off them; an unknown symbol draws as the book.
+const PICKER_SYMBOLS = ["book", "bookmarked", "bookmark", "glasses", "feather", "moon", "star", "sparkles", "wand", "rocket", "telescope", "swords", "puzzle", "crown", "ghost", "heart", "cup", "leaf"];
 
-function svgIcon(d, size, stroke = 1.5, cls = "") {
+function svgIcon(d, size, stroke = 1.5, cls = "", grid = 16) {
   const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("viewBox", `0 0 ${grid} ${grid}`);
   svg.setAttribute("width", String(size));
   svg.setAttribute("height", String(size));
   svg.setAttribute("aria-hidden", "true");
@@ -2725,13 +2740,14 @@ const isPhotoUrl = (url) => typeof url === "string" && /^https:\/\/[a-z0-9]+\.su
 const clubColour = (c) => (/^#[0-9a-f]{6}$/.test(c?.colour || "") ? c.colour : CLUB_COLOURS[0]);
 
 // The badge: a symbol on the club colour, or a photo cut to a circle.
-// Small badges get a heavier stroke so the symbol still reads.
+// Small badges get a heavier stroke so the symbol still reads. The stroke is in
+// grid units: 2.1 on the 24 grid is about 1.9 px on a 44 px badge.
 function clubBadge(c, size, cls = "club-badge") {
   const node = el("span", { class: cls, "aria-hidden": "true", style: `--club: ${clubColour(c)}; --size: ${size}px` });
   if (c.badge === "photo" && isPhotoUrl(c.badge_url)) {
     node.append(el("img", { src: c.badge_url, alt: "", loading: "lazy", decoding: "async" }));
   } else {
-    node.append(svgIcon(SYMBOLS[c.symbol] || SYMBOLS.book, Math.round(size * 0.5), size <= 32 ? 1.9 : 1.5));
+    node.append(svgIcon(SYMBOLS[c.symbol] || SYMBOLS.book, Math.round(size * 0.52), size <= 32 ? 2.6 : 2.1, "", 24));
   }
   return node;
 }
@@ -3026,11 +3042,11 @@ function colourPicker(selected, onPick) {
 }
 function symbolPicker(selected, colour, onPick) {
   return el("div", { class: "symbols", role: "radiogroup", "aria-label": "Badge" },
-    ...Object.keys(SYMBOLS).map((s) => el("button", { type: "button", class: "symbol-pick", role: "radio",
+    ...PICKER_SYMBOLS.map((s) => el("button", { type: "button", class: "symbol-pick", role: "radio",
       "aria-checked": String(s === selected), "aria-label": SYMBOL_NAMES[s], style: `--club: ${colour}`, onclick: (e) => {
         for (const b of e.currentTarget.parentNode.children) b.setAttribute("aria-checked", String(b === e.currentTarget));
         onPick(s);
-      } }, svgIcon(SYMBOLS[s], 18, 1.6))));
+      } }, svgIcon(SYMBOLS[s], 19, 2.3, "", 24))));
 }
 
 function renderFlow() {
@@ -3040,6 +3056,7 @@ function renderFlow() {
   const title = byId("join-title");
   const ok = byId("join-ok");
   joinMessage("");
+  byId("join-cancel").textContent = "Cancel";
   if (f.mode === "code") {
     title.textContent = "Join a club";
     ok.textContent = "Continue";
@@ -3071,9 +3088,17 @@ function renderFlow() {
         colourPicker(f.colour, (c) => { f.colour = c; paint(); body.querySelectorAll(".symbol-pick").forEach((b) => b.style.setProperty("--club", c)); })),
       el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Badge" }),
         symbolPicker(f.symbol, f.colour, (s) => { f.symbol = s; paint(); })),
-      field(signedIn ? "Your name here" : "Your name", nameInput("join-name", signedIn ? state.clubs[0]?.name_here || "" : "")),
+      // Someone new makes their account here, so they give a name and PIN now.
+      // Everyone else is asked for their name for this club on the next screen.
+      signedIn ? null : field("Your name", nameInput("join-name")),
       signedIn ? null : field("4-digit PIN", pinInput("join-pin")),
     ].filter(Boolean));
+  } else if (f.mode === "yourname") {
+    // The club exists by now. This only sets the name you go by in it.
+    title.textContent = "Your name here";
+    ok.textContent = "Done";
+    byId("join-cancel").textContent = "Skip";
+    body.replaceChildren(field(`What should ${f.clubName} call you?`, nameInput("join-name", f.myName || "")));
   } else {
     title.textContent = "Welcome back";
     ok.textContent = "Sign in";
@@ -3111,6 +3136,13 @@ function openJoin(action) {
 
 byId("join-cancel").addEventListener("click", () => { afterJoin = null; joinEl.close(); });
 joinEl.addEventListener("click", (e) => { if (e.target === joinEl) { afterJoin = null; joinEl.close(); } });
+// Leaving the name screen any way at all (Skip, Escape, a tap outside) still lands you in the new club.
+joinEl.addEventListener("close", () => {
+  if (flow?.mode !== "yourname") return;
+  const slug = flow.slug;
+  flow = null;
+  openClubBySlug(slug);
+});
 
 const FLOW_ERRORS = {
   NAME_TAKEN: "Unfortunately, that name is taken.",
@@ -3142,6 +3174,19 @@ byId("join-form").addEventListener("submit", async (e) => {
     return;
   }
   if (f.mode === "invite" && f.preview.member) { joinEl.close(); await openClubBySlug(f.preview.slug); return; }
+  if (f.mode === "yourname") {
+    const name = val("join-name");
+    if (!name) { joinMessage("Add your name first.", true); byId("join-name").focus(); return; }
+    if (name !== f.myName) {
+      btn.disabled = true;
+      const { data, error } = await db.rpc("rename_member", { p_club: f.clubId, p_name: name });
+      btn.disabled = false;
+      if (error || !data) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
+      if (!data.ok) { joinMessage(data.error === "NAME_TAKEN" ? FLOW_ERRORS.NAME_TAKEN : FLOW_ERRORS.BAD_YOUR_NAME, true); return; }
+    }
+    joinEl.close(); // opens the club
+    return;
+  }
   if (f.mode === "create" && !val("create-name")) { joinMessage("Give the club a name first.", true); byId("create-name").focus(); return; }
   if (byId("join-name") && !val("join-name") && (needPin || f.mode === "create")) { joinMessage("Add your name first.", true); byId("join-name").focus(); return; }
   if (needPin && !/^\d{4}$/.test(val("join-pin"))) { joinMessage(FLOW_ERRORS.BAD_PIN, true); byId("join-pin").focus(); return; }
@@ -3155,6 +3200,15 @@ byId("join-form").addEventListener("submit", async (e) => {
   btn.disabled = false;
   if (error || !data) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
   if (!data.ok) { joinMessage(FLOW_ERRORS[data.error] || "Something went wrong. Try again.", true); return; }
+  if (f.mode === "create" && state.account) {
+    // On to the second screen: the club is made, now your name in it.
+    await loadClubs().catch(() => {});
+    const mine = state.clubs.find((c) => c.slug === data.slug);
+    flow = { mode: "yourname", slug: data.slug, clubId: data.id, clubName: val("create-name"), myName: mine?.name_here || "" };
+    renderFlow();
+    joinEl.querySelector("input")?.focus();
+    return;
+  }
   joinEl.close();
   flow = null;
   await loadClubs().catch(() => {});
