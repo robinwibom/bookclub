@@ -4175,7 +4175,7 @@ function renderHome() {
     items.push(el("div", { class: "welcome-actions" },
       el("button", { class: "btn btn-primary", type: "button", "data-key": "welcome-join", onclick: () => openJoinFlow("code") }, "Join an existing club"),
       el("button", { class: "btn", type: "button", "data-key": "welcome-create", "aria-label": "Start your own club", onclick: () => openJoinFlow("create") }, "Start your own"),
-      el("button", { class: "btn btn-quiet", type: "button", "data-key": "welcome-signin", onclick: () => openJoinFlow("signin") }, "or sign in")));
+      el("button", { class: "btn btn-quiet hello-signin", type: "button", "data-key": "welcome-signin", onclick: () => openJoinFlow("signin") }, "or sign in")));
   }
   byId("club-list").replaceChildren(...items);
   if (focusKey) document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
@@ -4509,7 +4509,7 @@ let afterJoin = null;
 // A field that caused an error gets a red outline that fades in and then out.
 function flagField(...ids) {
   for (const id of ids.flat()) {
-    const i = byId(id);
+    const i = typeof id === "string" ? byId(id) : id;
     if (!i) continue;
     i.classList.remove("flag");
     void i.offsetWidth;
@@ -5243,6 +5243,7 @@ function renderProfile() {
       pinSave.disabled = false;
       say(pinMsg, data?.error === "WRONG_PIN" ? "That's not your current PIN."
         : data?.error === "LOCKED" ? lockedText(data.minutes) : "Couldn't save. Try again.", true);
+      if (data?.error === "WRONG_PIN" || data?.error === "LOCKED") flagField(oldPin);
       return;
     }
     oldPin.value = ""; newPin.value = "";
@@ -5307,13 +5308,14 @@ function deleteSection() {
   pin.addEventListener("input", () => { pin.value = pin.value.replace(/\D/g, "").slice(0, 4); });
   const go = el("button", { class: "btn danger-fill", type: "button", "data-key": "delete-go" }, "Delete everything");
   go.addEventListener("click", async () => {
-    if (!/^\d{4}$/.test(pin.value)) { say(msg, "Enter your 4-digit PIN.", true); return; }
+    if (!/^\d{4}$/.test(pin.value)) { say(msg, "Enter your 4-digit PIN.", true); flagField(pin); return; }
     go.disabled = true;
     const { data: chk } = await db.rpc("delete_check", { p_pin: pin.value });
     if (!chk?.ok) {
       go.disabled = false;
       say(msg, chk?.error === "WRONG_PIN" ? "That's not your PIN." : chk?.error === "LOCKED" ? lockedText(chk.minutes)
         : chk?.error === "IS_ADMIN" ? "The admin account can't be deleted here." : "Couldn't check. Try again.", true);
+      if (chk?.error === "WRONG_PIN" || chk?.error === "LOCKED") flagField(pin);
       return;
     }
     if (chk.blocking.length) { deleteInfo = chk; renderProfile(); return; }
@@ -5711,7 +5713,7 @@ byId("force-pin-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const next = byId("force-pin-new").value;
   const msg = byId("force-pin-msg");
-  if (!/^\d{4}$/.test(next)) { say(msg, "The PIN needs exactly 4 digits.", true); return; }
+  if (!/^\d{4}$/.test(next)) { say(msg, "The PIN needs exactly 4 digits.", true); flagField("force-pin-new"); return; }
   byId("force-pin-ok").disabled = true;
   const { data, error } = await db.rpc("set_new_pin", { p_new: next });
   byId("force-pin-ok").disabled = false;
@@ -5721,6 +5723,7 @@ byId("force-pin-form").addEventListener("submit", async (e) => {
     say(msg, data?.error === "LOCKED" ? lockedText(data.minutes)
       : data?.error === "RATE_LIMITED" ? FLOW_ERRORS.RATE_LIMITED
       : data?.error === "SAME_PIN" ? "Pick a PIN that's different from the temporary one." : "Couldn't save. Try again.", true);
+    if (data?.error === "LOCKED" || data?.error === "SAME_PIN") flagField("force-pin-new");
     return;
   }
   forcePinEl.close();
