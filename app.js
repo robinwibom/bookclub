@@ -2279,6 +2279,19 @@ function askBlocks(m, today, past, plan) {
   return [];
 }
 
+
+// The marks hug the words: the opening one hangs in the margin before the first
+// word, the closing one sits right after the last, never alone on a line.
+function wrapQuote(text, cls) {
+  const t = text.trim();
+  const cut = t.lastIndexOf(" ");
+  const head = cut > 0 ? t.slice(0, cut + 1) : "";
+  const last = cut > 0 ? t.slice(cut + 1) : t;
+  return el("blockquote", { class: "wq " + cls },
+    el("span", { class: "wq-open", "aria-hidden": "true", text: "\u201C" }), head,
+    el("span", { class: "wq-tail" }, last, el("span", { class: "wq-close", "aria-hidden": "true", text: "\u201D" })));
+}
+
 const quoteMarks = (text) => el("p", { class: "mt-ask-title" }, quoteIcon(), el("span", { text }), quoteIcon(true));
 
 function bringCard(m) {
@@ -2302,9 +2315,7 @@ function ownQuoteCard(m, label) {
   return el("section", { class: "oq", "aria-label": label },
     el("p", { class: "mt-label", text: label }),
     el("figure", { class: "oq-card" }, edit,
-      el("span", { class: "mq-open oq-mark" }, quoteIcon()),
-      q ? el("blockquote", { class: "oq-text" + (q.text.length > 140 ? " long" : ""), text: q.text }) : el("div", { class: "oq-skel" }),
-      el("span", { class: "mq-close oq-mark" }, quoteIcon(true)),
+      q ? wrapQuote(q.text, "oq-text" + (q.text.length > 140 ? " long" : "")) : el("div", { class: "oq-skel" }),
       q?.page ? el("figcaption", { class: "oq-by", text: `p. ${q.page}` }) : null));
 }
 
@@ -2314,17 +2325,52 @@ async function editOwnQuote(m) {
   openMeetView({ kind: "quote", id: m.id, editing: true, text: own?.text || "", page: own?.page ?? "" });
 }
 
+
+// PROTOTYPE: five ways to draw quotes that are still hidden. ?stack=1..5
+const PROTO_STACK = Number(new URLSearchParams(location.search).get("stack")) || 1;
+function hiddenQuotes(kind, k, n) {
+  const items = Array.from({ length: k }, (_, i) => i);
+  const mid = (k - 1) / 2;
+  if (kind === 2) {
+    // Sealed envelopes, one behind the other, each closed with a seal.
+    return el("div", { class: "hq hq-env" + (n ? "" : " empty"), "aria-hidden": "true" },
+      ...items.map((i) => el("i", { class: "hq-envelope", style: `--i: ${i}; --o: ${i - mid}; --d: ${i * 50}ms` },
+        el("b", { class: "hq-flap" }), el("b", { class: "hq-seal" }, quoteIcon()))));
+  }
+  if (kind === 3) {
+    // Redacted lines: the quotes are there, blurred, until they're shown.
+    const widths = [[92, 70], [84, 96, 40], [76, 58], [90, 88, 62], [68, 80]];
+    return el("div", { class: "hq hq-red" + (n ? "" : " empty"), "aria-hidden": "true" },
+      ...items.map((i) => el("div", { class: "hq-redq", style: `--d: ${i * 60}ms` },
+        el("span", { class: "hq-redmark", text: "\u201C" }),
+        el("div", { class: "hq-redlines" }, ...widths[i % 5].map((w) => el("i", { style: `width: ${w}%` }))))));
+  }
+  if (kind === 4) {
+    // A closed book with a ribbon marking each quote.
+    return el("div", { class: "hq hq-book" + (n ? "" : " empty"), "aria-hidden": "true" },
+      el("div", { class: "hq-ribbons" }, ...items.map((i) => el("i", { class: "hq-ribbon", style: `--h: ${34 + ((i * 17) % 30)}px; --d: ${i * 70}ms` }))),
+      el("div", { class: "hq-block" }, el("span", { class: "hq-blockmark", text: "\u201C\u201D" })));
+  }
+  if (kind === 5) {
+    // Speech bubbles, waiting to be said.
+    return el("div", { class: "hq hq-talk" + (n ? "" : " empty"), "aria-hidden": "true" },
+      ...items.map((i) => el("i", { class: "hq-bubble" + (i % 2 ? " r" : ""), style: `--d: ${i * 90}ms; --w: ${120 + ((i * 37) % 70)}px` },
+        el("b"), el("b"), el("b"))));
+  }
+  // 1: a fan of face-down cards.
+  return el("div", { class: "fd" + (n ? "" : " empty"), "aria-hidden": "true" },
+    ...items.map((i) => {
+      const off = k > 1 ? i - mid : 0;
+      return el("i", { class: "fd-card", style: `--r: ${off * 7}deg; --x: ${off * 34}px; --y: ${Math.abs(off) * 8}px; --d: ${i * 40}ms` }, quoteIcon());
+    }));
+}
+
 function quoteStack(m, plan, past) {
   const n = m.quotes || 0;
   const armed = state.meetRevealArmed === m.id;
   // Face-down cards, fanned out a little, one for each quote (five at most).
-  const k = Math.min(n, 5);
-  const fan = el("div", { class: "fd" + (n ? "" : " empty"), "aria-hidden": "true" },
-    ...Array.from({ length: Math.max(k, 1) }, (_, i) => {
-      const mid = (k - 1) / 2;
-      const off = k > 1 ? i - mid : 0;
-      return el("i", { class: "fd-card", style: `--r: ${off * 7}deg; --x: ${off * 34}px; --y: ${Math.abs(off) * 8}px; --d: ${i * 40}ms` }, quoteIcon());
-    }));
+  const k = Math.max(Math.min(n, 5), 1);
+  const fan = hiddenQuotes(PROTO_STACK, k, n);
   const cap = el("p", { class: "fd-cap", text: n === 0 ? "No quotes yet" : n === 1 ? "One quote, face down" : `${n} quotes, face down` });
   const reveal = !plan || !n ? null : armed
     ? el("div", { class: "mt-reveal" },
@@ -2375,9 +2421,7 @@ function quoteDeck(m) {
   if (deckEnter === m.id) deckEnter = null;
 
   const cards = quotes.map((q) => el("figure", { class: "mq", "aria-hidden": "true" },
-    el("span", { class: "mq-open" }, quoteIcon()),
-    el("blockquote", { class: "mq-text" + (q.text.length > 140 ? " long" : q.text.length > 80 ? " mid" : ""), text: q.text }),
-    el("span", { class: "mq-close" }, quoteIcon(true)),
+    wrapQuote(q.text, "mq-text wq" + (q.text.length > 140 ? " long" : q.text.length > 80 ? " mid" : "")),
     el("figcaption", { class: "mq-by" }, el("b", { text: q.mine ? "You" : q.name }), q.page ? ` · p. ${q.page}` : "")));
   const stage = el("div", { class: "mdeck-stage", "aria-live": "polite" }, ...cards);
   const dots = n <= 8 ? quotes.map((_, k) => el("button", { class: "mdeck-dot", type: "button", "aria-label": `Quote ${k + 1} of ${n}`, onclick: () => set(k) }, el("i"))) : [];
