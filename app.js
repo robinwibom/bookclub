@@ -1663,10 +1663,14 @@ function coverRect() {
   const r = src?.getBoundingClientRect();
   return r && r.width ? r : null;
 }
+// An element's rect, if it is on screen to fly to.
+function onScreenRect(node) {
+  const r = node?.getBoundingClientRect();
+  return r && r.width && r.bottom > 0 && r.top < innerHeight ? r : null;
+}
 // The card's own cover, if it is on screen to fly to.
 function cardCoverRect() {
-  const r = document.querySelector(".book-reading .cover")?.getBoundingClientRect();
-  return r && r.width && r.bottom > 0 && r.top < innerHeight ? r : null;
+  return onScreenRect(document.querySelector(".book-reading .cover"));
 }
 
 // A cover flies between a card and a screen as a copy of the screen's cover, in the screen's top-layer
@@ -1716,12 +1720,16 @@ function openBookScreen(fromRect = coverRect()) {
   const cover = bookBody.querySelector(".bk-cover");
   if (cover) flyCover(bookEl, cover, fromRect, cover.getBoundingClientRect(), FLY_IN);
 }
-function closeBookScreen() {
+function closeBookScreen() { dismissBookScreen(cardCoverRect()); }
+// Close the screen with its cover flying to `toRect` (null: no flight). `then` runs once the screen is
+// gone, in place of putting focus back on the card.
+function dismissBookScreen(toRect, then) {
   if (!bookEl.open || bookEl.classList.contains("closing")) return;
   bookEl.classList.add("closing");
   clearTimeout(bookTimer);
-  const flies = flyCover(bookEl, bookBody.querySelector(".bk-cover"), null, cardCoverRect(), FLY_OUT);
-  bookTimer = setTimeout(() => hideBookScreen(true), reduceMotion.matches ? 150 : flies ? FLY_OUT.duration + 20 : 200);
+  const flies = flyCover(bookEl, bookBody.querySelector(".bk-cover"), null, toRect, FLY_OUT);
+  bookTimer = setTimeout(() => { hideBookScreen(!then); then?.(); },
+    reduceMotion.matches ? 150 : flies ? FLY_OUT.duration + 20 : 200);
 }
 function hideBookScreen(focus) {
   clearTimeout(bookTimer);
@@ -1763,8 +1771,14 @@ function renderBookScreen() {
     svgIcon(ICONS.back, 16, 1.7), el("span", { text: state.club?.name || "Back" }));
   const edit = canEdit(book)
     ? mtButton("Edit", { cls: "quiet", key: "book-edit", onclick: () => {
-        closeBookScreen();
-        setTimeout(() => openForm(book), reduceMotion.matches ? 0 : 220);
+        if (bookEl.classList.contains("closing")) return;
+        // The form takes the card's place now, behind the screen, so the screen leaves onto the form
+        // and the cover flies to the form's cover. The card is never seen.
+        openForm(book, { fromScreen: true });
+        dismissBookScreen(onScreenRect($("cover-preview")), () => {
+          // The page was inert until now. Touch screens skip focus so the keyboard doesn't cover the form.
+          if (matchMedia("(hover: hover)").matches) form.title.focus({ preventScroll: true });
+        });
       } })
     : null;
 
@@ -6604,7 +6618,7 @@ function refreshStatus() {
   $("title-status").textContent = statusText || (needsPages ? "Add the page count to continue." : empty && !form.detailsOpen ? "Tip: you can also paste a Goodreads or Hardcover link." : "");
 }
 
-function openForm(book = null) {
+function openForm(book = null, { fromScreen = false } = {}) {
   if (!state.canWrite) return;
   state.editingId = book ? book.id : null;
   $("form-title").textContent = book ? "Edit book" : "Suggest a book";
@@ -6645,15 +6659,19 @@ function openForm(book = null) {
   $("f-pages-error").hidden = true;
   $("f-hc-error").hidden = true;
   $("f-hc-link-error").hidden = true;
+  // From the screen the form is revealed by the screen leaving, so it gets no entrance of its own.
+  if (fromScreen) formCard.style.transition = "none";
   state.formOpen = true;
   state.armedDelete = null;
   formCard.hidden = false;
   render();
-  showCover("");
+  if (fromScreen) { void formCard.offsetHeight; formCard.style.transition = ""; }
+  showCover("", false, fromScreen);
+  if (fromScreen) wasIdle = false;
   syncForm();
-  formCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  // Typing a title is the way in.
-  form.title.focus({ preventScroll: true });
+  formCard.scrollIntoView({ behavior: fromScreen ? "instant" : "smooth", block: "nearest" });
+  // Typing a title is the way in. (From the screen, focus waits until the screen has gone.)
+  if (!fromScreen) form.title.focus({ preventScroll: true });
 }
 
 function closeForm() {
@@ -6666,7 +6684,7 @@ function closeForm() {
 
 // The cover only changes when its picture does, and a new picture fades in
 // once it has loaded, so nothing pops while the title is being typed.
-function showCover(status, searching = false) {
+function showCover(status, searching = false, instant = false) {
   const preview = $("cover-preview");
   const url = form.cover;
   if (preview.dataset.url !== String(url)) {
@@ -6674,7 +6692,7 @@ function showCover(status, searching = false) {
     fresh.id = "cover-preview";
     fresh.dataset.url = String(url);
     const img = fresh.querySelector("img");
-    if (img) {
+    if (img && !instant) {
       fresh.classList.add("fading");
       const shown = () => fresh.classList.add("loaded");
       if (img.complete && img.naturalWidth) requestAnimationFrame(shown);

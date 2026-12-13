@@ -1805,7 +1805,7 @@ html.theme-fade::view-transition-new(root) {
 /* The cover that flies between a card and a screen: a copy of the screen's own cover, laid out where that one sits. */
 .cover-flight { position: fixed; margin: 0; pointer-events: none; transform-origin: 0 0; z-index: 1; }
 /* While it flies, the covers at both ends sit out, so there is only ever one. */
-.cover-flying .book-reading .cover, .cover-flying .meeting .cover:not(.cover-flight) { visibility: hidden; }
+.cover-flying .book-reading .cover, .cover-flying .meeting .cover:not(.cover-flight), .cover-flying .form-card .cover { visibility: hidden; }
 .meeting-body :focus-visible { outline: 2px solid var(--m-gold); outline-offset: 2px; }
 .mt-top { display: flex; align-items: center; justify-content: space-between; padding: max(10px, env(safe-area-inset-top)) 8px 0; }
 .mt-back {
