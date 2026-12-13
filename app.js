@@ -1338,6 +1338,9 @@ function meetTrack(book) {
 // pages and its ask. It opens on the meeting coming up. Looking back is rare,
 // so the card itself stays still and carries no controls.
 const MEET_EASE = "cubic-bezier(0.33, 0, 0.2, 1)";
+// Extra rows under a meeting's details. Each entry gets (meeting, index) and
+// returns a node or null; they're drawn in this order, before Change.
+const meetDetailExtras = [];
 function meetingsSection(book) {
   const list = state.meetings;
   const plan = isModerator() && state.canWrite;
@@ -1392,6 +1395,7 @@ function meetingsSection(book) {
     askLine(m, { counts: true }),
     act,
     reveal,
+    ...meetDetailExtras.map((extra) => extra(m, sel)),
     plan ? el("button", { class: "btn btn-quiet btn-sm meet-change", type: "button", "data-key": "meet-change",
       onclick: () => showMeetView({ kind: "plan", id: m.id }) }, "Change") : null,
   );
@@ -1470,29 +1474,33 @@ async function loadMeetMembers() {
   return meetMembers;
 }
 
-// Plan a meeting, or change one. From starts where the last meeting ended, and
-// a new meeting lands two weeks after the last, at the same time.
+// What the plan screen starts with: the meeting being changed, or a new one
+// that picks up where the last left off (From after the last To, two weeks on).
+function planDefaults(book, editing) {
+  const list = state.meetings;
+  const last = list[list.length - 1];
+  let when;
+  if (editing) when = new Date(editing.meets_at);
+  else if (last) when = new Date(new Date(last.meets_at).getTime() + 14 * 86400000);
+  else { when = new Date(); when.setDate(when.getDate() + 14); when.setHours(19, 0, 0, 0); }
+  const src = editing || {};
+  return {
+    when: localInput(when),
+    unit: src.unit || last?.unit || "pages",
+    from: editing ? meetFrom(editing, list.indexOf(editing), list) : last ? last.to_n + 1 : 1,
+    to: src.to_n ?? "",
+    ask: src.ask || "none",
+    member: src.ask_member || null,
+    text: src.ask_text || "",
+  };
+}
+
+// Plan a meeting, or change one.
 function renderPlanSheet(book, view) {
   const list = state.meetings;
   const editing = view.id ? list.find((m) => m.id === view.id) : null;
   if (view.id && !editing) { backToMeetings(); return; }
-  const last = list[list.length - 1];
-  if (!view.draft) {
-    let when;
-    if (editing) when = new Date(editing.meets_at);
-    else if (last) when = new Date(new Date(last.meets_at).getTime() + 14 * 86400000);
-    else { when = new Date(); when.setDate(when.getDate() + 14); when.setHours(19, 0, 0, 0); }
-    const src = editing || {};
-    view.draft = {
-      when: localInput(when),
-      unit: src.unit || last?.unit || "pages",
-      from: editing ? meetFrom(editing, list.indexOf(editing), list) : last ? last.to_n + 1 : 1,
-      to: src.to_n ?? "",
-      ask: src.ask || "none",
-      member: src.ask_member || null,
-      text: src.ask_text || "",
-    };
-  }
+  if (!view.draft) view.draft = planDefaults(book, editing);
   const d = view.draft;
   view.typing = true;
   const msg = el("p", { class: "field-error meet-msg", role: "status", text: view.error || "" });
