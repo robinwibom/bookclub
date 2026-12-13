@@ -427,12 +427,21 @@ function renderTopbar() {
   if (!show) return;
   const list = myRanking();
   const need = needed();
-  $("topbar-slots").replaceChildren(...[0, 1, 2].map((i) => {
+  // A slot that holds the same book as before stays the same element: redrawing the
+  // bar for a change elsewhere must not blink the covers in it.
+  const slots = $("topbar-slots");
+  const next = [0, 1, 2].map((i) => {
     const book = state.books.find((b) => b.id === list[i]);
-    return el("span", { class: "mini-slot" + (book ? " filled" : "") },
+    const sig = book ? `${book.id}|${book.cover_url}|${book.title}` : "";
+    const kept = slots.children[i];
+    if (kept && kept.dataset.sig === sig) return kept;
+    const node = el("span", { class: "mini-slot" + (book ? " filled" : ""), "data-sig": sig },
       book ? coverNode(book.cover_url, book.title, "cover cover-mini", `mini-${book.id}`) : null,
       el("span", { class: "mini-num", text: String(i + 1) }));
-  }));
+    return node;
+  });
+  if (slots.children.length !== 3) slots.replaceChildren(...next);
+  else next.forEach((node, i) => { if (slots.children[i] !== node) slots.children[i].replaceWith(node); });
   const left = need - list.length;
   $("topbar-sub").textContent = !state.member ? "Rank your three favourites"
     : left > 0 ? `Pick ${left} more` : "Done. Drag to reorder";
@@ -2423,6 +2432,30 @@ let lastSavedRanking = null;
 // blur); it catches up as the sheet starts to close.
 let pageStale = false;
 
+// What changed behind the Top 3 sheet is your list, so only the places that show
+// it are touched: the bar, and the number on each card. Nothing else is redrawn.
+function renderRankBehind() {
+  pageStale = false;
+  const { rankOf } = tallies();
+  renderTopbar();
+  for (const node of $("board").children) {
+    const book = state.books.find((b) => b.id === node.dataset.id);
+    if (!book) continue;
+    const rank = rankOf.get(book.id) || 0;
+    const count = node.querySelector(".count");
+    if (!count) continue;
+    const changed = (prevCounts.get(book.id) || 0) !== rank;
+    syncRank(node, book, rank);
+    if (changed && !reduceMotion.matches) {
+      count.animate(
+        [{ opacity: 0, filter: "blur(2px)", transform: "translateY(3px)" }, { opacity: 1, filter: "blur(0)", transform: "none" }],
+        { duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" },
+      );
+    }
+  }
+  prevCounts = rankOf;
+}
+
 function setRanking(list, { announce } = {}) {
   if (lastSavedRanking === null) lastSavedRanking = [...state.ranking];
   state.ranking = list;
@@ -2611,7 +2644,7 @@ const rankSheetEl = byId("rank-sheet");
 const rankSheet = bottomSheet(rankSheetEl, "rank-grip", "rank-close", () => {
   byId("topbar-btn").focus({ preventScroll: true });
 }, () => {
-  if (pageStale) render(); // the board and the bar catch up while the sheet slides away
+  if (pageStale) renderRankBehind(); // the board and the bar catch up while the sheet slides away
 });
 
 function openRankSheet() {
@@ -3146,12 +3179,18 @@ function renderHome() {
 
 /* The club's banner, folding into a slim strip as you scroll */
 
+let drawnClubLook = null;
 function renderClubHead() {
   const c = state.club;
   if (!c) return;
-  clubHead.style.setProperty("--club", clubColour(c));
-  byId("club-banner").replaceChildren(bannerArt(c));
-  byId("club-badge").replaceWith(Object.assign(clubBadge(c, 48, "club-badge ringed"), { id: "club-badge" }));
+  // The banner and badge are pictures: only draw them again when the club's look changed.
+  const look = JSON.stringify(c);
+  if (look !== drawnClubLook) {
+    drawnClubLook = look;
+    clubHead.style.setProperty("--club", clubColour(c));
+    byId("club-banner").replaceChildren(bannerArt(c));
+    byId("club-badge").replaceWith(Object.assign(clubBadge(c, 48, "club-badge ringed"), { id: "club-badge" }));
+  }
   $("site-name").textContent = c.name;
   byId("club-name-small").textContent = c.name;
   byId("club-meta").textContent = memberLine(c.members || 0);
@@ -3252,6 +3291,7 @@ function clearClub() {
   freshSeen = false;
   coverKeep.clear();
   cardCache.clear();
+  drawnClubLook = null;
   state.books = [];
   state.marks = [];
   state.member = null;
