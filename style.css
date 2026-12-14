@@ -922,7 +922,9 @@ input.flag { outline: 2px solid var(--flag-base); outline-offset: 0; animation: 
 .sheet-grip { padding: 10px 0 4px; display: flex; justify-content: center; touch-action: none; cursor: grab; }
 .sheet-handle { width: 64px; height: 28px; padding: 0; border: 0; background: transparent; cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .sheet-handle span { width: 40px; height: 5px; border-radius: 999px; background: var(--line); }
-.sheet-body { padding: 6px 22px max(26px, env(safe-area-inset-bottom)); overflow-y: auto; }
+.sheet-body { padding: 6px 22px max(26px, env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; }
+/* A sheet holds the finger: with one open, the page behind doesn't scroll or stretch. */
+@media (max-width: 719px) { html:has(dialog[open]) { overflow: hidden; } }
 .sheet-head { display: flex; gap: 18px; align-items: flex-start; }
 /* Beats the small-screen .cover-lg size, so the glass label always fits. */
 .sheet-head .cover.sheet-cover { width: 112px; height: 168px; }
