@@ -22,6 +22,7 @@ const state = {
   adminUntil: 0,       // until when the Admin screen stays open after the PIN was re-entered (ms)
   pinChecked: false,   // whether a temporary PIN has been looked for since this account appeared
   username: undefined, // your own username, loaded once for Profile (null: none yet)
+  stats: undefined,    // your reading stats for Profile (my_reading_stats); undefined: not loaded yet, null: not available
   profile: { colour: null, photo: null }, // your own avatar: a chosen colour (null: picked from your id) and a photo URL
   clubs: [],         // every club this account is in (my_clubs), with your name and role there
   club: null,        // the club open now, or null on Your clubs
@@ -5076,7 +5077,9 @@ function goTo(tab) {
 function openClub() {
   clearProfilePreview();
   setClubTab("profile");
+  if (state.stats === null) state.stats = undefined; // a failed ask is tried again
   renderProfile();
+  loadStats();
   clubSheet.show();
 }
 function openMenu() {
@@ -5305,6 +5308,7 @@ function renderProfile() {
 
   byId("club-body").replaceChildren(...[
     el("div", { class: "profile-hero" }),
+    statsSection(),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "Colour" }),
       colourPicker(state.profile.colour === "none" ? null : personColour(accountPerson()), (c) => pickProfileColour(c ?? "none"), { none: true })),
@@ -5321,6 +5325,64 @@ function renderProfile() {
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "log-out", onclick: logOut }, "Log out")),
   ].filter(Boolean));
   paintProfileHero();
+}
+
+// Your reading, under your photo: what the books you read with your clubs add up to.
+// my_reading_stats counts a book only when its club finished it after you joined, so
+// joining a club never adds the books it read before you (supabase/2026-12-14-reading-stats.sql).
+// Only you see it: the stars in it are your private ratings.
+let statsLoading = false;
+function loadStats() {
+  if (statsLoading || !state.account) return;
+  statsLoading = true;
+  db.rpc("my_reading_stats").then(({ data, error }) => {
+    statsLoading = false;
+    const first = state.stats === undefined;
+    state.stats = error || !data ? (first ? null : state.stats) : data;
+    if (clubTab !== "profile" || state.club) return;
+    const old = byId("club-body")?.querySelector(".profile-stats");
+    if (old) old.replaceWith(statsSection(first));
+  });
+}
+
+function statsSection(fadeIn = false) {
+  const s = state.stats;
+  const root = el("div", { class: "profile-stats" });
+  if (s === null) return root; // not available yet (the database hasn't got it): leave the section out
+  const loaded = s !== undefined;
+  const num = (n) => (loaded ? Number(n).toLocaleString("en-GB") : "–");
+  const tile = (value, label, sub, icon) => el("div", { class: "stat" },
+    el("span", { class: "stat-n" }, icon || null, el("span", { text: value })),
+    el("span", { class: "stat-l", text: label }),
+    sub ? el("span", { class: "stat-sub", text: sub }) : null);
+  const avg = loaded && s.average != null ? oneDecimal(s.average) : "–";
+  const tiles = el("div", { class: "stat-grid" },
+    tile(num(s?.books_read), "Books read"),
+    tile(num(s?.pages_read), "Pages read"),
+    tile(avg, "Average stars", loaded ? (s.rated ? `from ${countText(s.rated, "rating")}` : "No ratings yet") : " ", avg === "–" ? null : starGlyph()),
+    tile(num(s?.suggestions_read), "Your suggestions", loaded ? "read by your clubs" : " "));
+  root.append(el("span", { class: "member-label", text: "Your reading" }), tiles);
+  if (loaded && !s.books_read) {
+    root.append(el("p", { class: "stat-note", text: "Books your clubs finish while you're a member add up here." }));
+  }
+  const f = loaded ? s.favourite : null;
+  if (f) {
+    root.append(el("div", { class: "stat-top" },
+      coverNode(f.cover_url, f.title, "cover cover-stat"),
+      el("div", { class: "stat-top-text" },
+        el("span", { class: "stat-l", text: "Top rated" }),
+        el("span", { class: "stat-top-title", text: f.title }),
+        f.author ? el("span", { class: "stat-sub", text: f.author }) : null,
+        el("span", { class: "stat-top-score" }, starGlyph(),
+          el("span", { text: `${scoreText(Number(f.score))} · ${f.club}` })))));
+  }
+  if (loaded && s.clubs.length > 1) {
+    root.append(el("span", { class: "stat-l stat-clubs-head", text: "Books read, by club" }));
+    root.append(el("ul", { class: "stat-clubs", "aria-label": "Books read by club" },
+      ...s.clubs.map((c) => el("li", {}, el("span", { class: "stat-club-name", text: c.name }), el("span", { class: "stat-club-n", text: num(c.books) })))));
+  }
+  if (fadeIn && !reduceMotion.matches) root.animate({ opacity: [0.35, 1] }, { duration: 220, easing: "ease-out" });
+  return root;
 }
 
 // Delete my account: says what goes, asks for the PIN, then removes everything.
@@ -5530,6 +5592,7 @@ async function logOut() {
   clubSheet.close();
   state.account = null;
   state.username = undefined;
+  state.stats = undefined;
   state.isAdmin = undefined;
   deleteOpen = false;
   state.adminUntil = 0;
