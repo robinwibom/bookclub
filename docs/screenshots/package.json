@@ -1,0 +1,7 @@
+{
+  "name": "next-read-screenshots",
+  "private": true,
+  "description": "Builds the README screenshots from a local copy of the database. Not part of the site.",
+  "dependencies": { "pg": "^8.13.0" },
+  "devDependencies": { "playwright": "^1.50.0" }
+}

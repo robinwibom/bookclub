@@ -96,6 +96,10 @@ supabase stop --no-backup        # throws the copy away
 
 The numbers should match the live database (Table Editor shows them). If `psql` stops with an error, read it before trying again; Supabase's [restore guide](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore) lists the usual ones (a missing extension, an Auth version that differs). Restoring into the live project is a different, rarer job: do it only after a disaster, into a new project, following that guide, and then the list above.
 
+## README screenshots
+
+The pictures in the README are taken from a made-up world in a local copy of the database, never from the live project. `docs/screenshots/README.md` says how to redo them after a change to how the app looks.
+
 ## Publishing a change
 
 Deploy an Edge Function together with `supabase/functions/_shared/`, which both functions import.
