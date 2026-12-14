@@ -2081,7 +2081,7 @@ html.theme-fade::view-transition-new(root) {
 .meet-count { font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .meet-icon.closing { transform: rotate(180deg); }
 
-/* ---------- clubs: Your clubs, the club banner, create and join ---------- */
+/* ---------- clubs: Your clubs, the club banner, start and join ---------- */
 
 /* A club's own colour, set per club. Text on it is always white or cream. */
 .club-hero, .club-tile, .invite-tile, .club-badge, .swatch, .symbol-pick { --club: #7a3e22; }
@@ -2266,7 +2266,7 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .club-menu-btn svg { translate: -4.5px 0; }
 .club-hero[hidden] ~ .glyph-btn, .club-hero[hidden] .glyph-btn { display: none; }
 
-/* The club menu and the Create or join sheet: rows with a round icon. */
+/* The club menu and the Start or join sheet: rows with a round icon. */
 .club-nav-icon {
   flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-right: 14px;
   border-radius: 50%; background: var(--line); color: var(--ink);
@@ -2274,7 +2274,7 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .club-nav-text { flex: 1; }
 .club-name-field { margin-top: 22px; }
 
-/* Create, join, invite */
+/* Start, join, invite */
 .join-body { display: flex; flex-direction: column; gap: 14px; }
 .invite-tile { cursor: default; height: 112px; }
 .create-name { display: flex; align-items: flex-end; gap: 12px; }

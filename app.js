@@ -4210,7 +4210,7 @@ function renderHome() {
   const items = state.clubs.map(clubTile);
   if (signedIn) {
     items.push(el("button", { class: "club-cta", type: "button", "data-key": "club-start", onclick: openStart },
-      svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Create or join a club" })));
+      svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Start or join a club" })));
   } else {
     // No account on this browser yet: say what this is, then come in with a code, start a club, or sign in.
     items.push(welcomeHello());
@@ -4535,7 +4535,7 @@ async function route({ push = false } = {}) {
 }
 addEventListener("popstate", () => route());
 
-/* Create or join (the button under your clubs) */
+/* Start or join (the button under your clubs) */
 
 const startSheet = bottomSheet(byId("start"), "start-grip", "start-close", () => byId("club-list").querySelector(".club-cta")?.focus({ preventScroll: true }));
 function openStart() { startSheet.show(); }
@@ -4651,8 +4651,8 @@ function renderFlow() {
     ok.textContent = "Continue";
     body.replaceChildren(field("Username", usernameInput("join-username")), field("4-digit PIN", pinInput("join-pin")));
   } else if (f.mode === "create") {
-    title.textContent = "Start a club";
-    ok.textContent = "Create";
+    title.textContent = "Start a new club";
+    ok.textContent = "Start";
     const preview = el("span", { class: "create-badge" });
     const paint = () => preview.replaceChildren(clubBadge({ colour: f.colour, symbol: f.symbol }, 44, "club-badge"));
     paint();
