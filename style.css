@@ -996,7 +996,7 @@ input.flag { outline: 2px solid var(--flag-base); outline-offset: 0; animation: 
 .choose-card[aria-disabled="true"] { cursor: default; color: var(--ink-3); }
 .picker { width: min(520px, calc(100vw - 32px)); }
 .picker h2 { margin-bottom: 14px; }
-.picker-list { display: flex; flex-direction: column; gap: 6px; max-height: min(52vh, 440px); overflow-y: auto; margin: 0 -6px; padding: 2px 6px; }
+.picker-list { display: flex; flex-direction: column; gap: 6px; max-height: min(52vh, 440px); overflow-y: auto; overflow-x: hidden; margin: 0 -6px; padding: 2px 6px; }
 .pick {
   display: flex; flex-direction: row; align-items: center; gap: 12px; padding: 8px 10px;
   border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
@@ -1005,7 +1005,9 @@ input.flag { outline: 2px solid var(--flag-base); outline-offset: 0; animation: 
 }
 /* The radio is hidden inside its row. Positioned against the dialog instead, the
    off-screen ones stretched the dialog's own scroll area and it scrolled away. */
-.pick input { position: absolute; opacity: 0; pointer-events: none; }
+/* Sized down too: the global input rule makes it 100% wide plus padding, and that
+   invisible box poked past the list and gave it a sideways scrollbar. */
+.pick input { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; margin: 0; opacity: 0; pointer-events: none; }
 .pick:has(input:checked) { border-color: var(--star); background: var(--star-soft); }
 .pick:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .pick-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
