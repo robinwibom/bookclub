@@ -3,7 +3,8 @@ import { CONFIG } from "./config.js";
 
 // How many places a list has, and the other settings a club's organisers choose (Club settings).
 // Clubs saved before the settings existed have none: they read as the old fixed rules.
-const topN = () => state.club?.top_n || 3;
+// `places` is what is in use now: the choice (`top_n`) when the club has room for five, otherwise three.
+const topN = () => state.club?.places || 3;
 const topWord = () => `top ${topN()}`;
 const topCount = () => (topN() === 5 ? "five" : "three");
 const maxSuggestions = () => state.club?.max_suggestions || 1;
@@ -270,6 +271,7 @@ async function load() {
   if (changed) render();
   // The rating prompt waits for the fresh answer, so it never rests on the last copy.
   if (changed || !freshSeen) maybePromptRating();
+  maybeAskTrim();
   freshSeen = true;
 }
 let freshSeen = false; // this club's fresh data has arrived at least once
@@ -356,6 +358,44 @@ const suggestionsUsedUp = () => mySuggestions().length >= maxSuggestions();
 const suggestionLimitText = () => (maxSuggestions() === 1
   ? "You've already suggested a book. Remove it to suggest another."
   : `You've already suggested ${SUGGESTION_WORDS[maxSuggestions()].toLowerCase()} books. Remove one to suggest another.`);
+/* Fewer suggestions each than you have: the club's organiser lowered the number. You are asked which of
+   yours to remove, one at a time, until you are back within it. Nothing is removed for you. "Not now"
+   closes it until the page is opened again (or the number changes). */
+const trimEl = byId("trim");
+const trimmedLater = new Set();
+const trimKey = () => `${clubId()}:${maxSuggestions()}`;
+let trimAutoClosed = false;
+const excessSuggestions = () => Math.max(0, mySuggestions().length - maxSuggestions());
+function maybeAskTrim() {
+  if (!state.canWrite || !state.member || !state.club) return;
+  if (excessSuggestions() === 0) {
+    if (trimEl.open) { trimAutoClosed = true; trimEl.close(); }
+    return;
+  }
+  if (trimEl.open) { renderTrim(); return; }
+  // Waits for a quiet moment: another dialog or sheet being open comes first.
+  if (trimmedLater.has(trimKey()) || document.querySelector("dialog[open]")) return;
+  renderTrim();
+  trimEl.returnValue = "";
+  trimEl.showModal();
+}
+function renderTrim() {
+  const over = excessSuggestions();
+  const most = maxSuggestions();
+  byId("trim-text").textContent = `${state.club.name} now allows ${most === 1 ? "one suggestion" : `${most} suggestions`} each, and you have ${mySuggestions().length}. Remove ${over === 1 ? "one" : over} to get back within it.`;
+  byId("trim-list").replaceChildren(...mySuggestions().map((book) =>
+    el("li", { class: "pool-row" },
+      coverNode(book.cover_url, book.title, "cover cover-sm", `trim-${book.id}`),
+      el("span", { class: "slot-text" },
+        el("span", { class: "slot-title", text: book.title }),
+        book.author ? el("span", { class: "slot-author", text: book.author }) : null),
+      el("button", { class: "btn btn-sm trim-remove", type: "button", "data-key": `trim-${book.id}`, "aria-label": `Remove ${book.title}`,
+        onclick: async (e) => { e.currentTarget.disabled = true; await removeBook(book); maybeAskTrim(); } }, "Remove"))));
+}
+trimEl.addEventListener("close", () => {
+  if (!trimAutoClosed) trimmedLater.add(trimKey());
+  trimAutoClosed = false;
+});
 const SUGGESTION_WORDS = ["", "One", "Two", "Three", "Four", "Five"];
 // Suggestions you can put in your top 3: everyone's but your own.
 const rankable = () => suggestions().filter((b) => !isMine(b));
@@ -3365,7 +3405,7 @@ const candidateScore = (score) => (score == null ? "–" : String(score));
 // everyone's top 3, the leader preselected. Nothing happens until "Start reading".
 async function openPicker() {
   const { readers } = tallies();
-  const { data, error } = await db.rpc(isOrganiser() ? "organiser_results" : "club_results", { p_club: clubId() });
+  const { data, error } = await db.rpc("club_results", { p_club: clubId() });
   if (error) { toast("Couldn't load the results. Try again."); return; }
   // The results come in score order (ties go to more first picks); books they
   // don't know yet go last, newest first.
@@ -4580,6 +4620,7 @@ function clearClub() {
   meetMembers = null;
   invited = null;
   for (const s of [sheet, rankSheet, resultsSheet, statsSheet, clubSheet]) if (s.open) s.close();
+  if (trimEl.open) { trimAutoClosed = true; trimEl.close(); }
 }
 
 const endClubLink = () => document.documentElement.classList.remove("club-link");
@@ -4685,7 +4726,7 @@ findInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTim
 
 const findSub = (c) => [memberLine(c.members || 0), c.reading?.title ? `Reading ${c.reading.title}` : null].filter(Boolean).join(" · ");
 function findTile(c) {
-  return el("button", { class: "club-tile", type: "button", "data-key": `find-${c.slug}`, style: `--club: ${clubColour(c)}`,
+  const tile = el("button", { class: "club-tile", type: "button", "data-key": `find-${c.slug}`, style: `--club: ${clubColour(c)}`,
     onclick: () => { findSheet.close(); openJoinFlow("invite", { code: c.code }); } },
     bannerArt(c, 64),
     el("span", { class: "club-tile-text" },
@@ -4694,6 +4735,8 @@ function findTile(c) {
         el("span", { class: "club-tile-name", text: c.name }),
         el("span", { class: "club-tile-sub", text: c.member ? `You're in · ${findSub(c)}` : findSub(c) })),
       chevronIcon()));
+  // The club's own words about itself sit under its tile, when it wrote any.
+  return el("div", { class: "find-item" }, tile, c.description ? el("p", { class: "find-about", text: c.description }) : null);
 }
 async function searchClubs() {
   const seq = ++findSeq;
@@ -4869,11 +4912,12 @@ function renderFlow() {
         el("span", { class: "club-tile-words" },
           el("span", { class: "club-tile-name", text: p.name }),
           el("span", { class: "club-tile-sub", text: clubSub(p) }))));
+    const about = p.description ? el("p", { class: "invite-about", text: p.description }) : null;
     body.replaceChildren(...(first ? [
       el("p", { class: "join-lede", text: "Let's create your account" }),
       field("Username", usernameInput("join-username")),
       field("4-digit PIN", pinInput("join-pin")),
-      tile,
+      tile, about,
       // Not the point of this screen, so it stays quiet. Typing an existing username and its PIN above also works.
       el("p", { class: "join-alt" }, "Already have an account? ",
         el("button", { class: "link-underlined", type: "button", "data-key": "join-signin", onclick: () => {
@@ -4881,7 +4925,7 @@ function renderFlow() {
           renderFlow();
           joinEl.querySelector("input")?.focus();
         } }, "Sign in")),
-    ] : [tile, !p.member ? field("Your name", nameInput("join-name", p.my_name || "")) : null].filter(Boolean)));
+    ].filter(Boolean) : [tile, about, !p.member ? field("Your name", nameInput("join-name", p.my_name || "")) : null].filter(Boolean)));
 
   } else if (f.mode === "profile") {
     // Step one of starting a club: who you are. The club comes next.
@@ -5213,8 +5257,8 @@ const resultsSheet = bottomSheet(byId("results"), "results-grip", "results-close
 const ORD = ["", "1st", "2nd", "3rd", "4th", "5th"];
 
 async function openResults() {
-  // Members see scores only, unless the club shows people's lists (Club settings). Organisers always see who picked what.
-  const { data, error } = await db.rpc(isOrganiser() ? "organiser_results" : "club_results", { p_club: clubId() });
+  // Members see scores only, unless the club shows people's lists (Club settings). Organisers and moderators always see who picked what.
+  const { data, error } = await db.rpc("club_results", { p_club: clubId() });
   if (error) { toast("Couldn't load the top candidates."); return; }
   renderLeaderboard(data || {});
   resultsSheet.show();
@@ -6165,8 +6209,8 @@ async function renderInvite() {
 /* Club settings: name, colour, badge and banner (people who manage the club) */
 
 let clubDraft = null;
-const RULE_KEYS = ["max_suggestions", "show_suggester", "show_top3", "top_n", "is_public"];
-const RULE_DEFAULTS = { max_suggestions: 1, show_suggester: false, show_top3: false, top_n: 3, is_public: false };
+const RULE_KEYS = ["max_suggestions", "show_suggester", "show_top3", "top_n", "is_public", "description"];
+const RULE_DEFAULTS = { max_suggestions: 1, show_suggester: false, show_top3: false, top_n: 3, is_public: false, description: "" };
 const SETTING_KEYS = ["name", "colour", "badge", "symbol", "badge_url", "banner", "banner_url", ...RULE_KEYS];
 const savedSetting = (k) => state.club[k] ?? RULE_DEFAULTS[k] ?? null;
 const settingsOpen = () => clubSheet.open && (clubTab === "settings" || clubTab === "crop");
@@ -6273,11 +6317,11 @@ function renderSettings() {
     save.disabled = true;
     const { data, error } = await db.rpc("update_club", { p_club: c.id, p_name: d.name, p_colour: d.colour, p_badge: d.badge,
       p_symbol: d.symbol, p_badge_url: d.badge_url || null, p_banner: d.banner, p_banner_url: d.banner_url || null,
-      p_max_suggestions: d.max_suggestions, p_show_suggester: d.show_suggester, p_show_top3: d.show_top3, p_top_n: d.top_n, p_public: d.is_public });
+      p_max_suggestions: d.max_suggestions, p_show_suggester: d.show_suggester, p_show_top3: d.show_top3, p_top_n: d.top_n, p_public: d.is_public, p_description: d.description.trim() });
     if (error || !data?.ok) {
       save.disabled = false;
       say(msg, data?.error === "BAD_NAME" ? "Club names can be up to 40 characters."
-        : data?.error === "TOP5_NEEDS_ROOM" ? "Top 5 needs room for more than 5 suggestions. Raise how many each person can suggest."
+        : data?.error === "BAD_DESCRIPTION" ? "The description can be up to 300 characters."
         : "Couldn't save. Try again.", true);
       return false;
     }
@@ -6286,6 +6330,7 @@ function renderSettings() {
     const stale = [...new Set([c.badge_url, c.banner_url].map(clubPhotoPath).concat(d.uploaded))].filter((x) => x && !kept.includes(x));
     if (stale.length) db.storage.from("club-photos").remove(stale);
     d.uploaded = [];
+    d.description = d.description.trim();
     Object.assign(state.club, { name: d.name.trim(), colour: d.colour, badge: d.badge, symbol: d.symbol, badge_url: d.badge_url, banner: d.banner, banner_url: d.banner_url },
       Object.fromEntries(RULE_KEYS.map((k) => [k, d[k]])));
     renderClubHead();
@@ -6310,7 +6355,7 @@ function renderSettings() {
     el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Banner" }),
       seg("banner", [["covers", "Covers"], ["photo", "Photo"]]),
       d.banner === "photo" ? photoPanel("banner") : null),
-    ...rulesBlock(d, c, renderSettings),
+    ...rulesBlock(d, renderSettings, sync),
     foot,
   );
   sync();
@@ -6319,44 +6364,40 @@ function renderSettings() {
 /* The club's rules, in Club settings: how many suggestions each, who sees names and lists, how many
    places a list has, and whether the club can be found. Each is a row of choices like Symbol/Photo. */
 
-// Top 5 only makes sense where there can be more than 5 open suggestions. A club that already has it
-// keeps it, unless the suggestions each go down (the database says the same).
-const topFiveRoom = (d, c) => (c.members || 0) * d.max_suggestions > 5
-  || (savedSetting("top_n") === 5 && d.max_suggestions >= savedSetting("max_suggestions"));
-
-function rulesBlock(d, c, redraw) {
-  const choice = (key, options, { disabled = () => false, then = null } = {}) =>
+function rulesBlock(d, redraw, sync) {
+  const choice = (key, options) =>
     el("div", { class: "seg rule-seg", role: "group", style: `--n: ${options.length}` }, ...options.map(([v, label]) =>
-      el("button", { type: "button", "aria-pressed": String(d[key] === v), "aria-disabled": disabled(v) ? "true" : null, "data-key": `${key}-${v}`,
+      el("button", { type: "button", "aria-pressed": String(d[key] === v), "data-key": `${key}-${v}`,
         onclick: () => {
-          if (disabled(v)) return;
           d[key] = v;
-          then?.(v);
           redraw();
           byId("club-body").querySelector(`[data-key="${key}-${v}"]`)?.focus({ preventScroll: true });
         } }, label)));
   const field = (label, control, hint) => el("div", { class: "member-field" },
     el("span", { class: "member-label", text: label }), control,
     hint ? el("p", { class: "rule-hint", text: hint }) : null);
-  if (d.top_n === 5 && !topFiveRoom(d, c)) d.top_n = 3;
   const each = d.max_suggestions;
+  const about = el("textarea", { id: "settings-about", maxlength: "300", rows: "3", autocomplete: "off",
+    placeholder: "What you read, how you meet, who it's for" });
+  about.value = d.description; // a textarea's text is set as a property, not an attribute
+  about.addEventListener("input", () => { d.description = about.value; sync(); });
   return [
     el("h3", { class: "settings-heading", text: "Suggestions" }),
-    field("Each person can suggest", choice("max_suggestions", [1, 2, 3, 4, 5].map((n) => [n, String(n)])),
+    field("Each person can suggest", choice("max_suggestions", [1, 2, 3].map((n) => [n, String(n)])),
       each === 1 ? "One open book at a time. They can suggest another once it is read, started or removed."
-        : `Up to ${each} open books at a time each. Anyone with more than that keeps what they have.`),
+        : `Up to ${each} open books at a time each. Anyone who has more is asked to remove some.`),
     field("Who suggested a book", choice("show_suggester", [[false, "Hidden"], [true, "Shown"]]),
       d.show_suggester ? "Each suggestion says who suggested it." : "Suggestions don't say who suggested them. Organisers can still see it in History."),
-    field("Everyone's picks", choice("show_top3", [[false, "Organisers only"], [true, "Everyone"]]),
-      d.show_top3 ? "Top candidates shows everyone who put which book where." : "Everyone else sees only the scores in Top candidates."),
-    field("Picks each", choice("top_n", [[3, "Top 3"], [5, "Top 5"]], { disabled: (v) => v === 5 && !topFiveRoom(d, c) }),
-      d.top_n === 5 ? "Places 1 and 2 score 10 and 8, and places 3 to 5 score 5 each. A list counts once it has 5 picks."
-        : topFiveRoom(d, c) ? "Places 1, 2 and 3 score 10, 8 and 5."
-        : `Top 5 needs room for more than 5 suggestions. ${c.members === 1 ? "With 1 member" : `With ${c.members} members`} at ${each} each there is room for ${(c.members || 0) * each}.`),
+    field("Everyone's picks", choice("show_top3", [[false, "Hidden"], [true, "Shown"]]),
+      d.show_top3 ? "Top candidates shows everyone who put which book where."
+        : "Organisers and moderators can still see who picked what. Everyone else sees only the scores in Top candidates."),
+    field("Picks each", choice("top_n", [[3, "Top 3"], [5, "Top 5"]]),
+      d.top_n === 5 ? "Places 1 and 2 score 10 and 8, and places 3 to 5 score 5 each." : "Places 1, 2 and 3 score 10, 8 and 5."),
     el("h3", { class: "settings-heading", text: "Finding the club" }),
     field("Who can find this club", choice("is_public", [[false, "Private"], [true, "Public"]]),
       d.is_public ? "The club shows up when people search for a club, and anyone who finds it can join."
         : "Only people with your invite link or code can join. The club doesn't show up in search."),
+    field("About the club", about, "Shown to people who find the club in search, and on its invite page. Optional."),
   ];
 }
 

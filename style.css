@@ -2639,3 +2639,11 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .find-note { margin: 0 0 10px; min-height: 20px; font-size: 14px; line-height: 20px; color: var(--ink-3); }
 .find-results { display: flex; flex-direction: column; gap: 10px; padding-bottom: 8px; }
 .find-sheet { height: min(88dvh, 760px); }
+.find-item { display: flex; flex-direction: column; gap: 8px; }
+.find-about, .invite-about { margin: 0 4px; font-size: 14px; line-height: 1.45; color: var(--ink-2); overflow-wrap: anywhere; text-wrap: pretty; }
+.find-about { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.invite-about { margin: 10px 2px 0; }
+#settings-about { resize: vertical; min-height: 84px; font: inherit; }
+/* Remove a suggestion: your books, each with its own Remove. */
+.trim-list { list-style: none; margin: 14px 0 0; padding: 0; }
+.trim-remove { flex: none; margin-left: auto; }
