@@ -1,4 +1,4 @@
-# Next Read (bookclub)
+# Marlo (bookclub)
 
 ## Agent skills
 

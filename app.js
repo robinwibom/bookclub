@@ -1647,7 +1647,7 @@ function icsFile(items) {
   const list = state.meetings;
   const club = state.club;
   const url = `${location.origin}${location.pathname}?club=${encodeURIComponent(club.slug)}`;
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Next Read//Meetings//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Marlo//Meetings//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
   for (const { m, i } of items) {
     const start = new Date(m.meets_at);
     const range = meetRange(m, i, list).replace("–", "-");
