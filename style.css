@@ -1483,6 +1483,11 @@ html.theme-fade::view-transition-new(root) {
 
 .sort { position: relative; }
 .sort[hidden] { display: none; }
+/* Trophy shortcut to Top candidates. Looks like Sort (quiet, grey) and keeps a 44 px target. */
+.candidates-btn { position: relative; display: inline-grid; place-items: center; width: 32px; align-self: stretch; padding: 0; color: var(--ink-3); }
+.candidates-btn[hidden] { display: none; }
+.candidates-btn::before { content: ""; position: absolute; inset: -8px -4px; }
+@media (hover: hover) and (pointer: fine) { .candidates-btn:hover { color: var(--ink); background: var(--line); } }
 .sort-btn { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); margin-right: -8px; }
 .sort-caret {
   width: 6px; height: 6px; margin-top: -3px;

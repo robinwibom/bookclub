@@ -5121,7 +5121,13 @@ async function introFold() {
 
 /* ---------- results ---------- */
 
-const resultsSheet = bottomSheet(byId("results"), "results-grip", "results-close", () => byId("club-menu-btn").focus({ preventScroll: true }));
+// Focus goes back to whatever opened it: the shortcut by Suggestions, or ··· when it came from the menu.
+let resultsOpener = null;
+const resultsSheet = bottomSheet(byId("results"), "results-grip", "results-close", () => {
+  const back = resultsOpener?.isConnected && !resultsOpener.closest("[hidden]") ? resultsOpener : byId("club-menu-btn");
+  resultsOpener = null;
+  back.focus({ preventScroll: true });
+});
 
 const ORD = ["", "1st", "2nd", "3rd"];
 
@@ -7832,7 +7838,14 @@ const sortMenu = el("div", { class: "sort-menu", role: "menu", "aria-label": "So
     onclick: () => chooseSort(s.key),
   }, el("span", { text: s.label }), checkIcon())));
 const sortWrap = el("div", { class: "sort", hidden: true }, sortBtn, sortMenu);
-byId("board-tools").append(sortWrap);
+// A way to Top candidates without going through the menu: a trophy beside Sort, where the
+// suggestions it ranks are. Shown once there is something to rank.
+const candidatesBtn = el("button", {
+  class: "btn btn-quiet btn-sm candidates-btn", type: "button", hidden: true,
+  "aria-haspopup": "dialog", "aria-label": "Top candidates", title: "Top candidates",
+  onclick: () => { resultsOpener = candidatesBtn; openResults(); },
+}, svgIcon(ICONS.trophy, 18, 1.4));
+byId("board-tools").append(candidatesBtn, sortWrap);
 
 function syncSort() {
   const current = SORTS.find((s) => s.key === sortBy);
@@ -7873,7 +7886,7 @@ sortMenu.addEventListener("keydown", (e) => {
 document.addEventListener("pointerdown", (e) => { if (!sortWrap.contains(e.target)) closeSortMenu(false); });
 onKey("Escape", () => closeSortMenu());
 // Sorting one book is no sorting at all.
-afterRender.push(() => { sortWrap.hidden = suggestions().length < 2; });
+afterRender.push(() => { sortWrap.hidden = suggestions().length < 2; candidatesBtn.hidden = suggestions().length < 1; });
 
 /* ---------- start ---------- */
 
