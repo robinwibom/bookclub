@@ -24,6 +24,7 @@ const state = {
   username: undefined, // your own username, loaded once for Profile (null: none yet)
   stats: undefined,    // your reading stats for Profile (my_reading_stats); undefined: not loaded yet, null: not available
   profile: { colour: null, photo: null }, // your own avatar: a chosen colour (null: picked from your id) and a photo URL
+  tbr: null,         // your TBR list (null until it is loaded)
   clubs: [],         // every club this account is in (my_clubs), with your name and role there
   club: null,        // the club open now, or null on Your clubs
   member: null,      // { id, name, role, own_books } once this browser has a name
@@ -4195,6 +4196,7 @@ async function loadClubs() {
   if (error) throw error;
   rememberClubs(data);
   applyClubs(data);
+  if (state.account && state.tbr == null) loadTbr();
   // A temporary PIN from the admin has to be replaced, also when the page is reopened later.
   if (state.account && !state.pinChecked) {
     state.pinChecked = true;
@@ -4280,6 +4282,7 @@ function renderHome() {
   const focusKey = document.activeElement?.dataset?.key;
   const items = state.clubs.map(clubTile);
   if (signedIn) {
+    items.push(tbrTile());
     items.push(el("button", { class: "club-cta", type: "button", "data-key": "club-start", onclick: openStart },
       svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Start or join a club" })));
   } else {
@@ -5786,6 +5789,8 @@ async function logOut() {
   state.adminUntil = 0;
   state.pinChecked = false;
   state.profile = { colour: null, photo: null };
+  state.tbr = null;
+  tbrIds = "";
   state.clubs = [];
   goHome();
   toast("Logged out");
@@ -6874,6 +6879,7 @@ function refreshStatus() {
 function openForm(book = null, { fromScreen = false } = {}) {
   if (!state.canWrite) return;
   state.editingId = book ? book.id : null;
+  syncTbrPick();
   $("form-title").textContent = book ? "Edit book" : "Suggest a book";
   $("save-form").textContent = book ? "Save changes" : "Suggest";
   form.title.value = book?.title || "";
@@ -7363,6 +7369,397 @@ $("manual-entry").addEventListener("click", () => {
 });
 $("cancel-form").addEventListener("click", closeForm);
 onKey("Escape", () => { if (state.formOpen) closeForm(); });
+
+/* ---------- your TBR ---------- */
+
+// A list of books you want to read, kept on your account, so it follows you into every club.
+// It opens from Your clubs as a page of its own. Search for a book or paste a Goodreads or
+// Hardcover link to add it, or add one a club has suggested. Suggesting a book to a club
+// can start from it (Pick from my TBR). Only you can see it. `supabase/2026-12-14-tbr.sql`.
+const tbrEl = byId("tbr");
+const tbrBody = byId("tbr-body");
+const TBR_COLS = "id,title,author,pages,description,cover_url,link,hc_url,created_at";
+const tbrKey = (title, author) => `${plainTitle(title)}|${plainTitle(author || "")}`;
+const tbrHas = (book) => (state.tbr || []).some((b) => tbrKey(b.title, b.author) === tbrKey(book.title, book.author));
+const tbrCount = (n) => (n === 1 ? "1 book" : `${n.toLocaleString("en-US")} books`);
+
+// What the open page holds: its parts, what a search found, and the club suggestions on offer.
+let tbrUi = null;
+let tbrFound = null;     // null: nothing searched; else { busy, list, note }
+let tbrClubBooks = null; // suggestions in your clubs: { club, books } for each club
+let tbrFresh = new Set(); // ids that just joined the list, so they ease in
+let tbrSeq = 0;
+let tbrTimer = 0;
+let tbrIds = "";
+
+async function loadTbr() {
+  if (!state.account) return;
+  const { data, error } = await db.from("tbr_books").select(TBR_COLS).order("created_at", { ascending: false });
+  // Before the SQL has run (or offline) the list is simply not there.
+  if (error) return;
+  state.tbr = data;
+  tbrChanged();
+}
+
+// The list changed: the row on Your clubs, the page and the picker in the Suggest form follow.
+function tbrChanged() {
+  const ids = (state.tbr || []).map((b) => b.id).join();
+  if (ids !== tbrIds) {
+    tbrIds = ids;
+    if (!state.club && !homeEl.hidden) renderHome();
+  }
+  if (tbrEl.open) paintTbr();
+  syncTbrPick();
+}
+
+// The row on Your clubs.
+function tbrTile() {
+  const n = state.tbr?.length;
+  return el("button", { class: "tbr-row", type: "button", "data-key": "tbr-open", "aria-haspopup": "dialog", onclick: openTbr },
+    el("span", { class: "tbr-row-icon" }, svgIcon(SYMBOLS.bookmark, 18, 1.6, "", 24)),
+    el("span", { class: "tbr-row-text" },
+      el("b", { text: "To be read" }),
+      el("span", { text: n == null ? "Books you want to read" : n ? tbrCount(n) : "Books you want to read" })),
+    chevronIcon());
+}
+
+function openTbr() {
+  if (!state.account) return;
+  tbrFound = null;
+  tbrClubBooks = null;
+  tbrFresh = new Set();
+  clearTimeout(tbrTimer);
+  tbrSeq++;
+  tbrEl.classList.remove("closing");
+  buildTbr();
+  if (!tbrEl.open) tbrEl.showModal();
+  tbrBody.scrollTop = 0;
+  paintTbr();
+  loadTbr();
+  loadTbrClubBooks();
+}
+
+let tbrCloseTimer = 0;
+function closeTbr() {
+  if (!tbrEl.open || tbrEl.classList.contains("closing")) return;
+  tbrEl.classList.add("closing");
+  clearTimeout(tbrTimer);
+  tbrSeq++;
+  tbrCloseTimer = setTimeout(() => {
+    tbrEl.close();
+    tbrEl.classList.remove("closing");
+    tbrUi = null;
+    document.querySelector('[data-key="tbr-open"]')?.focus({ preventScroll: true });
+  }, reduceMotion.matches ? 150 : 200);
+}
+tbrEl.addEventListener("cancel", (e) => { e.preventDefault(); closeTbr(); });
+
+// The page's parts are built once per visit; searching and adding repaint only their own part,
+// so the field you are typing in is never replaced.
+function buildTbr() {
+  clearTimeout(tbrCloseTimer);
+  const input = el("input", { id: "tbr-search", class: "tbr-input", type: "text", enterkeyhint: "search", autocomplete: "off", autocapitalize: "off", spellcheck: "false",
+    maxlength: "300", placeholder: "Search by title or author, or paste a link", "aria-label": "Search for a book to add" });
+  input.addEventListener("input", onTbrSearch);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); onTbrSearch(); } });
+  tbrUi = {
+    input,
+    sub: el("p", { class: "tbr-sub" }),
+    msg: el("p", { class: "tbr-msg", role: "status", "aria-live": "polite" }),
+    found: el("div", { class: "tbr-found" }),
+    list: el("section", { class: "tbr-section", "aria-labelledby": "tbr-list-label" }),
+    clubs: el("div", { class: "tbr-clubs" }),
+  };
+  const back = el("button", { class: "mt-back", type: "button", "data-key": "tbr-back", onclick: closeTbr },
+    svgIcon(ICONS.back, 16, 1.7), el("span", { text: "Your clubs" }));
+  tbrBody.replaceChildren(
+    el("div", { class: "mt-top" }, back),
+    el("div", { class: "mt-main" },
+      el("div", { class: "tbr-hero" },
+        el("p", { class: "mt-label mt-gold", text: "Your list" }),
+        el("h1", { id: "tbr-title", class: "tbr-title", text: "To be read" }),
+        tbrUi.sub),
+      el("div", { class: "tbr-search" }, input, tbrUi.msg),
+      tbrUi.found,
+      tbrUi.list,
+      tbrUi.clubs));
+}
+
+// Everything the page shows that can change.
+function paintTbr() {
+  if (!tbrUi) return;
+  const list = state.tbr;
+  const focusKey = tbrBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
+  tbrUi.sub.textContent = list == null ? "" : list.length ? tbrCount(list.length) : "Nothing here yet";
+  paintTbrFound();
+  paintTbrList();
+  paintTbrClubs();
+  tbrFresh = new Set();
+  if (focusKey) tbrBody.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
+
+function tbrSays(text, isError = false) {
+  if (!tbrUi) return;
+  tbrUi.msg.textContent = text;
+  tbrUi.msg.classList.toggle("error", isError);
+}
+
+// One book on the page: a cover, what it is, and one action on the right.
+function tbrBookRow(book, action, { fresh = false } = {}) {
+  const sub = [book.author, pagesText(book.pages)].filter(Boolean).join(" · ");
+  return el("div", { class: "tbr-item" + (fresh ? " fresh" : ""), "data-id": book.id || null },
+    coverNode(book.cover_url, book.title, "cover cover-sm"),
+    el("div", { class: "tbr-item-text" },
+      el("span", { class: "tbr-item-title", text: book.title }),
+      sub ? el("span", { class: "tbr-item-sub", text: sub }) : null),
+    action);
+}
+
+// Add: the book goes on your list at once, and the page shows it there.
+function addButton(book, key) {
+  if (tbrHas(book)) {
+    return el("span", { class: "tbr-added" }, checkIcon(), el("span", { text: "On your list" }));
+  }
+  const b = mtButton("Add", { cls: "pri tbr-act", key, icon: svgIcon(ICONS.plus, 14, 1.8) });
+  b.addEventListener("click", () => addToTbr(book, b));
+  return b;
+}
+
+async function addToTbr(book, btn) {
+  btn.disabled = true;
+  tbrSays("");
+  const row = {
+    p_title: book.title.trim().slice(0, 200),
+    p_author: book.author?.trim().slice(0, 200) || null,
+    p_pages: Number.isInteger(book.pages) && book.pages >= 1 && book.pages <= 20000 ? book.pages : null,
+    p_description: book.description?.trim().slice(0, 5000) || null,
+    p_cover_url: isCoverUrl(book.cover_url) ? book.cover_url : null,
+    p_link: book.link && isHttps(book.link) && book.link.length <= 500 ? book.link : null,
+    p_hc_url: book.hc_url?.startsWith("https://hardcover.app/") && book.hc_url.length <= 500 ? book.hc_url : null,
+  };
+  const { data, error } = await db.rpc("add_to_tbr", row);
+  if (error || !data) {
+    btn.disabled = false;
+    tbrSays(String(error?.message || "").includes("TOO_MANY") ? "Your list is full: 500 books is the most." : "Couldn't add it. Try again.", true);
+    return;
+  }
+  state.tbr = [{ id: data, title: row.p_title, author: row.p_author, pages: row.p_pages, description: row.p_description,
+    cover_url: row.p_cover_url, link: row.p_link, hc_url: row.p_hc_url, created_at: new Date().toISOString() },
+    ...(state.tbr || []).filter((b) => b.id !== data)];
+  tbrFresh.add(data);
+  tbrChanged();
+}
+
+// Take it off the list: two taps, since a list is slow to build. The row closes up behind it.
+function removeButton(book) {
+  const label = "Remove";
+  const b = mtButton(label, { cls: "quiet tbr-act", key: `tbr-rm-${book.id}` });
+  b.setAttribute("aria-label", `Remove ${book.title} from your list`);
+  let timer = 0;
+  b.addEventListener("click", async () => {
+    if (!b.classList.contains("armed")) {
+      b.classList.add("armed");
+      b.firstElementChild.textContent = "Sure?";
+      timer = setTimeout(() => { b.classList.remove("armed"); b.firstElementChild.textContent = label; }, 3000);
+      return;
+    }
+    clearTimeout(timer);
+    b.disabled = true;
+    tbrSays("");
+    const { error } = await db.rpc("remove_from_tbr", { p_id: book.id });
+    if (error) {
+      b.disabled = false;
+      b.classList.remove("armed");
+      b.firstElementChild.textContent = label;
+      tbrSays("Couldn't remove it. Try again.", true);
+      return;
+    }
+    const row = b.closest(".tbr-item");
+    if (row && !reduceMotion.matches) {
+      row.style.overflow = "hidden";
+      const h = row.offsetHeight;
+      await row.animate({ height: [`${h}px`, "0px"], opacity: [1, 0], paddingTop: [null, "0px"], paddingBottom: [null, "0px"] },
+        { duration: 220, easing: CALM, fill: "forwards" }).finished.catch(() => {});
+    }
+    state.tbr = (state.tbr || []).filter((x) => x.id !== book.id);
+    tbrChanged();
+  });
+  return b;
+}
+
+function paintTbrList() {
+  const list = state.tbr;
+  const title = el("h2", { id: "tbr-list-label", class: "mt-label", text: "On your list" });
+  let body;
+  if (list == null) body = el("p", { class: "tbr-empty", text: "Loading…" });
+  else if (!list.length) {
+    body = el("p", { class: "tbr-empty", text: tbrClubBooks?.length
+      ? "Nothing here yet. Search for a book above, or add one your clubs have suggested." : "Nothing here yet. Search for a book above to add it." });
+  } else body = el("div", { class: "tbr-items" }, ...list.map((b) => tbrBookRow(b, removeButton(b), { fresh: tbrFresh.has(b.id) })));
+  tbrUi.list.replaceChildren(title, body);
+}
+
+// Books your clubs have suggested that aren't on your list yet, club by club.
+async function loadTbrClubBooks() {
+  const { data, error } = await db.from("books")
+    .select("id,title,author,pages,description,link,cover_url,hc_url,club_id,added_by,created_at")
+    .eq("status", "suggested").is("deleted_at", null).order("created_at", { ascending: false });
+  if (error || !tbrUi) return;
+  const mine = (b) => b.added_by === state.me;
+  tbrClubBooks = state.clubs.filter((c) => !c.suspended)
+    .map((club) => ({ club, books: data.filter((b) => b.club_id === club.id && !mine(b)) }))
+    .filter((g) => g.books.length);
+  paintTbr();
+}
+
+function paintTbrClubs() {
+  const groups = (tbrClubBooks || [])
+    .map((g) => ({ club: g.club, books: g.books.filter((b) => !tbrHas(b)) }))
+    .filter((g) => g.books.length);
+  if (!groups.length) { tbrUi.clubs.replaceChildren(); return; }
+  tbrUi.clubs.replaceChildren(el("section", { class: "tbr-section", "aria-labelledby": "tbr-clubs-label" },
+    el("h2", { id: "tbr-clubs-label", class: "mt-label", text: "Suggested in your clubs" }),
+    ...groups.map((g) => el("div", { class: "tbr-club" },
+      el("p", { class: "tbr-club-name", text: g.club.name }),
+      el("div", { class: "tbr-items" }, ...g.books.map((b) => tbrBookRow(b, addButton(b, `tbr-add-${b.id}`))))))));
+}
+
+/* Searching: Open Library for a title or an author, the book-from-link function for a pasted link. */
+
+function onTbrSearch() {
+  const text = tbrUi.input.value.trim();
+  clearTimeout(tbrTimer);
+  const seq = ++tbrSeq;
+  tbrSays("");
+  if (text.length < 3 && !isLinkText(text)) { tbrFound = null; paintTbrFound(); return; }
+  tbrFound = { busy: true, list: tbrFound?.list || [], note: "" };
+  paintTbrFound();
+  tbrTimer = setTimeout(() => searchTbr(text, seq), 350);
+}
+
+async function searchTbr(text, seq) {
+  let list = [];
+  let note = "";
+  try {
+    if (isLinkText(text)) {
+      const url = text.match(/https?:\/\/\S+/)?.[0] || text;
+      if (!BOOK_LINK.test(url)) note = "Only Goodreads and Hardcover links work here.";
+      else {
+        const { data, error } = await db.functions.invoke("book-from-link", { body: { url } });
+        if (error || !data?.ok || !data.title) note = "Couldn't import that link. Try the title instead.";
+        else list = [{ title: data.title, author: data.author || null, pages: data.pages || null, description: data.description || null,
+          cover_url: data.cover_url || null, link: url, hc_url: data.hc_url || null }];
+      }
+    } else {
+      const params = new URLSearchParams({ q: text, limit: "12", fields: "key,title,author_name,cover_i,number_of_pages_median" });
+      const res = await fetch(`https://openlibrary.org/search.json?${params}`);
+      if (!res.ok) throw new Error(String(res.status));
+      const seen = new Set();
+      for (const d of (await res.json()).docs || []) {
+        if (!d.title) continue;
+        const book = { title: d.title, author: d.author_name?.[0] || null,
+          pages: Number.isInteger(d.number_of_pages_median) && d.number_of_pages_median > 0 ? d.number_of_pages_median : null,
+          cover_url: Number.isInteger(d.cover_i) ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : null };
+        const key = tbrKey(book.title, book.author);
+        if (!seen.has(key)) { seen.add(key); list.push(book); }
+      }
+      // The ones with a cover first: they are the editions people know. The rest keep their order.
+      list = [...list.filter((b) => b.cover_url), ...list.filter((b) => !b.cover_url)].slice(0, 6);
+      if (!list.length) note = "No books found. Try the author's name, or paste a Goodreads or Hardcover link.";
+    }
+  } catch {
+    note = "Couldn't search right now. Try again in a moment.";
+  }
+  if (seq !== tbrSeq || !tbrUi) return;
+  tbrFound = { busy: false, list, note };
+  paintTbrFound();
+}
+
+function paintTbrFound() {
+  if (!tbrUi) return;
+  const f = tbrFound;
+  tbrUi.found.classList.toggle("busy", !!f?.busy);
+  if (!f) { tbrUi.found.replaceChildren(); return; }
+  const rows = f.list.map((b, i) => tbrBookRow(b, addButton(b, `tbr-found-${i}`)));
+  tbrUi.found.replaceChildren(...(rows.length ? [el("div", { class: "tbr-items tbr-results" }, ...rows)]
+    : f.note && !f.busy ? [el("p", { class: "tbr-empty", text: f.note })] : []));
+}
+
+/* Suggesting from your list: the button under the title field opens your TBR, and the book
+   you pick fills in the form the way a search match does. */
+
+function syncTbrPick() {
+  $("tbr-pick-btn").hidden = !state.tbr?.length || !!state.editingId;
+}
+
+function openTbrPick() {
+  const here = new Set(state.books.map((b) => tbrKey(b.title, b.author)));
+  const list = state.tbr || [];
+  let first = true;
+  $("tbr-pick-list").replaceChildren(...list.map((book) => {
+    // A book the club already has can't be suggested again.
+    const taken = here.has(tbrKey(book.title, book.author));
+    const checked = !taken && first;
+    if (checked) first = false;
+    const sub = [book.author, pagesText(book.pages)].filter(Boolean).join(" · ");
+    return el("label", { class: "pick" + (taken ? " pick-off" : "") },
+      el("input", { type: "radio", name: "tbr-pick", value: book.id, checked, disabled: taken }),
+      coverNode(book.cover_url, book.title, "cover cover-sm"),
+      el("span", { class: "pick-text" },
+        el("span", { class: "pick-title", text: book.title }),
+        sub ? el("span", { class: "pick-author", text: sub }) : null,
+        taken ? el("span", { class: "pick-author", text: "Already in this club" }) : null));
+  }));
+  const dialog = $("tbr-pick");
+  dialog.returnValue = "";
+  dialog.showModal();
+  dialog.querySelector('input[name="tbr-pick"]:checked')?.focus();
+}
+
+function useTbrBook(book) {
+  // Whatever was on its way for the old title is over.
+  clearTimeout(lookupTimer);
+  clearTimeout(linkTimer);
+  form.lookupSeq++;
+  form.linkSeq++;
+  form.linking = false;
+  setLooking(false);
+  const pages = book.pages ? String(book.pages) : "";
+  form.title.value = book.title;
+  form.titleLen = book.title.length;
+  form.author.value = book.author || "";
+  form.pages.value = pages;
+  form.description.value = book.description || "";
+  form.filled = { author: book.author || null, pages: pages || null, description: book.description || null };
+  form.cover = isCoverUrl(book.cover_url) ? book.cover_url : null;
+  form.coverFromLink = !!form.cover?.startsWith("https://assets.hardcover.app/");
+  form.coverFromSearch = !!form.cover && !form.coverFromLink;
+  form.linkUrl = book.link || null;
+  form.hcUrl = book.hc_url || null;
+  form.hcFromMatch = !!book.hc_url;
+  form.match = null;
+  form.pickedBy = "match";
+  form.coverKey = `${book.title}\n${book.author || ""}`;
+  form.searchedTitle = book.title;
+  statusText = "";
+  $("f-pages-error").hidden = true;
+  setDetails(true);
+  showCover(book.author ? `by ${book.author}` : "");
+  // A book with no page count needs one before it can be suggested.
+  if (!book.pages && matchMedia("(hover: hover)").matches) form.pages.focus({ preventScroll: true });
+}
+
+$("tbr-pick-btn").addEventListener("click", openTbrPick);
+$("tbr-pick-form").addEventListener("submit", (e) => {
+  if (e.submitter?.value !== "ok") return;
+  const picked = $("tbr-pick-form").querySelector('input[name="tbr-pick"]:checked');
+  const book = picked && (state.tbr || []).find((b) => b.id === picked.value);
+  if (book) queueMicrotask(() => useTbrBook(book));
+  else e.preventDefault();
+});
+$("tbr-pick").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) e.currentTarget.close("cancel");
+});
 
 /* ---------- sorting the suggestions ---------- */
 
