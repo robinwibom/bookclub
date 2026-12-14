@@ -6352,6 +6352,7 @@ function renderSettings() {
 
   byId("club-body").replaceChildren(
     preview,
+    el("h3", { class: "settings-heading", text: "Details" }),
     el("div", { class: "member-field" }, el("label", { class: "member-label", for: "settings-name", text: "Name" }), nameField),
     el("div", { class: "member-field" }, el("label", { class: "member-label", for: "settings-about", text: "About the club" }), about),
     el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Colour" }),
@@ -6384,10 +6385,11 @@ function rulesBlock(d, redraw, sync) {
     el("span", { class: "member-label", text: label }), control);
   return [
     el("h3", { class: "settings-heading", text: "Suggestions" }),
-    field("Each person can suggest", choice("max_suggestions", [1, 2, 3].map((n) => [n, String(n)]))),
-    field("Who suggested a book", choice("show_suggester", [[false, "Hidden"], [true, "Shown"]])),
-    field("Everyone's picks", choice("show_top3", [[false, "Hidden"], [true, "Shown"]])),
+    field("Each person suggests", choice("max_suggestions", [1, 2, 3].map((n) => [n, String(n)]))),
+    field("Suggester names", choice("show_suggester", [[false, "Hidden"], [true, "Shown"]])),
+    el("h3", { class: "settings-heading", text: "Top picks" }),
     field("Each person picks", choice("top_n", [[3, "Top 3"], [5, "Top 5"]])),
+    field("Everyone's picks", choice("show_top3", [[false, "Hidden"], [true, "Shown"]])),
     el("h3", { class: "settings-heading", text: "Finding the club" }),
     field("Who can find this club", choice("is_public", [[false, "Private"], [true, "Public"]])),
   ];
