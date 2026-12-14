@@ -1688,6 +1688,9 @@ html.theme-fade::view-transition-new(root) {
 .member-dialog h2 { margin-bottom: 18px; }
 .member-dialog .member-msg { min-height: 20px; margin: -8px 0 0; }
 .member-actions { justify-content: space-between; margin-top: 14px; }
+#member-remove[hidden] + .btn { margin-left: auto; }
+.member-founder { margin: -4px 0 14px; font-size: 14px; line-height: 1.4; color: var(--ink-2); text-wrap: pretty; }
+#member-role.locked { opacity: 0.5; }
 .member-actions .sheet-remove { margin-left: -8px; }
 .member-pin .btn:disabled { opacity: 0.4; cursor: default; box-shadow: none; }
 

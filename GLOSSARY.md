@@ -8,6 +8,7 @@
 - **Display name**: what a person is called in one club. Unique within the club, and the person can change it whenever. Not the username.
 - **Role**: four in all. Reader (the default), moderator and organiser are per club. Admin is not per club: only the service owner (Robin) is one, across the whole app.
 - **Organiser**: the top role in one club. Runs the club: members, settings, invite link, history and results. Called admin before ADR 0002.
+- **Founder**: the person who started a club, for as long as they are one of its organisers. Nobody else can remove them or change their role; they step down by leaving. Not a fifth role.
 - **Admin**: the service owner. Resets PINs, renames usernames, deletes accounts and suspends clubs from the Admin screen. Cannot see PINs or anyone's picks and ratings, and is not an organiser of any club.
 - **Forgot PIN request**: a person's request, made with their username, that an organiser of one of their clubs confirms or declines. A confirmed request lets the admin reset the PIN.
 - **Report**: a club member's note to the admin about their club (a photo, its name or content, spam, something else). One open report per person per club; the admin sees counts and notes, never who sent them.
