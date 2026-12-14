@@ -4605,6 +4605,73 @@ function symbolPicker(selected, colour, onPick) {
       } }, svgIcon(SYMBOLS[s], 19, 2.3, "", 24))));
 }
 
+// Photos for a club that doesn't exist yet. The photo is cut to size here and kept in the browser;
+// it goes to storage once the club is made, because only a club's organisers can write to its folder.
+function pickCreatePhoto(key) {
+  const f = flow;
+  const input = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp" });
+  input.addEventListener("change", async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const blob = await centreCrop(file, key);
+      if (flow !== f) return;
+      releaseCreatePhoto(f, key);
+      f[`${key}Blob`] = blob;
+      f[`${key}Url`] = URL.createObjectURL(blob);
+      f[key] = "photo";
+      f.redraw();
+      joinEl.querySelector(`[data-key="create-${key}-photo"]`)?.focus({ preventScroll: true });
+    } catch {
+      if (flow === f) joinMessage("That file isn't a photo we can open.", true);
+    }
+  });
+  input.click();
+}
+function releaseCreatePhoto(f, key) {
+  if (f[`${key}Url`]) URL.revokeObjectURL(f[`${key}Url`]);
+  f[`${key}Url`] = f[`${key}Blob`] = null;
+}
+// The middle of a photo, cut to the shape and size a club's badge or banner is stored at.
+async function centreCrop(file, key) {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const out = CROP_OUT[key];
+    const ratio = out.w / out.h;
+    const sw = Math.min(bitmap.width, bitmap.height * ratio);
+    const sh = sw / ratio;
+    const w = Math.min(out.w, Math.round(sw));
+    const canvas = el("canvas", { width: String(w), height: String(Math.round(w / ratio)) });
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bitmap, (bitmap.width - sw) / 2, (bitmap.height - sh) / 2, sw, sh, 0, 0, canvas.width, canvas.height);
+    return await new Promise((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error("no image"))), "image/jpeg", 0.85));
+  } finally { bitmap.close?.(); }
+}
+// Sends the photos chosen while starting a club, now that it exists. The club is made either way.
+async function addNewClubPhotos(f, clubId) {
+  const look = { badge: f.badge, symbol: f.symbol, badge_url: null, banner: f.banner, banner_url: null };
+  const uploaded = [];
+  try {
+    for (const key of ["badge", "banner"]) {
+      if (f[key] !== "photo" || !f[`${key}Blob`]) continue;
+      const path = `${clubId}/${key}-${Date.now()}.jpg`;
+      const { error } = await db.storage.from("club-photos").upload(path, f[`${key}Blob`], { contentType: "image/jpeg", upsert: false });
+      if (error) throw error;
+      uploaded.push(path);
+      look[`${key}_url`] = db.storage.from("club-photos").getPublicUrl(path).data.publicUrl;
+    }
+    if (!uploaded.length) return true;
+    const { data, error } = await db.rpc("update_club", { p_club: clubId, p_name: f.name.trim(), p_colour: f.colour, p_badge: look.badge === "photo" && look.badge_url ? "photo" : "symbol",
+      p_symbol: look.symbol, p_badge_url: look.badge_url, p_banner: look.banner === "photo" && look.banner_url ? "photo" : "covers", p_banner_url: look.banner_url });
+    if (error || !data?.ok) throw error || new Error(data?.error);
+    return true;
+  } catch {
+    if (uploaded.length) db.storage.from("club-photos").remove(uploaded);
+    return false;
+  }
+}
+
 function renderFlow() {
   const f = flow;
   const signedIn = !!state.account;
@@ -4653,16 +4720,56 @@ function renderFlow() {
   } else if (f.mode === "create") {
     title.textContent = "Start a club";
     ok.textContent = "Create";
+    f.badge ||= "symbol";
+    f.banner ||= "covers";
     const preview = el("span", { class: "create-badge" });
-    const paint = () => preview.replaceChildren(clubBadge({ colour: f.colour, symbol: f.symbol }, 44, "club-badge"));
+    const paint = () => preview.replaceChildren(f.badge === "photo" && f.badgeUrl
+      ? el("span", { class: `club-badge is-photo${f.colour ? "" : " no-colour"}`, "aria-hidden": "true", style: `--club: ${f.colour || NO_COLOUR}; --size: 44px` }, el("img", { src: f.badgeUrl, alt: "", decoding: "async" }))
+      : clubBadge({ colour: f.colour, symbol: f.symbol }, 44, "club-badge"));
     paint();
+    const nameField = el("input", { id: "create-name", maxlength: "40", autocomplete: "off", placeholder: "Sci-fi Sundays", value: f.name || "" });
+    nameField.addEventListener("input", () => { f.name = nameField.value; });
+    // Badge and Banner each have two tabs; Photo shows the photo, or opens the picker when there is none yet.
+    const choice = (key, options) => el("div", { class: "seg", role: "group" }, ...options.map(([v, label]) =>
+      el("button", { type: "button", "aria-pressed": String(f[key] === v), "data-key": `create-${key}-${v}`, onclick: () => {
+        if (v === "photo" && !f[`${key}Url`]) { pickCreatePhoto(key); return; }
+        f[key] = v;
+        renderCreateFields();
+      } }, label)));
+    const photoPanel = (key) => {
+      const act = (name, icon, label, onclick, cls = "") =>
+        el("button", { class: `btn photo-action ${cls}`.trim(), type: "button", "data-key": `create-${key}-${name}`, "aria-label": `${label} ${key} photo`, onclick }, svgIcon(icon, 16, 1.5), el("span", { text: label }));
+      if (!f[`${key}Url`]) return el("div", { class: `photo-current is-${key}` }, el("div", { class: "photo-actions" }, act("upload", PHOTO_ICONS.photo, "Choose a photo", () => pickCreatePhoto(key))));
+      return el("div", { class: `photo-current is-${key}` },
+        el("span", { class: "photo-thumb" }, el("img", { src: f[`${key}Url`], alt: `Chosen ${key} photo`, decoding: "async" })),
+        el("div", { class: "photo-actions" },
+          act("replace", PHOTO_ICONS.photo, "Replace", () => pickCreatePhoto(key)),
+          act("remove", PHOTO_ICONS.trash, "Remove", () => {
+            releaseCreatePhoto(f, key);
+            f[key] = key === "badge" ? "symbol" : "covers";
+            renderCreateFields();
+            body.querySelector(`[data-key="create-${key}-${f[key]}"]`)?.focus({ preventScroll: true });
+          }, "sheet-remove")));
+    };
+    const symbols = symbolPicker(f.symbol, f.colour, (s) => { f.symbol = s; paint(); });
+    const fields = el("div", { class: "create-fields" });
+    function renderCreateFields() {
+      paint();
+      fields.replaceChildren(
+        el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Badge" }),
+          choice("badge", [["symbol", "Symbol"], ["photo", "Photo"]]),
+          f.badge === "photo" ? photoPanel("badge") : symbols),
+        el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Banner" }),
+          choice("banner", [["covers", "Covers"], ["photo", "Photo"]]),
+          f.banner === "photo" ? photoPanel("banner") : null));
+    }
+    f.redraw = renderCreateFields; // a photo arriving from the picker redraws just these fields
     body.replaceChildren(
-      el("div", { class: "create-name" }, preview,
-        field("Club name", el("input", { id: "create-name", maxlength: "40", autocomplete: "off", placeholder: "Sci-fi Sundays", value: f.name || "" }))),
+      el("div", { class: "create-name" }, preview, field("Club name", nameField)),
       el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Colour" }),
-        colourPicker(f.colour, (c) => { f.colour = c; paint(); body.querySelectorAll(".symbol-pick").forEach((b) => b.style.setProperty("--club", c)); })),
-      el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Badge" }),
-        symbolPicker(f.symbol, f.colour, (s) => { f.symbol = s; paint(); })));
+        colourPicker(f.colour, (c) => { f.colour = c; paint(); symbols.querySelectorAll(".symbol-pick").forEach((b) => b.style.setProperty("--club", c)); })),
+      fields);
+    renderCreateFields();
   } else if (f.mode === "myname") {
     // Step two of starting a club: the name your friends see. The club details come next.
     title.textContent = "What do your friends call you?";
@@ -4723,6 +4830,7 @@ function openJoin(action) {
 }
 
 byId("join-cancel").addEventListener("click", () => { afterJoin = null; joinEl.close(); });
+joinEl.addEventListener("close", () => { if (flow) for (const key of ["badge", "banner"]) releaseCreatePhoto(flow, key); });
 joinEl.addEventListener("click", (e) => { if (e.target === joinEl) { afterJoin = null; joinEl.close(); } });
 // How long a PIN lock lasts: 15 minutes, then 1 hour, then 24 hours.
 const lockedText = (min) => {
@@ -4807,6 +4915,13 @@ byId("join-form").addEventListener("submit", async (e) => {
     : f.mode === "invite" ? (needPin ? await signInOrUp(username, pin) : await db.rpc("join_club", { p_code: f.code, p_name: val("join-name"), p_pin: null, p_username: null }))
     : f.mode === "create" ? await db.rpc("create_club", { p_name: val("create-name"), p_colour: f.colour, p_symbol: f.symbol, p_display_name: f.myName || null, p_pin: pin, p_username: needPin ? username : null })
     : await db.rpc("claim_member", { p_username: username, p_pin: pin });
+  // The club exists now, so its photos can go to its folder. If they can't, the club is still made.
+  let photosFailed = false;
+  if (f.mode === "create" && data?.ok && data.id && (f.badge === "photo" || f.banner === "photo")) {
+    joinMessage("Adding your photos…");
+    f.name = val("create-name");
+    photosFailed = !(await addNewClubPhotos(f, data.id));
+  }
   btn.disabled = false;
   if (error || !data) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
   if (!data.ok) {
@@ -4830,8 +4945,10 @@ byId("join-form").addEventListener("submit", async (e) => {
     return;
   }
   joinEl.close();
+  for (const key of ["badge", "banner"]) releaseCreatePhoto(f, key);
   flow = null;
   await loadClubs().catch(() => {});
+  if (photosFailed) toast("Club created, but the photos didn't upload. Add them in Club settings.");
   if (data.must_change_pin) { state.pinChecked = true; openForcedPin(); }
   if (data.slug) await openClubBySlug(data.slug);
   else if (state.club) await load().catch(() => {});

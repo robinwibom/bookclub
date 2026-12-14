@@ -2280,6 +2280,7 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .create-name { display: flex; align-items: flex-end; gap: 12px; }
 .create-name label { flex: 1; }
 .create-badge { flex: none; padding-bottom: 1px; }
+.create-fields { display: flex; flex-direction: column; gap: 14px; }
 .swatches, .symbols { display: flex; flex-wrap: wrap; gap: 8px; }
 .swatch, .symbol-pick {
   width: 36px; height: 36px; padding: 0; border-radius: 50%; cursor: pointer;
