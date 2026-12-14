@@ -98,7 +98,7 @@ The numbers should match the live database (Table Editor shows them). If `psql` 
 
 ## README screenshots
 
-The pictures in the README are taken from a made-up world in a local copy of the database, never from the live project. `docs/screenshots/README.md` says how to redo them after a change to how the app looks.
+The pictures in the README are taken from a made-up world in a local copy of the database, never from the live project. `docs/screenshots/README.md` says how to redo them after a change to how the app looks. The same made-up clubs are on the live site, tagged `demo.` and `demo-`; `docs/screenshots/live/remove-demo.sql` removes them.
 
 ## Publishing a change
 

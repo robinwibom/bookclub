@@ -3,7 +3,7 @@
 const { Pool } = require("pg");
 const crypto = require("crypto");
 
-const pool = new Pool({ host: process.env.NR_PGHOST || "/tmp/nr-demo", port: +(process.env.NR_PGPORT || 5544), user: "postgres", database: "nr", max: 4 });
+const pool = new Pool({ host: process.env.NR_PGHOST || "/tmp/nr-demo", port: +(process.env.NR_PGPORT || 5544), user: "postgres", database: process.env.NR_PGDATABASE || "nr", max: 4 });
 pool.on("connect", (c) => c.query("set search_path = public, extensions"));
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
