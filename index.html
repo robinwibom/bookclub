@@ -18,13 +18,13 @@
     // the code has asked the database which club it is, so the page doesn't start blank.
     if (/[?&]club=/.test(location.search)) document.documentElement.classList.add("club-link");
   </script>
-  <link rel="modulepreload" href="app.js?v=20261214-0800">
+  <link rel="modulepreload" href="app.js?v=20261214-1530">
   <link rel="modulepreload" href="vendor/supabase.js?v=2.120.0">
   <link rel="modulepreload" href="config.js">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261214-0800">
+  <link rel="stylesheet" href="style.css?v=20261214-1530">
 </head>
 <body>
   <!-- Your clubs: every club you're in, then a way to start or join one. -->
@@ -270,8 +270,21 @@
       <h2 id="start-title" class="rank-title">Start or join</h2>
       <div class="club-navs">
         <button id="start-create" class="club-nav" type="button"><span class="club-nav-icon"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span><span class="club-nav-text">Start a new club</span><svg class="card-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>
+        <button id="start-find" class="club-nav" type="button"><span class="club-nav-icon"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="7" cy="7" r="4.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.2 10.2L13.5 13.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span><span class="club-nav-text">Find a club</span><svg class="card-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>
         <button id="start-join" class="club-nav" type="button"><span class="club-nav-icon"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M7 9a2.5 2.5 0 003.5 0l2-2A2.5 2.5 0 009 3.5l-.7.7M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l.7-.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="club-nav-text">Join with a code</span><svg class="card-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>
       </div>
+    </div>
+  </dialog>
+
+  <dialog id="find" class="sheet find-sheet" aria-labelledby="find-title">
+    <div id="find-grip" class="sheet-grip">
+      <button id="find-close" class="sheet-handle" type="button" aria-label="Close"><span></span></button>
+    </div>
+    <div class="sheet-body">
+      <h2 id="find-title" class="rank-title">Find a club</h2>
+      <input id="find-input" class="find-input" type="search" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" placeholder="Search by club name" aria-label="Search public clubs" aria-controls="find-results">
+      <p id="find-note" class="find-note" role="status"></p>
+      <div id="find-results" class="find-results"></div>
     </div>
   </dialog>
 
@@ -385,6 +398,6 @@
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261214-0800"></script>
+  <script type="module" src="app.js?v=20261214-1530"></script>
 </body>
 </html>

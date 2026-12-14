@@ -64,7 +64,12 @@ async function rpc(name, body, claims) {
   if (!info) return { status: 404, body: { code: "PGRST202", message: `no function ${name}` } };
   const keys = Object.keys(body || {});
   const args = keys.map((k, i) => `${ident(k)} => $${i + 1}::${info.typeOf[k] || "text"}`).join(", ");
-  const vals = keys.map((k) => { const v = body[k]; return v !== null && typeof v === "object" ? JSON.stringify(v) : v; });
+  // A JSON array for an array argument (set_ranking's uuid[]) becomes Postgres's {a,b} text; other objects stay JSON.
+  const vals = keys.map((k) => {
+    const v = body[k];
+    if (Array.isArray(v) && /\[\]$/.test(info.typeOf[k] || "")) return `{${v.map((x) => JSON.stringify(String(x))).join(",")}}`;
+    return v !== null && typeof v === "object" ? JSON.stringify(v) : v;
+  });
   try {
     return await inTx(claims, async (c) => {
       const composite = info.rettype_kind === "c" || info.rettype === "record";

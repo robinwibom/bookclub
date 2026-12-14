@@ -2623,3 +2623,19 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .admin-card .pin-request-actions { flex-wrap: wrap; justify-content: flex-start; }
 .admin-card .pin-request-actions .btn { white-space: nowrap; }
 .club-suspended .member-field { margin: 0; padding: 0; }
+
+/* ---------- club rules (Club settings) and finding a club ---------- */
+.settings-heading { margin: 26px 0 14px; font-family: var(--serif); font-size: 18px; font-weight: var(--title-weight); }
+.rule-seg { grid-template-columns: repeat(var(--n, 2), 1fr); }
+.rule-seg button[aria-disabled="true"] { color: var(--ink-3); opacity: 0.55; cursor: not-allowed; }
+.rule-hint { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-3); text-wrap: pretty; }
+.suggester { margin: 4px 0 0; font-size: 13px; color: var(--ink-3); overflow-wrap: anywhere; }
+/* Five places in the bar: the covers shrink a little so the words keep their room. */
+.topbar-slots.five { gap: 4px; }
+.topbar-slots.five .mini-slot { width: 24px; height: 36px; border-radius: 4px; }
+.topbar-slots.five .mini-num { font-size: 11px; }
+.topbar-slots.five .mini-slot.filled .mini-num { min-width: 12px; height: 12px; font-size: 9px; left: 1px; bottom: 1px; }
+.find-input { width: 100%; box-sizing: border-box; margin: 0 0 8px; }
+.find-note { margin: 0 0 10px; min-height: 20px; font-size: 14px; line-height: 20px; color: var(--ink-3); }
+.find-results { display: flex; flex-direction: column; gap: 10px; padding-bottom: 8px; }
+.find-sheet { height: min(88dvh, 760px); }
