@@ -2253,7 +2253,9 @@ html.theme-fade::view-transition-new(root) {
   @starting-style { opacity: 0; transform: translateY(6px); }
 }
 .mt-subnudge p { margin: 0 0 12px; font-size: 15px; line-height: 1.45; color: var(--m-ink-2); text-wrap: pretty; }
-.mt-subnudge-btns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mt-subnudge-btns { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.mt-subnudge-btns .mt-btn { padding: 0 12px; line-height: 1.2; text-align: center; }
+.mt-subnudge-btns .mt-btn.pri { padding: 0 14px; }
 @media (prefers-reduced-motion: reduce) { .mt-subnudge { transition: opacity 150ms ease; @starting-style { opacity: 0; transform: none; } } }
 .sub-lead { margin: 10px 0 0; font-size: 17px; line-height: 1.5; color: var(--m-ink-2); text-wrap: pretty; }
 .sub-section { margin: 28px 20px 0; padding-top: 20px; border-top: 1px solid var(--m-line); }

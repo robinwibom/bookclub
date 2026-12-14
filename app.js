@@ -1,6 +1,6 @@
 import { createClient } from "./vendor/supabase.js?v=2.120.0";
 import { CONFIG } from "./config.js";
-import { meetFrom, meetRange, meetingEvent, icsFile } from "./ics.js?v=20261214-1830";
+import { meetFrom, meetRange, meetingEvent, icsFile } from "./ics.js?v=20261214-1900";
 
 const TOP = 3;
 const byId = (id) => document.getElementById(id);
