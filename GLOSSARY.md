@@ -14,6 +14,7 @@
 - **Suspended club**: a club the admin has switched off after a report. Its members still see it on Your clubs and can leave it, but cannot open it or read or write anything in it, and its invite code stops working. Restoring it brings everything back.
 - **Temporary PIN**: a random PIN the admin hands over after a reset. The person must choose a new one at the next sign-in.
 - **Badge**: a symbol on the club colour, or a photo outlined in the club colour. With no colour, a symbol sits on plain charcoal and a photo has no outline.
+- **Suggestion**: a book someone put forward for the club to read next. One open suggestion per person per club; another can be suggested once the first is read, started or removed.
 - **Banner**: the club's header. Tinted covers (read, then reading, then suggested), the plain colour, or a photo.
 - **Your clubs**: the first screen, listing your clubs.
 - **TBR** (to be read, `tbr_books`): a person's own list of books they want to read. It belongs to the account, not a club, and only its owner can see it. Books come from a search, a pasted Goodreads or Hardcover link, or a club's suggestions. When suggesting a book, Pick from my TBR fills in the Suggest form.
