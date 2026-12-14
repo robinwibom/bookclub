@@ -4624,7 +4624,7 @@ function renderFlow() {
     // an existing one signs in), then the name they go by in this club.
     const p = f.preview;
     const first = !p.member && !signedIn;
-    title.textContent = p.member ? p.name : first ? `Before joining ${p.name}` : "What do your friends call you?";
+    title.textContent = p.member ? p.name : first ? `Before joining ${p.name}` : "What should the members of the club call you?";
     ok.textContent = p.member ? "Open" : first ? "Continue" : "Join";
     const tile = el("div", { class: "invite-tile", style: `--club: ${clubColour(p)}` }, bannerArt(p, 48),
       el("span", { class: "club-tile-text" }, clubBadge(p, 40, "club-badge ringed"),
@@ -4665,7 +4665,7 @@ function renderFlow() {
         symbolPicker(f.symbol, f.colour, (s) => { f.symbol = s; paint(); })));
   } else if (f.mode === "myname") {
     // Step two of starting a club: the name your friends see. The club details come next.
-    title.textContent = "What do your friends call you?";
+    title.textContent = "What should the members of the club call you?";
     ok.textContent = "Continue";
     body.replaceChildren(field("Your name", nameInput("join-name", f.myName || "")));
   } else if (f.mode === "forgot") {
