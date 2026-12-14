@@ -2647,25 +2647,27 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .picker-note { margin: 12px 0 0; font-size: 13px; line-height: 1.4; color: var(--ink-3); text-wrap: balance; }
 
 .past-section .section-title { margin: 0; }
-.past-note { margin: -4px 0 12px; font-size: 13px; color: var(--ink-3); }
-.past-list { display: flex; flex-direction: column; gap: 4px; }
-.past-row {
-  display: flex; align-items: center; gap: 12px; padding: 10px 0;
-  border-bottom: 1px solid var(--line);
+.past-note { margin: 0 0 12px; font-size: 13px; color: var(--ink-3); }
+.past-grid { display: flex; flex-wrap: wrap; gap: 12px; }
+/* A cover you can tap: it presses in, and the picked one lifts out of the rest with a ring. */
+.past-cover {
+  position: relative; padding: 0; border: 0; background: none; border-radius: 6px; cursor: pointer; line-height: 0;
+  transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out);
 }
-.past-row:last-child { border-bottom: 0; }
-.past-row .cover-sm { flex: none; }
-.past-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
-.past-text h3 { font-size: 16px; font-weight: var(--title-weight); line-height: 1.25; overflow-wrap: anywhere; }
-.past-text .author { font-size: 13px; }
-.past-remove {
-  margin-top: 4px; padding: 6px 0; min-height: 32px; border: 0; background: none; font: inherit; font-size: 13px;
-  color: var(--ink-3); cursor: pointer;
+.past-cover .cover { transition: box-shadow 160ms var(--ease-out); }
+.past-cover:active { transform: scale(0.96); }
+.past-cover:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.past-grid:has(.picked) .past-cover:not(.picked) { opacity: 0.55; }
+.past-cover.picked .cover { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink-2), var(--shadow-cover); }
+.past-panel {
+  margin-top: 14px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--card-radius); box-shadow: var(--shadow-sm);
 }
-.past-bring { flex: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-weight: 500; padding: 7px 12px; transition: transform 160ms var(--ease-out), opacity 150ms ease; }
-.past-bring:active:not(:disabled) { transform: scale(0.97); }
-.past-bring:disabled { opacity: 0.45; cursor: default; }
-@media (hover: hover) and (pointer: fine) {
-  .past-remove:hover { color: var(--ink-2); }
-}
+.past-panel[hidden] { display: none; }
+.past-info h3 { font-size: 17px; font-weight: var(--title-weight); line-height: 1.25; overflow-wrap: anywhere; }
+.past-info .author { font-size: 14px; }
+.past-taken { margin: 8px 0 0; font-size: 13px; color: var(--ink-3); }
+.past-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.past-actions .btn-primary:disabled { opacity: 0.45; cursor: default; }
+.past-actions .past-remove { color: var(--ink-3); }
 .pitch-field { margin-top: 16px; }
