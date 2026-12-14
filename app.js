@@ -206,11 +206,11 @@ function showLastSeenClub() {
 }
 
 
-// The columns of a book the page reads. Series, genres and chapters (supabase/2026-12-14-book-facts.sql)
+// The columns of a book the page reads. Series, genres and cover style (supabase/2026-12-14-book-facts.sql)
 // are asked for too, and left out if the database doesn't have them yet, so the page works
 // whether the SQL or the update goes live first.
 const BOOK_COLS = "id,title,author,pages,description,link,cover_url,cover_color,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url";
-const BOOK_FACT_COLS = "series_name,series_position,series_books,genres,chapters,cover_style,facts_at";
+const BOOK_FACT_COLS = "series_name,series_position,series_books,genres,cover_style,facts_at";
 let factsReady = true;
 async function loadBooks(club) {
   const query = (cols) => db.from("books").select(cols).eq("club_id", club).is("deleted_at", null).order("created_at", { ascending: true });
@@ -293,6 +293,17 @@ async function loadMeetings() {
   if (error || !data) return;
   state.meetings = data.sessions || [];
   state.memberCount = data.members || 0;
+  await loadMeetingPages(now.id);
+}
+// The pages a chapters meeting reads (supabase/2026-12-14-meeting-pages.sql), read from the table so
+// book_sessions stays as it is. Left out if the columns aren't there yet.
+let pagesReady = true;
+async function loadMeetingPages(bookId) {
+  if (!pagesReady || !state.meetings.some((m) => m.unit === "chapters")) return;
+  const { data, error } = await db.from("sessions").select("id,from_page,to_page").eq("book_id", bookId);
+  if (error) { if (error.code === "42703") pagesReady = false; return; }
+  const byId = new Map(data.map((r) => [r.id, r]));
+  for (const m of state.meetings) Object.assign(m, { from_page: byId.get(m.id)?.from_page ?? null, to_page: byId.get(m.id)?.to_page ?? null });
 }
 
 let reloadTimer;
@@ -625,8 +636,10 @@ function authorLine(book) {
   const pages = pagesText(book.pages);
   if (!book.author && !pages) return null;
   return el("p", { class: "author" },
-    book.author || null,
-    book.author && pages ? " · " : null,
+    book.author ? el("span", { class: "author-name", text: book.author }) : null,
+    book.author && pages ? " " : null,
+    book.author && pages ? el("span", { class: "sep", text: "·" }) : null,
+    book.author && pages ? " " : null,
     pages ? el("span", { class: "pages", text: pages }) : null);
 }
 
@@ -674,9 +687,7 @@ function bookText(book, { pitch = true } = {}) {
   return [
     el("h3", { text: book.title }),
     authorLine(book),
-    seriesLine(book),
     pitch && book.description ? el("p", { class: "pitch", text: book.description }) : null,
-    genreTags(book, "genres inline"),
     book.link && isHttps(book.link)
       ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
       : null,
@@ -742,9 +753,7 @@ function card(book, rank, readCount) {
     el("div", { class: "book-body" },
       el("h3", { text: book.title }),
       authorLine(book),
-      seriesLine(book),
       book.description ? el("p", { class: "pitch", text: book.description }) : null,
-      genreTags(book, "genres inline"),
     ),
     rankBtn,
   );
@@ -1500,27 +1509,18 @@ function meetFrom(m, i, list) {
   const prev = list[i - 1];
   return prev && prev.unit === m.unit ? prev.to_n + 1 : 1;
 }
-// Where each chapter starts, when someone has typed it in (the book's `chapters`: [{ page, title }], in order).
-// With it, "chapters 3 to 5" can be told in pages, and how far into the book it reaches.
-const chaptersOf = (book) => (Array.isArray(book?.chapters) && book.chapters.length ? book.chapters : null);
-// The first and last page of chapters `from` to `to`: a chapter ends where the next begins,
-// and the last one on the book's last page. Null when that can't be told.
-function chapterPages(book, from, to) {
-  const c = chaptersOf(book);
-  if (!c || !(from >= 1) || !(to >= from) || to > c.length) return null;
-  const start = Number(c[from - 1].page);
-  const end = to < c.length ? Number(c[to].page) - 1 : Number(book.pages) || null;
-  return end >= start ? [start, end] : null;
-}
-// How far a meeting can read in a unit: the book's last page, or its last chapter once the chapters are known.
-const unitMax = (unit, book) => (unit === "pages" ? Number(book.pages) || 0 : chaptersOf(book)?.length || 0);
+// A meeting that reads chapters can say which pages those are (from_page, to_page: the moderator types them in
+// when planning it; Hardcover has no chapter data). With them the meeting shows its pages and how far into the
+// book it reaches.
+const meetPages = (m) => (m.unit === "chapters" && m.from_page > 0 && m.to_page >= m.from_page ? [m.from_page, m.to_page] : null);
+const pagesWord = ([a, b]) => (a === b ? `page ${a}` : `pages ${a}–${b}`);
 
-function meetRange(m, i, list, book = null) {
+function meetRange(m, i, list, withPages = false) {
   const from = meetFrom(m, i, list);
   const word = m.unit === "chapters" ? "Chapters" : "Pages";
   const text = from >= m.to_n ? `${word.slice(0, -1)} ${m.to_n}` : `${word} ${from}–${m.to_n}`;
-  const pages = m.unit === "chapters" && book ? chapterPages(book, Math.min(from, m.to_n), m.to_n) : null;
-  return pages ? `${text} · ${pages[0] === pages[1] ? `page ${pages[0]}` : `pages ${pages[0]}–${pages[1]}`}` : text;
+  const pages = withPages ? meetPages(m) : null;
+  return pages ? `${text} · ${pagesWord(pages)}` : text;
 }
 // The meeting to read for: the first one that isn't over (today still counts).
 const nextMeetingIndex = () => state.meetings.findIndex((m) => daysUntil(m.meets_at) >= 0);
@@ -1603,10 +1603,11 @@ function meetStrip(book) {
       el("span", { class: "meet-strip-sub", text: meetStripSub(m, at, list) })),
     chevronIcon());
 }
-// The last meeting went all the way to the book's last page, or last chapter once the chapters are known.
+// The last meeting went all the way to the book's last page (a chapters meeting counts once it names its pages).
 function bookIsDone(book) {
   const last = state.meetings[state.meetings.length - 1];
-  return !!last && unitMax(last.unit, book) > 0 && last.to_n >= unitMax(last.unit, book);
+  const end = last ? (last.unit === "pages" ? last.to_n : meetPages(last)?.[1]) : null;
+  return end != null && Number(book.pages) > 0 && end >= Number(book.pages);
 }
 
 // What to offer once every meeting is over: the same weekday and time, spaced
@@ -1623,7 +1624,7 @@ function nextMeetingOffer(book) {
   const from = parseInt(d.from, 10) || last.to_n + 1;
   const length = Math.max(1, last.to_n - meetFrom(last, list.length - 1, list) + 1);
   let to = parseInt(d.to, 10) || from + length - 1;
-  if (unitMax(d.unit, book) > 0) to = Math.min(to, unitMax(d.unit, book));
+  if (d.unit === "pages" && Number(book.pages) > 0) to = Math.min(to, Number(book.pages));
   return { when, unit: d.unit, from, to, draft: { ...d, when: localInput(when), from, to: String(to) } };
 }
 
@@ -2125,10 +2126,10 @@ function progressRing(end) {
   return svg;
 }
 // The end of the meeting's reading as a share of the book, or null when that can't be told.
-// Chapters count once their pages are known (see chapterPages).
+// A chapters meeting counts once it names its pages (see meetPages).
 const bookShare = (m, book) => {
   const total = Number(book.pages) || 0;
-  const endPage = m.unit === "pages" ? m.to_n : chapterPages(book, m.to_n, m.to_n)?.[1] ?? null;
+  const endPage = m.unit === "pages" ? m.to_n : meetPages(m)?.[1] ?? null;
   return total > 0 && endPage != null ? Math.max(0, Math.min(100, Math.round((endPage / total) * 100))) : null;
 };
 
@@ -2216,8 +2217,8 @@ function renderMeeting() {
     : el("p", { class: "mt-sub" }, el("span", { text: range }), el("span", { class: "mt-sub-dot", text: "·" }),
         progressRing(end), el("span", {}, el("b", { text: `${end}%` }), " of the book"));
   // Chapters, once their pages are known, say which pages they are on a line of their own.
-  const inPages = m.unit === "chapters" ? chapterPages(book, Math.min(meetFrom(m, sel, list), m.to_n), m.to_n) : null;
-  const pagesLine = inPages ? el("p", { class: "mt-sub-pages", text: inPages[0] === inPages[1] ? `Page ${inPages[0]}` : `Pages ${inPages[0]}–${inPages[1]}` }) : null;
+  const inPages = meetPages(m);
+  const pagesLine = inPages ? el("p", { class: "mt-sub-pages", text: pagesWord(inPages).replace(/^./, (c) => c.toUpperCase()) }) : null;
 
   const page = el("div", { class: "mt-main" },
     el("div", { class: "mt-hero" },
@@ -2309,7 +2310,7 @@ function renderLiveMeeting(book, list, sel, plan, m) {
     el("div", { class: "mt-hero" },
       el("p", { class: "mt-label mt-gold", text: `Tonight · ${meetTime.format(when)}` }),
       el("h1", { id: "meeting-title", class: "mt-date", text: book.title }),
-      el("p", { class: "mt-sub", text: meetRange(m, sel, list, book) + (end == null ? "" : ` · up to ${end}% of the book`) })),
+      el("p", { class: "mt-sub", text: meetRange(m, sel, list, true) + (end == null ? "" : ` · up to ${end}% of the book`) })),
     focus, who);
   meetingBody.replaceChildren(el("div", { class: "mt-top" }, back, null), main);
 }
@@ -2526,8 +2527,8 @@ function planWhen(list) {
   return when;
 }
 
-// The highest To there can be: the book's last page, or its last chapter once the chapters are known.
-const planMax = (d, book, from) => (unitMax(d.unit, book) >= from ? unitMax(d.unit, book) : null);
+// The highest To there can be: the book's last page, while reading pages.
+const planMax = (d, book, from) => (d.unit === "pages" && book.pages >= from ? book.pages : null);
 
 // From moved: To keeps its distance from From until the person has typed in To
 // themselves. Either way To never sits below From. Says whether To changed.
@@ -2566,11 +2567,16 @@ function planDefaults(book, editing) {
   const start = editing ? null : planStart(list, unit, book.pages);
   const from = editing ? meetFrom(editing, list.indexOf(editing), list) : start.from;
   const to = editing ? src.to_n ?? "" : start.to;
+  // The pages a chapters meeting reads: its own, or just after the last chapters meeting's.
+  const lastPages = [...list].reverse().map(meetPages).find(Boolean);
+  const pFrom = editing ? editing.from_page ?? "" : lastPages ? lastPages[1] + 1 : "";
   return {
     when: localInput(when),
     unit,
     from,
     to,
+    pFrom,
+    pTo: editing ? editing.to_page ?? "" : "",
     // How far To sits from From while the person leaves To alone; an existing meeting keeps its own.
     span: typeof to === "number" ? to - from : null,
     toTouched: !!editing,
@@ -2600,7 +2606,7 @@ function planRun(book, d) {
   if (!days || !when || Number.isNaN(+when)) return { hint: "Pick a day and time to see the dates." };
   if (!to || to < from) return { hint: `Say which ${d.unit === "chapters" ? "chapter" : "page"} to read to.` };
   const size = to - from + 1;
-  const known = unitMax(d.unit, book);
+  const known = d.unit === "pages" && book.pages > 0 ? book.pages : 0;
   const fit = known ? Math.ceil((known - from + 1) / size) : 12;
   if (known && fit < 2) return { hint: "That already reaches the end of the book." };
   const max = Math.min(12, fit);
@@ -2740,6 +2746,7 @@ function renderPlanSheet(book, view) {
   };
   // Choosing Repeat opens the stepper and list; Once closes them again.
   const pickRepeat = () => resizeSheet(() => {
+    showPages();
     if (d.repeat === "once") { run = null; saveBtn.textContent = "Save"; runSlot.replaceChildren(); return; }
     // An empty To is filled in (about a quarter of the book), so there is something to spread out.
     if (!parseInt(d.to, 10) && d.unit === "pages" && book.pages > 0) {
@@ -2750,6 +2757,18 @@ function renderPlanSheet(book, view) {
     if (!run) runSlot.replaceChildren(buildRun(true));
     showRun(true, true);
   });
+
+  // Chapters: which pages they are on, so the meeting can show how far into the book it reaches. Only for one
+  // meeting at a time (a repeat has no pages to name), and only when the pages can be saved.
+  const pageInput = (key, label, ph) => el("label", { class: "meet-num" }, label,
+    el("input", { type: "number", inputmode: "numeric", min: "1", max: book.pages > 0 ? String(book.pages) : null, placeholder: ph, value: String(d[key] ?? ""),
+      oninput: (e) => { d[key] = e.target.value; } }));
+  const pagesField = el("div", { class: "meet-field meet-pages" },
+    el("span", { class: "meet-field-label" }, "On pages ", el("span", { class: "optional", text: "(optional)" })),
+    el("div", { class: "meet-nums" }, pageInput("pFrom", "From page", "173"), pageInput("pTo", "To page", "229")),
+    el("p", { class: "meet-hint", text: "So the meeting can show how far into the book it reaches." }));
+  const showPages = () => { pagesField.hidden = !(pagesReady && d.unit === "chapters" && (editing || d.repeat === "once")); };
+  showPages();
 
   // Who has the task: only there when Ask is Someone, and it eases in and out.
   const someoneSlot = el("div", { class: "meet-someone-slot" });
@@ -2791,8 +2810,9 @@ function renderPlanSheet(book, view) {
         oninput: (e) => { d.when = e.target.value; showRun(); } })),
       editing ? null : el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Repeat" }), repeatSeg),
       el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Read" }),
-        seg([["pages", "Pages"], ["chapters", "Chapters"]], "unit", () => { unitPicked(); showRun(); }),
+        seg([["pages", "Pages"], ["chapters", "Chapters"]], "unit", () => { unitPicked(); showPages(); showRun(); }),
         el("div", { class: "meet-nums" }, num("from", "From"), num("to", "To")), hint, runSlot),
+      pagesField,
       el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Ask" }),
         seg([["none", "Nothing"], ["quote", "A quote"], ["task", "Someone"]], "ask", () => { showSomeone(); showRun(); }), someoneSlot),
       msg,
@@ -2816,6 +2836,12 @@ async function saveMeeting(book, editing, view) {
   if (!to || to < 1) return fail(`Say which ${d.unit === "chapters" ? "chapter" : "page"} to read to.`);
   if (from && from > to) return fail("From comes before To.");
   if (d.ask === "task" && !d.member) return fail("Pick who.");
+  if (d.unit === "chapters" && (editing || d.repeat === "once") && (parseInt(d.pFrom, 10) || parseInt(d.pTo, 10))) {
+    const a = parseInt(d.pFrom, 10), b = parseInt(d.pTo, 10);
+    if (!(a >= 1) || !(b >= 1)) return fail("Give both pages, or leave them empty.");
+    if (a > b) return fail("From page comes before To page.");
+    if (book.pages > 0 && b > book.pages) return fail(`The book ends at page ${book.pages}.`);
+  }
   view.error = "";
   view.saving = true;
   renderPlanSheet(book, view);
@@ -2830,12 +2856,20 @@ async function saveMeeting(book, editing, view) {
   // meetings that did save are on the list, so a retry only plans the missing ones.
   const rows = run?.rows || [{ at: when, from, to }];
   const have = (r) => state.meetings.some((m) => +new Date(m.meets_at) === +r.at && m.unit === d.unit && m.to_n === r.to_n);
-  let error = null, done = 0;
+  let error = null, done = 0, sid = null;
   for (const [i, r] of rows.entries()) {
     if (run && have(r)) { done++; continue; }
-    ({ error } = await save(run ? { at: r.at, from: r.from_n, to: r.to_n } : r, i === 0));
+    ({ error, data: sid } = await save(run ? { at: r.at, from: r.from_n, to: r.to_n } : r, i === 0));
     if (error) break;
     done++;
+  }
+  // The pages a chapters meeting reads go on separately (a changed meeting that no longer reads chapters clears them).
+  let pagesLost = false;
+  if (!error && !run && sid && pagesReady && (d.unit === "chapters" || editing?.from_page != null)) {
+    const pFrom = d.unit === "chapters" ? parseInt(d.pFrom, 10) || null : null;
+    const pTo = d.unit === "chapters" ? parseInt(d.pTo, 10) || null : null;
+    const { error: pagesError } = await db.rpc("set_session_pages", { p_session: sid, p_from: pFrom, p_to: pTo });
+    pagesLost = !!pagesError && (pFrom != null || pTo != null);
   }
   view.saving = false;
   if (error) {
@@ -2844,6 +2878,7 @@ async function saveMeeting(book, editing, view) {
     return fail(String(error.message).includes("NOT_ALLOWED") ? "Only moderators can plan meetings." : "Couldn't save. Try again.");
   }
   await loadMeetings();
+  if (pagesLost) toast("Saved the meeting, but not its pages. Try again from Change.");
   if (run) {
     const first = state.meetings.findIndex((m) => +new Date(m.meets_at) === +rows[0].at);
     if (first >= 0) state.meetSel = first;
@@ -6904,7 +6939,6 @@ const form = {
   coverKey: null,
   // The Open Library book a typed-in title matched, until it's used or replaced.
   match: null,
-  chapters: $("f-chapters"),
   // From Hardcover (book-extras): the series, the genres and the other covers of the book in the form.
   series: null,
   genres: [],
@@ -7042,8 +7076,6 @@ function openForm(book = null, { fromScreen = false } = {}) {
   form.coverStyle = book && !isCoverUrl(book.cover_url) ? book.cover_style ?? null : null;
   form.knownHc = book?.hc_url || null;
   form.extrasSeq++;
-  form.chapters.value = chaptersText(book);
-  $("f-chapters-error").hidden = true;
   form.linkUrl = book?.link || null;
   form.pickedBy = null;
   form.hcUrl = null;
@@ -7086,60 +7118,90 @@ function openForm(book = null, { fromScreen = false } = {}) {
   if (!fromScreen) form.title.focus({ preventScroll: true });
 }
 
-// Chapters, one per line as "page name", and back.
-const chaptersText = (book) => (chaptersOf(book) || []).map((c) => `${c.page}${c.title ? " " + c.title : ""}`).join("\n");
-// Returns { list } (null when none) or { error: "Line 3: …" }. Pages go up from one chapter to the next and
-// stay within the book.
-function parseChapters(text, pages) {
-  const list = [];
-  const lines = text.split(/\r?\n/);
-  for (const [i, raw] of lines.entries()) {
-    const line = raw.trim();
-    if (!line) continue;
-    const at = `Line ${i + 1}`;
-    const m = /^(\d{1,5})(?:\s*[.:,\-–—)]\s*|\s+|$)(.*)$/.exec(line);
-    if (!m) return { error: `${at}: start with the page number, like “14 The road north”.` };
-    const page = Number(m[1]);
-    const title = m[2].trim();
-    if (page < 1 || page > 20000) return { error: `${at}: the page is 1 to 20,000.` };
-    if (pages && page > pages) return { error: `${at}: page ${page} is past the book’s last page (${pages}).` };
-    if (list.length && page <= list[list.length - 1].page) return { error: `${at}: each chapter starts on a later page than the one before.` };
-    if (title.length > 120) return { error: `${at}: keep the name under 120 characters.` };
-    list.push(title ? { page, title } : { page });
-    if (list.length > 300) return { error: "That is more than 300 chapters." };
-  }
-  return { list: list.length ? list : null };
-}
-
-// Hardcover's other covers for the book in the form, shown as a row to swipe through. The one in use is
-// ringed; tapping another uses it.
-function showCoverChoices() {
-  const box = $("cover-choices");
-  const strip = $("cover-strip");
-  const list = form.covers;
+// The covers the person can choose between for the book in the form: Hardcover's, or for a book with no cover
+// picture the five drawn ones (made from its title and author). Empty when there is nothing to choose.
+function coverOptions() {
   const title = form.title.value.trim();
-  // A book with no cover picture is offered the five drawn ones, once a book has been picked or typed in.
+  const list = form.covers;
+  if (list.length >= 2) return list.map((url) => ({ url }));
   const searching = $("cover-pick").classList.contains("searching");
   const drawn = !isCoverUrl(form.cover) && !list.length && title.length >= 2 && !searching && (state.editingId || form.pickedBy || form.detailsOpen);
-  const shown = drawn || list.length >= 2;
-  box.hidden = !shown;
-  if (!shown) { strip.replaceChildren(); strip.dataset.key = ""; return; }
-  const items = drawn
-    ? Array.from({ length: COVER_STYLES }, (_, i) => ({ style: i + 1 }))
-    : list.map((url) => ({ url }));
-  const key = drawn ? `drawn|${title}|${form.author.value.trim()}` : list.join("|");
-  if (strip.dataset.key !== key) {
-    strip.dataset.key = key;
-    strip.replaceChildren(...items.map((item, i) => el("button", { class: "cover-choice", type: "button", "data-url": item.url || "", "data-style": item.style || "",
-      "aria-label": `${drawn ? "Drawn cover" : "Cover"} ${i + 1} of ${items.length}`, onclick: () => (item.url ? chooseCover(item.url) : chooseStyle(item.style)) },
-      item.url
-        ? el("img", { src: item.url, alt: "", loading: "lazy", decoding: "async", draggable: "false" })
-        : drawnCover({ title, author: form.author.value.trim(), cover_style: item.style }, "cover cover-choice-art"))));
-  }
-  for (const btn of strip.children) {
-    btn.setAttribute("aria-pressed", String(btn.dataset.url ? btn.dataset.url === form.cover : Number(btn.dataset.style) === form.coverStyle && !form.cover));
-  }
+  return drawn ? Array.from({ length: COVER_STYLES }, (_, i) => ({ style: i + 1 })) : [];
 }
+// "Change cover" appears under the cover when there is something to choose; the cover itself is tappable too.
+function showCoverChoices() {
+  $("cover-change").hidden = !coverOptions().length;
+  $("cover-pick").classList.toggle("choosable", !$("cover-change").hidden);
+}
+
+// The cover viewer: a window with the covers side by side to swipe through; Use this cover keeps the one in the middle.
+const viewer = { items: [], index: 0, frame: 0 };
+function openCoverViewer() {
+  const items = coverOptions();
+  if (!items.length) return;
+  const title = form.title.value.trim();
+  const author = form.author.value.trim();
+  viewer.items = items;
+  const at = items.findIndex((it) => (it.url ? it.url === form.cover : !form.cover && it.style === form.coverStyle));
+  viewer.index = Math.max(0, at);
+  viewer.goal = null;
+  const track = $("cover-viewer-track");
+  track.replaceChildren(...items.map((it, i) => el("div", { class: "cv-slide", role: "group", "aria-roledescription": "slide", "aria-label": `Cover ${i + 1} of ${items.length}` },
+    it.url
+      ? el("div", { class: "cover cv-cover has-img" }, el("img", { src: it.url, alt: "", decoding: "async", draggable: "false" }))
+      : drawnCover({ title: title || "Title", author, cover_style: it.style }, "cover cv-cover"))));
+  const dialog = $("cover-viewer");
+  dialog.returnValue = "";
+  dialog.showModal();
+  track.children[viewer.index].scrollIntoView({ inline: "center", block: "nearest", behavior: "instant" });
+  markViewerSlide();
+  track.focus({ preventScroll: true });
+}
+// Which slide is in the middle, from where the track is scrolled to.
+function markViewerSlide() {
+  const track = $("cover-viewer-track");
+  const mid = track.scrollLeft + track.clientWidth / 2;
+  let best = 0, gap = Infinity;
+  for (const [i, slide] of [...track.children].entries()) {
+    const d = Math.abs(slide.offsetLeft + slide.offsetWidth / 2 - mid);
+    if (d < gap) { gap = d; best = i; }
+  }
+  viewer.index = best;
+  if (viewer.goal === best) viewer.goal = null;
+  [...track.children].forEach((slide, i) => slide.classList.toggle("on", i === best));
+  $("cover-viewer-count").textContent = `${best + 1} of ${viewer.items.length}`;
+  $("cover-viewer-prev").disabled = best === 0;
+  $("cover-viewer-next").disabled = best === viewer.items.length - 1;
+}
+// Steps from where the last step is heading, so two quick taps move two covers, not one.
+function stepViewer(by) {
+  const goal = Math.min(Math.max((viewer.goal ?? viewer.index) + by, 0), viewer.items.length - 1);
+  viewer.goal = goal;
+  const slide = $("cover-viewer-track").children[goal];
+  slide?.scrollIntoView({ inline: "center", block: "nearest", behavior: reduceMotion.matches ? "instant" : "smooth" });
+}
+$("cover-viewer-track").addEventListener("pointerdown", () => { viewer.goal = null; });
+$("cover-viewer-track").addEventListener("scroll", () => {
+  cancelAnimationFrame(viewer.frame);
+  viewer.frame = requestAnimationFrame(markViewerSlide);
+}, { passive: true });
+$("cover-viewer-track").addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  e.preventDefault();
+  stepViewer(e.key === "ArrowRight" ? 1 : -1);
+});
+$("cover-viewer-prev").addEventListener("click", () => stepViewer(-1));
+$("cover-viewer-next").addEventListener("click", () => stepViewer(1));
+$("cover-viewer-form").addEventListener("submit", (e) => {
+  if (e.submitter?.value !== "ok") return;
+  const item = viewer.items[viewer.index];
+  if (item) queueMicrotask(() => (item.url ? chooseCover(item.url) : chooseStyle(item.style)));
+});
+$("cover-viewer").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close("cancel"); });
+$("cover-change").addEventListener("click", openCoverViewer);
+// Tapping the cover itself does the same (the preview is replaced as the picture changes, so listen on its frame).
+$("cover-pick").addEventListener("click", (e) => { if (e.target.closest("#cover-preview") && !$("cover-change").hidden) openCoverViewer(); });
+
 function chooseCover(url) {
   if (form.cover === url) return;
   form.cover = url;
@@ -7148,15 +7210,13 @@ function chooseCover(url) {
   form.coverFromLink = true;
   form.coverFromSearch = false;
   showCover($("cover-status").textContent);
-  showCoverChoices();
 }
 function chooseStyle(n) {
   form.cover = null;
-  form.coverStyle = form.coverStyle === n ? null : n;
+  form.coverStyle = n;
   form.coverFromLink = false;
   form.coverFromSearch = false;
   showCover($("cover-status").textContent);
-  showCoverChoices();
 }
 // Nothing from the last book carries over to a newly picked one.
 function resetExtras() {
@@ -7542,12 +7602,6 @@ async function saveForm(event) {
   }
   if (!ok) return;
 
-  // Chapters: one per line, "page name".
-  const chapters = parseChapters(form.chapters.value, pages);
-  const chaptersError = $("f-chapters-error");
-  chaptersError.hidden = !chapters.error;
-  chaptersError.textContent = chapters.error || "";
-  if (chapters.error) { ok = false; form.detailsOpen || setDetails(true); }
   if (!ok) return;
 
   const row = {
@@ -7558,13 +7612,12 @@ async function saveForm(event) {
     link: link || null,
     cover_url: isCoverUrl(form.cover) ? form.cover : null,
   };
-  // Series, genres and chapters need their columns (supabase/2026-12-14-book-facts.sql).
+  // Series, genres and cover style need their columns (supabase/2026-12-14-book-facts.sql).
   if (factsReady) {
     row.series_name = form.series?.name || null;
     row.series_position = form.series?.name ? form.series.position ?? null : null;
     row.series_books = form.series?.name ? form.series.books ?? null : null;
     row.genres = form.genres.slice(0, 2);
-    row.chapters = chapters.list;
     row.cover_style = isCoverUrl(form.cover) ? null : form.coverStyle ?? null;
   }
   // A pasted link names the exact Hardcover book, so the rating lookup at Read

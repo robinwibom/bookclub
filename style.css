@@ -403,25 +403,28 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
 
-/* Series and genres, from Hardcover: one quiet line, and at most two small tags. Only the
-   reading card and the sheets have room for more than that. */
+/* Series and genres, from Hardcover: on the sheets and the Book screen only. The cards in the list stay as
+   they were; they have no room for more. */
 .series-line { margin: 2px 0 0; font-size: 13px; color: var(--ink-3); overflow-wrap: anywhere; }
 .genres { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .genres li {
   padding: 2px 9px; border-radius: 999px; font-size: 12px; line-height: 18px; color: var(--ink-2);
   background: color-mix(in srgb, var(--ink) 7%, transparent); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-/* On a card the genres are one line of quiet text, not pills: the card is already full. */
-.genres.inline { display: block; margin-top: 8px; font-size: 12px; line-height: 18px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.genres.inline li { display: inline; padding: 0; border-radius: 0; background: none; color: inherit; font-size: inherit; line-height: inherit; max-width: none; overflow: visible; }
-.genres.inline li + li::before { content: " · "; }
 .sheet-meta .series-line { margin-top: 4px; }
 .sheet-meta .genres { margin-top: 10px; }
 .bk-series { margin: 4px 0 0; font-size: 14px; color: var(--m-ink-3); overflow-wrap: anywhere; }
 .bk-genres { margin-top: 10px; }
 .bk-genres li { color: var(--m-ink-2); background: rgb(255 255 255 / 0.1); }
-.book-reading.tinted .series-line, .book-reading.tinted .genres.inline { color: var(--cover-text); opacity: 0.75; }
-.book-reading.tinted .genres:not(.inline) li { color: var(--cover-text); background: rgb(255 255 255 / 0.14); }
+
+/* A card in the list is never taller than its cover: the title stops at two lines, the author at one
+   (its name gives way, the page count stays), and the description fills what is left. */
+.board > .book:not(.skeleton) .book-body { max-height: 132px; overflow: hidden; }
+.board > .book:not(.skeleton) h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.board > .book:not(.skeleton) .author { display: flex; white-space: nowrap; }
+.board > .book:not(.skeleton) .author-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.board > .book:not(.skeleton) .author .pages { flex: none; }
+.board > .book:not(.skeleton) .author .sep { flex: none; margin-inline: 0.4em; }
 
 /* The whole card is one button underneath; the star sits above it. */
 .card-open {
@@ -2649,26 +2652,30 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 /* ---------- series, genres, chapters and covers in the book form ---------- */
 .field-hint { display: block; margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--ink-3); font-weight: 400; }
 #f-chapters { font-variant-numeric: tabular-nums; }
-/* The editions Hardcover has, in a row to swipe through. The picked one is ringed. */
-/* contain: the row scrolls on its own and must not widen the form with its covers. */
-.cover-choices { margin-top: 16px; min-width: 0; contain: inline-size; }
-.cover-choices[hidden] { display: none; }
-.cover-choices-label { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--ink-2); }
-.cover-strip {
-  display: flex; gap: 10px; margin: 0 -4px; padding: 4px; overflow-x: auto; overscroll-behavior-x: contain;
-  scroll-snap-type: x proximity; scroll-padding: 0 4px; scrollbar-width: none;
+/* Tap the cover (or Change cover) to choose another: a window with the covers side by side to swipe through. */
+.cover-pick.choosable #cover-preview { cursor: pointer; }
+.cover-col { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: none; }
+.cover-change { white-space: nowrap; }
+.cover-change[hidden] { display: none; }
+.cover-viewer { width: min(420px, calc(100vw - 32px)); overflow: hidden; }
+.cv-track {
+  display: flex; margin: 14px -22px 0; padding: 8px 0 12px; overflow-x: auto; overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory; scrollbar-width: none; outline: none; -webkit-overflow-scrolling: touch;
 }
-.cover-strip::-webkit-scrollbar { display: none; }
-.cover-choice {
-  flex: none; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; scroll-snap-align: start;
-  outline: 2px solid transparent; outline-offset: 2px; transition: outline-color 150ms ease, transform 160ms var(--ease-out);
-  -webkit-tap-highlight-color: transparent;
-}
-.cover-choice:active { transform: scale(0.96); }
-.cover-choice[aria-pressed="true"] { outline-color: var(--star); }
-.cover-choice:focus-visible { outline-color: var(--focus); }
-.cover-choice img { display: block; width: 64px; height: 96px; object-fit: cover; border-radius: 4px; background: var(--line); box-shadow: var(--shadow-sm, 0 1px 3px rgb(0 0 0 / 0.2)); }
-@media (prefers-reduced-motion: reduce) { .cover-choice { transition: none; } }
+.cv-track::-webkit-scrollbar { display: none; }
+.cv-track:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 8px; }
+/* Each slide is a bit narrower than the window, so the next cover peeks in from the side. */
+.cv-slide { flex: none; width: 58%; display: flex; justify-content: center; scroll-snap-align: center; scroll-snap-stop: always; }
+.cv-track::before, .cv-track::after { content: ""; flex: none; width: 21%; }
+.cv-cover { width: 100%; height: auto; aspect-ratio: 2 / 3; font-size: 16px; transform: scale(0.86); opacity: 0.55; transition: transform 220ms var(--ease-out), opacity 220ms var(--ease-out); }
+.cv-slide.on .cv-cover { transform: none; opacity: 1; }
+.cv-nav { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.cv-count { margin: 0; min-width: 72px; text-align: center; font-size: 14px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.cv-arrow { width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--ink-2); font-size: 20px; line-height: 1; cursor: pointer; transition: transform 160ms var(--ease-out), opacity 150ms ease; }
+.cv-arrow:active:not(:disabled) { transform: scale(0.94); }
+.cv-arrow:disabled { opacity: 0.35; cursor: default; }
+.cv-arrow:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .cv-cover { transition: opacity 150ms ease; transform: none; } }
 
 /* ---------- drawn covers: five looks for a book with no cover picture ---------- */
 /* Everything is sized from the cover's own width (cqw), so the same drawing works from the tiny bar to the book screen. */
@@ -2690,4 +2697,3 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .drawn-5::before, .drawn-5::after { left: 8cqw; right: 8cqw; height: 3px; border-block: 1px solid rgb(255 255 255 / 0.35); }
 .drawn-5::before { top: 9cqw; }
 .drawn-5::after { bottom: 20cqw; }
-.cover-choice .cover { width: 64px; height: 96px; box-shadow: var(--shadow-sm); }

@@ -93,10 +93,6 @@
             <label><span>About the book <span class="optional">(optional)</span></span>
               <textarea id="f-description" name="description" maxlength="5000" rows="4" placeholder="Fills in when you pick a book"></textarea>
             </label>
-            <label><span class="label-row"><span>Chapters <span class="optional">(optional)</span></span><span id="f-chapters-error" class="field-error" hidden></span></span>
-              <textarea id="f-chapters" name="chapters" rows="4" spellcheck="false" placeholder="1 Prologue&#10;14 The road north&#10;31 A visitor"></textarea>
-              <span class="field-hint">One chapter per line: the page it starts on, then its name if you like. Then a meeting can read “to chapter 5” and still show how far that is.</span>
-            </label>
             <div id="hc-fields" class="hc-fields" hidden>
               <label><span class="label-row"><span>Hardcover rating <span class="optional">(0 to 5)</span></span><span id="f-hc-error" class="field-error" hidden>Use a number from 0 to 5.</span></span>
                 <input id="f-hc-rating" inputmode="decimal" autocomplete="off" placeholder="3.87">
@@ -110,7 +106,10 @@
             </div>
           </div>
           <div id="cover-pick" class="cover-pick">
-            <div id="cover-preview" class="cover cover-lg"><span>No cover</span></div>
+            <div class="cover-col">
+              <div id="cover-preview" class="cover cover-lg"><span>No cover</span></div>
+              <button id="cover-change" class="btn btn-sm cover-change" type="button" aria-haspopup="dialog" hidden>Change cover</button>
+            </div>
             <div id="cover-side" class="cover-side">
               <p id="cover-status" class="cover-status"></p>
               <div id="cover-match" class="cover-match" hidden>
@@ -120,10 +119,6 @@
               </div>
             </div>
           </div>
-        </div>
-        <div id="cover-choices" class="cover-choices" hidden>
-          <p id="cover-choices-label" class="cover-choices-label">Choose a cover <span class="optional">· swipe for more</span></p>
-          <div id="cover-strip" class="cover-strip" role="group" aria-labelledby="cover-choices-label"></div>
         </div>
         <div class="form-actions">
           <button id="cancel-form" class="btn btn-quiet" type="button">Cancel</button>
@@ -373,6 +368,22 @@
       <div class="confirm-actions">
         <button value="cancel" class="btn btn-quiet" type="submit" formnovalidate>Cancel</button>
         <button value="ok" class="btn btn-primary" type="submit">Use this book</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="cover-viewer" class="confirm cover-viewer" aria-labelledby="cover-viewer-title">
+    <form id="cover-viewer-form" method="dialog">
+      <h2 id="cover-viewer-title">Choose a cover</h2>
+      <div id="cover-viewer-track" class="cv-track" tabindex="0" role="group" aria-roledescription="carousel" aria-label="Covers"></div>
+      <div class="cv-nav">
+        <button id="cover-viewer-prev" class="cv-arrow" type="button" aria-label="Previous cover">‹</button>
+        <p id="cover-viewer-count" class="cv-count" aria-live="polite"></p>
+        <button id="cover-viewer-next" class="cv-arrow" type="button" aria-label="Next cover">›</button>
+      </div>
+      <div class="confirm-actions">
+        <button value="cancel" class="btn btn-quiet" type="submit" formnovalidate>Cancel</button>
+        <button value="ok" class="btn btn-primary" type="submit">Use this cover</button>
       </div>
     </form>
   </dialog>
