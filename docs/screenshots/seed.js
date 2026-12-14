@@ -3,7 +3,7 @@ const path = require("path");
 const { Pool } = require("pg");
 const { books, people } = require("./catalogue");
 
-const pool = new Pool({ host: process.env.NR_PGHOST || "/tmp/nr-demo", port: +(process.env.NR_PGPORT || 5544), user: "postgres", database: "nr" });
+const pool = new Pool({ host: process.env.NR_PGHOST || "/tmp/nr-demo", port: +(process.env.NR_PGPORT || 5544), user: "postgres", database: process.env.NR_PGDATABASE || "nr" });
 const q = (sql, v) => pool.query(sql, v);
 
 const NOW = new Date("2026-12-14T17:30:00Z"); // Monday evening, Stockholm

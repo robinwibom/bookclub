@@ -18,3 +18,9 @@ node capture.js
 ```
 
 The covers are drawn here, not real: the book pictures need a network the sandbox doesn't have, and the generated ones keep the pictures the same from run to run. A new file in `supabase/` is picked up by `setup-db.sh` automatically, as long as it runs on a plain Postgres.
+
+## The same world on the live site
+
+`live/add-demo.sql` puts the same people, clubs and books in the live Supabase project, so the app looks alive. It was run once on 14 December 2026. Everything in it is tagged: usernames start with `demo.`, club slugs with `demo-`. It sets no cover pictures (the app draws a plain cover) and gives every demo account a random PIN that nobody knows; to sign in as one, use the Admin screen's temporary PIN.
+
+`live/remove-demo.sql` takes all of it out again and nothing else: the foreign keys cascade, so the memberships, books, picks, ratings, meetings and To be read lists go with the accounts and clubs. Run it before a real person picks a `demo.` username or `demo-` club name, which can't happen through the app today but is worth a glance at the Admin screen first.
