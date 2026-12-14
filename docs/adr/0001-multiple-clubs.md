@@ -43,7 +43,7 @@ instead. Photos are resized in the browser before upload.
 
 **Screens.**
 - The app opens on **Your clubs**: one banner card per club, then a
-  "Create or join a club" button (Create a club / Join with a code).
+  "Start or join a club" button (Start a new club / Join with a code).
 - Inside a club: a 156 px banner with the badge, the club name in white and the
   member count, with drop shadows. When you scroll, it folds into a 68 px strip
   showing only the name. Back to Your clubs is top left. Top right is "···", the
@@ -68,4 +68,4 @@ instead. Photos are resized in the browser before upload.
 
 ## Still open
 
-- Who may create a new club: decided for strangers as up to 3 clubs per account (to be built).
+- Who may start a new club: decided for strangers as up to 3 clubs per account (to be built).

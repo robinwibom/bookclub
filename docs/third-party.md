@@ -28,6 +28,11 @@ rated it), labelled **Hardcover** and linked to the book's Hardcover page; nothi
 is stored apart from the page link, the description and the cover URL of books found through
 them. The API token stays a secret in the function; the browser never sees it.
 
+Every book also carries a plain link to Hardcover (**View on Hardcover**) on the suggestion sheet,
+the book screen and the read sheet. A book with a saved page link opens that exact page; any other
+opens Hardcover's search for its title and author (**Find on Hardcover**). No token or request is
+involved: it is only a link the person taps.
+
 Hardcover's terms, as noted in the plan (issue #49), allow aggregate data when it is labelled as
 theirs. That is from the plan, not something re-checked in the terms for this change: before
 the app is opened to more clubs, ask Hardcover for permission and for higher rate limits, and keep

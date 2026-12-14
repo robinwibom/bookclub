@@ -61,6 +61,19 @@ function isHttps(url) {
   try { return new URL(url).protocol === "https:"; } catch { return false; }
 }
 
+// Every book links to Hardcover. A book that came from a link or a lookup has its exact page;
+// any other opens Hardcover's search for its title and author.
+function hardcoverLink(book) {
+  const exact = typeof book.hc_url === "string" && /^https:\/\/hardcover\.app\//.test(book.hc_url);
+  const href = exact ? book.hc_url
+    : `https://hardcover.app/search?q=${encodeURIComponent([book.title, book.author].filter(Boolean).join(" "))}`;
+  return { href, text: exact ? "View on Hardcover" : "Find on Hardcover" };
+}
+const hardcoverNode = (book, cls) => {
+  const { href, text } = hardcoverLink(book);
+  return el("a", { class: cls, href, target: "_blank", rel: "noopener noreferrer", text });
+};
+
 // Covers come from Open Library, or from Hardcover for books suggested from a link.
 function isCoverUrl(url) {
   return typeof url === "string" &&
@@ -722,33 +735,87 @@ function bottomSheet(dialog, gripId, closeId, onClosed, onClosing, canClose) {
     if (!inside) api.close();
   });
   byId(closeId).addEventListener("click", () => api.close());
-  // Drag the top of the sheet down to close it. A quick flick is enough.
+  // Drag the sheet down to close it. A quick flick is enough. The grip always
+  // takes the finger; on a phone so does the rest of the sheet whenever its
+  // content is already at the top, so you never have to aim for the handle.
+  const isPhone = () => matchMedia("(max-width: 719px)").matches;
   let start = null;
-  const grip = byId(gripId);
-  grip.addEventListener("pointerdown", (e) => {
-    if (!matchMedia("(max-width: 719px)").matches || e.target.closest("button, .sheet-more")) return;
-    start = { y: e.clientY, t: performance.now() };
-    grip.setPointerCapture(e.pointerId);
+  const grab = (y) => {
+    start = { y, t: performance.now() };
     dialog.classList.add("dragging");
-  });
-  grip.addEventListener("pointermove", (e) => {
-    if (!start) return;
-    const dy = e.clientY - start.y;
+  };
+  const follow = (y) => {
+    const dy = y - start.y;
     // Past the top it moves less the further you pull, instead of stopping dead.
     dialog.style.transform = `translateY(${dy >= 0 ? dy : -Math.sqrt(-dy) * 2}px)`;
-  });
-  const end = (e) => {
+  };
+  const release = (y, cancelled) => {
     if (!start) return;
-    const dy = e.clientY - start.y;
+    const dy = y - start.y;
     const velocity = Math.abs(dy) / Math.max(1, performance.now() - start.t);
     start = null;
     dialog.classList.remove("dragging");
-    if (dy > 120 || (dy > 10 && velocity > 0.11)) api.close();
+    if (!cancelled && (dy > 120 || (dy > 10 && velocity > 0.11))) api.close();
     // A flick that was held back (or too small) puts the sheet back.
     if (dialog.open && !dialog.classList.contains("closing")) dialog.style.removeProperty("transform");
   };
-  grip.addEventListener("pointerup", end);
-  grip.addEventListener("pointercancel", end);
+  const grip = byId(gripId);
+  grip.addEventListener("pointerdown", (e) => {
+    if (!isPhone() || e.target.closest("button, .sheet-more")) return;
+    grab(e.clientY);
+    grip.setPointerCapture(e.pointerId);
+  });
+  grip.addEventListener("pointermove", (e) => { if (start) follow(e.clientY); });
+  grip.addEventListener("pointerup", (e) => release(e.clientY, false));
+  grip.addEventListener("pointercancel", (e) => release(e.clientY, true));
+
+  // Anywhere else on the sheet, with touch events: the browser would otherwise
+  // take a downward pan for scrolling the page behind. Once the finger has
+  // clearly gone down while the sheet's own content sits at its top, the sheet
+  // claims the gesture (preventDefault) and follows it; sideways swipes,
+  // scrolling the content and controls that drag (sliders, reorder handles) are left alone.
+  let touch = null; // { id, x, y, claimed }
+  const takesOwnDrag = (target) => {
+    for (let n = target; n && n !== dialog; n = n.parentElement) {
+      if (n === grip || n.matches("input, textarea, select, .hold")) return true;
+      const cs = getComputedStyle(n);
+      if (cs.touchAction === "none") return true;
+      // Content that is scrolled down scrolls back up first.
+      if (/(auto|scroll)/.test(cs.overflowY) && n.scrollHeight > n.clientHeight + 1 && n.scrollTop > 0) return true;
+    }
+    return false;
+  };
+  dialog.addEventListener("touchstart", (e) => {
+    touch = null;
+    if (e.touches.length !== 1 || !isPhone() || dialog.classList.contains("closing") || takesOwnDrag(e.target)) return;
+    const t = e.touches[0];
+    touch = { id: t.identifier, x: t.clientX, y: t.clientY, claimed: false };
+  }, { passive: true });
+  dialog.addEventListener("touchmove", (e) => {
+    if (!touch) return;
+    const t = [...e.touches].find((x) => x.identifier === touch.id);
+    if (!t) return;
+    if (!touch.claimed) {
+      const dx = t.clientX - touch.x, dy = t.clientY - touch.y;
+      if (Math.hypot(dx, dy) < 8) return;
+      // Up or sideways: not ours. The content scrolls, or the sheet's own swipe takes it.
+      if (dy <= 0 || Math.abs(dx) > Math.abs(dy)) { touch = null; return; }
+      touch.claimed = true;
+      grab(t.clientY);
+    }
+    if (e.cancelable) e.preventDefault();
+    follow(t.clientY);
+  }, { passive: false });
+  const touchEnd = (e) => {
+    if (!touch) return;
+    const t = [...e.changedTouches].find((x) => x.identifier === touch.id);
+    if (!t) return;
+    const claimed = touch.claimed;
+    touch = null;
+    if (claimed) release(t.clientY, e.type === "touchcancel");
+  };
+  dialog.addEventListener("touchend", touchEnd);
+  dialog.addEventListener("touchcancel", touchEnd);
   return api;
 }
 
@@ -868,6 +935,7 @@ function renderSheet() {
         book.link && isHttps(book.link)
           ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
           : null,
+        hardcoverNode(book, "more"),
       ),
     ),
     aboutBook(book, { lines: 4 }),
@@ -1804,6 +1872,7 @@ function renderBookScreen() {
   }
   const link = book.link && isHttps(book.link)
     ? el("a", { class: "bk-link", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" }) : null;
+  const links = el("div", { class: "bk-links" }, link, hardcoverNode(book, "bk-link"));
 
   // The next meeting, one row; it opens the meeting screen.
   const list = state.meetings;
@@ -1838,7 +1907,7 @@ function renderBookScreen() {
 
   bookBody.replaceChildren(
     el("div", { class: "mt-top" }, back, edit),
-    el("div", { class: "mt-main" }, head, about, link, meet ? el("section", { class: "bk-section" }, el("h2", { class: "mt-label", text: "Meetings" }), meet) : null, finish));
+    el("div", { class: "mt-main" }, head, about, links, meet ? el("section", { class: "bk-section" }, el("h2", { class: "mt-label", text: "Meetings" }), meet) : null, finish));
   // "Show more" only when the text is actually cut off.
   const p = bookBody.querySelector(".bk-about.clamped p");
   if (p) bookBody.querySelector(".bk-more").hidden = p.scrollHeight <= p.clientHeight + 1;
@@ -3120,6 +3189,7 @@ function renderReadSheet(book) {
         el("h2", { id: "sheet-title", text: book.title }),
         authorLine(book),
         finishedLine,
+        hardcoverNode(book, "more"),
       ),
     ),
     rate,
@@ -4210,7 +4280,7 @@ function renderHome() {
   const items = state.clubs.map(clubTile);
   if (signedIn) {
     items.push(el("button", { class: "club-cta", type: "button", "data-key": "club-start", onclick: openStart },
-      svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Create or join a club" })));
+      svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Start or join a club" })));
   } else {
     // No account on this browser yet: say what this is, then come in with a code, start a club, or sign in.
     items.push(welcomeHello());
@@ -4326,7 +4396,8 @@ let giveRaw = 0, giveLeaky = false, giveHeld = false;   // a pull in progress: i
 let giveShown = 0, giveFrom = 0, giveFromAt = -1;       // what is shown, px; an easing back from giveFrom since giveFromAt
 let giveHit = 0, giveHitAt = -1;                        // a fling's stretch: its height and when it arrived
 let giveFrame = 0, giveLast = 0, giveTimer = 0, giveApplied = -1;
-const giveOn = () => !clubHead.hidden && !reduceMotion.matches;
+// Not while a sheet or dialog is open: it holds the finger, and the page behind stays still.
+const giveOn = () => !clubHead.hidden && !reduceMotion.matches && !document.querySelector("dialog[open]");
 const giveBand = (x) => GIVE.max * (1 - 1 / (x * GIVE.hardness / GIVE.max + 1));
 const giveUnband = (p) => (GIVE.max / GIVE.hardness) * (1 / (1 - Math.min(p, GIVE.max * 0.99) / GIVE.max) - 1);
 const giveOut = (u) => 1 - (1 - u) ** 3;
@@ -4535,7 +4606,7 @@ async function route({ push = false } = {}) {
 }
 addEventListener("popstate", () => route());
 
-/* Create or join (the button under your clubs) */
+/* Start or join (the button under your clubs) */
 
 const startSheet = bottomSheet(byId("start"), "start-grip", "start-close", () => byId("club-list").querySelector(".club-cta")?.focus({ preventScroll: true }));
 function openStart() { startSheet.show(); }
@@ -4691,7 +4762,7 @@ function renderFlow() {
     // an existing one signs in), then the name they go by in this club.
     const p = f.preview;
     const first = !p.member && !signedIn;
-    title.textContent = p.member ? p.name : first ? `Before joining ${p.name}` : "What do your friends call you?";
+    title.textContent = p.member ? p.name : first ? `Before joining ${p.name}` : "What should the members of the club call you?";
     ok.textContent = p.member ? "Open" : first ? "Continue" : "Join";
     const tile = el("div", { class: "invite-tile", style: `--club: ${clubColour(p)}` }, bannerArt(p, 48),
       el("span", { class: "club-tile-text" }, clubBadge(p, 40, "club-badge ringed"),
@@ -4718,8 +4789,8 @@ function renderFlow() {
     ok.textContent = "Continue";
     body.replaceChildren(field("Username", usernameInput("join-username")), field("4-digit PIN", pinInput("join-pin")));
   } else if (f.mode === "create") {
-    title.textContent = "Start a club";
-    ok.textContent = "Create";
+    title.textContent = "Start a new club";
+    ok.textContent = "Start";
     f.badge ||= "symbol";
     f.banner ||= "covers";
     const preview = el("span", { class: "create-badge" });
@@ -4772,7 +4843,7 @@ function renderFlow() {
     renderCreateFields();
   } else if (f.mode === "myname") {
     // Step two of starting a club: the name your friends see. The club details come next.
-    title.textContent = "What do your friends call you?";
+    title.textContent = "What should the members of the club call you?";
     ok.textContent = "Continue";
     body.replaceChildren(field("Your name", nameInput("join-name", f.myName || "")));
   } else if (f.mode === "forgot") {
@@ -7092,6 +7163,31 @@ async function lookupLink(url) {
   setDetails(true);
 }
 
+// Two spellings of one title or name compare equal: capitals, accents, punctuation,
+// spacing and a leading "The" or "A" don't make a different book.
+const bookKey = (t) => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  .replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim().replace(/^(the|a|an) /, "");
+const authorKey = (a) => bookKey(a).replace(/ /g, "");
+
+// Same title, and the same author when both books name one. Without an author on
+// either side the title alone decides.
+function sameBook(a, b) {
+  if (!bookKey(a.title) || bookKey(a.title) !== bookKey(b.title)) return false;
+  const x = authorKey(a.author), y = authorKey(b.author);
+  return !x || !y || x === y || x.endsWith(y) || y.endsWith(x);
+}
+
+const where = (b) => b.status === "reading" ? "being read" : b.status === "read" ? "on the Read shelf" : "suggested";
+
+// The book already in this club, if any. Asks the database for the club's books
+// and falls back to the ones on screen if that fails (the insert is still allowed then).
+async function findExistingBook(title, author) {
+  const { data, error } = await db.from("books").select("id,title,author,status")
+    .eq("club_id", clubId()).is("deleted_at", null);
+  const books = error ? state.books : data;
+  return books.find((b) => sameBook(b, { title, author })) || null;
+}
+
 async function saveForm(event) {
   event.preventDefault();
   // Enter before there's a book to suggest does nothing.
@@ -7138,6 +7234,16 @@ async function saveForm(event) {
 
   const btn = $("save-form");
   btn.disabled = true;
+  // A new suggestion first checks the club's shelf, fresh from the database, so a
+  // book someone else added a moment ago is caught too.
+  if (!state.editingId) {
+    const dupe = await findExistingBook(title, row.author);
+    if (dupe) {
+      btn.disabled = false;
+      toast(`“${dupe.title}” is already ${where(dupe)}.`);
+      return;
+    }
+  }
   const { error } = state.editingId
     ? await db.from("books").update(row).eq("id", state.editingId)
     : await db.from("books").insert({ ...row, club_id: clubId() });
