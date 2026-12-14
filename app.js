@@ -2085,6 +2085,7 @@ function calendarButton(m, sel, list, book) {
 // updates in place, so typing is never lost when the page behind is redrawn.
 const REACTION_MAX = 140;
 const REACTIONS_SHOWN = 12;
+const EYE_OFF = "M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4zM8 9.6a1.6 1.6 0 100-3.2 1.6 1.6 0 000 3.2zM3 13L13 3";
 const reactionBoards = new Map();  // meeting id -> { open, list }, or false when the database has no board yet
 const reactionDrafts = new Map();  // meeting id -> what is typed and not yet posted
 const reactionDraw = new Map();    // meeting id -> redraws the board now on screen
@@ -2114,6 +2115,11 @@ function loadReactions(m) {
   });
 }
 
+const reactionShown = new Set();   // spoiler notes someone has tapped open (this visit)
+const REACTION_TINTS = 4;
+// The same person always gets the same tint, so a wall of notes reads as people, not as a pile.
+const reactionTint = (name) => [...String(name || "")].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % REACTION_TINTS;
+
 function reactionBoard(m, i, list) {
   if (!state.member) return null;
   const at = nextMeetingIndex();
@@ -2125,17 +2131,21 @@ function reactionBoard(m, i, list) {
   const label = el("h2", { class: "mt-label", id: `rx-h-${m.id}`, text: "Reactions" });
   const sub = el("p", { class: "rx-sub" });
   const input = el("input", { class: "rx-input", type: "text", maxlength: REACTION_MAX, enterkeyhint: "send", autocomplete: "off",
-    placeholder: "How's it going? No spoilers", "aria-label": "Your reaction", "data-key": "rx-input" });
+    placeholder: "How's it going?", "aria-label": "Your reaction", "data-key": "rx-input" });
   const left = el("span", { class: "rx-left", "aria-hidden": "true" });
   const post = el("button", { class: "mt-btn pri rx-post", type: "submit", "data-key": "rx-post", text: "Post", disabled: true });
-  const form = el("form", { class: "rx-form", autocomplete: "off" }, el("div", { class: "rx-field" }, input, left), post);
+  const spoilerBtn = el("button", { class: "rx-flag", type: "button", "aria-pressed": "false", "data-key": "rx-spoiler" },
+    svgIcon(EYE_OFF, 16, 1.5), el("span", { text: "Spoiler" }));
+  const form = el("form", { class: "rx-form", autocomplete: "off" },
+    el("div", { class: "rx-row" }, el("div", { class: "rx-field" }, input, left), post), spoilerBtn);
   const note = el("p", { class: "rx-note" });
-  const ul = el("ul", { class: "rx-list", "aria-live": "polite" });
+  const wall = el("div", { class: "rx-wall", "aria-live": "polite" });
   const more = el("button", { class: "mt-btn quiet rx-more", type: "button", "data-key": "rx-more" });
-  const section = el("section", { class: "rx", "aria-labelledby": label.id }, label, sub, form, note, ul, more);
+  const section = el("section", { class: "rx", "aria-labelledby": label.id }, label, sub, form, note, wall, more);
   let shown = REACTIONS_SHOWN;
-  let drawn = false;  // has been drawn at least once
-  let skeleton = false; // the last draw was the placeholder: the list fades in over it
+  let drawn = false;     // has been drawn at least once
+  let skeleton = false;  // the last draw was the placeholder: the wall fades in over it
+  let asSpoiler = false; // the Spoiler switch on the form
 
   input.value = reactionDrafts.get(m.id) || "";
   const sync = () => {
@@ -2144,20 +2154,33 @@ function reactionBoard(m, i, list) {
     left.textContent = rest <= 30 ? String(rest) : "";
   };
   input.addEventListener("input", () => { reactionDrafts.set(m.id, input.value); sync(); });
+  spoilerBtn.onclick = () => { asSpoiler = !asSpoiler; spoilerBtn.setAttribute("aria-pressed", String(asSpoiler)); };
 
-  const canRemove = (r) => r.mine || (isModerator() && state.canWrite);
-  function row(r) {
+  // Your own notes, and any note for a moderator or organiser.
+  const canEdit = (r) => r.mine || (isModerator() && state.canWrite);
+  function card(r) {
+    const hidden = r.spoiler && !reactionShown.has(r.id);
+    const text = el("p", { class: "rx-text", text: r.text, "aria-hidden": hidden ? "true" : null });
+    const body = el("div", { class: "rx-card-body" }, text);
+    const li = el("div", { class: `rx-note-card tint-${reactionTint(r.name)}` + (hidden ? " is-hidden" : ""), "data-id": r.id }, body);
+    if (hidden) {
+      body.append(el("button", { class: "rx-reveal", type: "button", "aria-label": `Spoiler from ${r.mine ? "you" : r.name}. Show it`,
+        onclick: () => { reactionShown.add(r.id); li.classList.remove("is-hidden"); text.removeAttribute("aria-hidden"); reveal.remove(); } },
+        svgIcon(EYE_OFF, 16, 1.5), el("span", { text: "Spoiler" }), el("small", { text: "Tap to show" })));
+    }
+    const reveal = body.querySelector(".rx-reveal");
     const name = r.mine ? "You" : r.name;
-    const li = el("li", { class: "rx-item", "data-id": r.id },
-      el("span", { class: "mt-ini sm", "aria-hidden": "true", text: initials(r.name || "?") }),
-      el("div", { class: "rx-body" },
-        el("p", { class: "rx-by" }, el("b", { text: name }), el("span", { text: reactionWhen(r.at) })),
-        el("p", { class: "rx-text", text: r.text })),
-      canRemove(r) ? el("button", { class: "rx-del", type: "button", "aria-label": r.mine ? "Remove your reaction" : `Remove ${r.name}'s reaction`,
-        onclick: () => remove(r, li) }, svgIcon("M4.5 4.5l7 7M11.5 4.5l-7 7", 16, 1.6)) : null);
+    li.append(el("div", { class: "rx-foot" },
+      el("span", { class: "rx-who" }, el("span", { class: "rx-ini", "aria-hidden": "true", text: initials(r.name || "?") }), el("b", { text: name })),
+      canEdit(r) ? el("span", { class: "rx-tools" },
+        el("button", { class: "rx-tool" + (r.spoiler ? " on" : ""), type: "button", "aria-pressed": String(!!r.spoiler),
+          "aria-label": r.spoiler ? "Not a spoiler" : "Mark as spoiler", title: r.spoiler ? "Not a spoiler" : "Mark as spoiler",
+          onclick: () => toggleSpoiler(r) }, svgIcon(EYE_OFF, 16, 1.5)),
+        el("button", { class: "rx-tool", type: "button", "aria-label": r.mine ? "Remove your note" : `Remove ${r.name}'s note`, title: "Remove",
+          onclick: () => remove(r, li) }, svgIcon("M4.5 4.5l7 7M11.5 4.5l-7 7", 16, 1.6))) : null));
     if (r.fresh) {
       r.fresh = false;
-      if (!reduceMotion.matches) li.animate({ opacity: [0, 1], transform: ["translateY(6px)", "none"] }, { duration: 200, easing: MEET_SLIDE });
+      if (!reduceMotion.matches) li.animate({ opacity: [0, 1], transform: ["translateY(6px) scale(0.98)", "none"] }, { duration: 220, easing: MEET_SLIDE });
     }
     return li;
   }
@@ -2171,17 +2194,20 @@ function reactionBoard(m, i, list) {
     const loading = board === undefined;
     section.setAttribute("aria-busy", String(loading));
     const open = !!board?.open && !past && i === at;
-    const mine = board ? board.list.filter((r) => r.mine && !r.gone).length : 0;
-    sub.textContent = open ? `Short, spoiler-free thoughts on ${range.toLowerCase()}. The real talking is at the meeting.`
+    sub.textContent = open ? `Short thoughts on ${range.toLowerCase()}. Anything that gives something away is a spoiler. The real talking is at the meeting.`
       : `How ${range.toLowerCase()} felt.`;
-    form.hidden = !open || mine >= 10;
-    note.textContent = open && mine >= 10 ? "That's ten from you for this stretch. Save the rest for the meeting."
-      : !loading && !board.list.length ? (open ? "Nothing yet. Be the first." : "No reactions this time.") : "";
+    form.hidden = !open;
+    note.textContent = !loading && !board.list.some((r) => !r.gone) ? (open ? "Nothing yet. Be the first." : "No reactions this time.") : "";
     note.hidden = !note.textContent;
-    if (loading) { ul.replaceChildren(...[88, 64, 76].map((w) => el("li", { class: "rx-item rx-skel" }, el("span", { class: "mt-ini sm" }), el("div", { class: "rx-body" }, el("i", { style: `width: ${w}%` }))))); more.hidden = true; skeleton = true; return; }
+    if (loading) {
+      wall.replaceChildren(...[0, 1].map((c) => el("div", { class: "rx-col" }, ...[96, 128].map((h) => el("div", { class: "rx-note-card rx-skel", style: `height: ${h - c * 22}px` })))));
+      more.hidden = true; skeleton = true; return;
+    }
     const items = board.list.filter((r) => !r.gone);
-    ul.replaceChildren(...items.slice(0, shown).map(row));
-    if (skeleton && items.length && !reduceMotion.matches) ul.animate({ opacity: [0, 1] }, { duration: 200, easing: MEET_SLIDE });
+    const cols = [el("div", { class: "rx-col" }), el("div", { class: "rx-col" })];
+    items.slice(0, shown).forEach((r, k) => cols[k % 2].append(card(r)));
+    wall.replaceChildren(...cols);
+    if (skeleton && items.length && !reduceMotion.matches) wall.animate({ opacity: [0, 1] }, { duration: 200, easing: MEET_SLIDE });
     skeleton = false;
     more.hidden = items.length <= shown;
     more.textContent = `Show ${items.length - shown} more`;
@@ -2194,12 +2220,16 @@ function reactionBoard(m, i, list) {
     const text = input.value.trim();
     const board = reactionBoards.get(m.id);
     if (!text || !board) return;
-    const mine = { id: `pending-${Date.now()}`, pending: true, fresh: true, mine: true, name: state.member?.name || "You", text, at: new Date().toISOString() };
+    const flagged = asSpoiler;
+    const mine = { id: `pending-${Date.now()}`, pending: true, fresh: true, mine: true, spoiler: flagged, name: state.member?.name || "You", text, at: new Date().toISOString() };
+    if (flagged) reactionShown.add(mine.id); // you can read what you wrote
     board.list.unshift(mine);
     input.value = "";
     reactionDrafts.delete(m.id);
+    asSpoiler = false;
+    spoilerBtn.setAttribute("aria-pressed", "false");
     draw();
-    const { data, error } = await db.rpc("post_reaction", { p_session: m.id, p_text: text });
+    const { data, error } = await db.rpc("post_reaction", { p_session: m.id, p_text: text, p_spoiler: flagged });
     const here = reactionBoards.get(m.id);
     if (error || !data) {
       if (here) here.list = here.list.filter((r) => r !== mine);
@@ -2208,15 +2238,27 @@ function reactionBoard(m, i, list) {
       // Give the words back, unless something new has been typed since.
       if (!reactionDrafts.get(m.id)) reactionDrafts.set(m.id, text);
       if (input.isConnected && !input.value) input.value = text;
-      toast(msg.includes("CLOSED") ? "This board has closed." : msg.includes("TOO_MANY") ? "That's ten reactions from you for this stretch." : "Couldn't post that. Try again.");
+      toast(msg.includes("CLOSED") ? "This board has closed." : "Couldn't post that. Try again.");
       reactionDraw.get(m.id)?.();
       sync();
       return;
     }
     mine.id = data.id; mine.at = data.at; mine.pending = false;
+    if (flagged) reactionShown.add(data.id); // you can read what you wrote
     if (here) here.list = here.list.filter((r) => r === mine || r.id !== data.id);
   }
   form.addEventListener("submit", submit);
+
+  async function toggleSpoiler(r) {
+    if (r.pending) return;
+    const next = !r.spoiler;
+    r.spoiler = next;
+    reactionShown.delete(r.id);
+    if (next && r.mine) reactionShown.add(r.id);
+    reactionDraw.get(m.id)?.();
+    const { error } = await db.rpc("set_reaction_spoiler", { p_id: r.id, p_spoiler: next });
+    if (error) { r.spoiler = !next; toast("Couldn't change that. Try again."); reactionDraw.get(m.id)?.(); }
+  }
 
   async function remove(r, li) {
     const board = reactionBoards.get(m.id);
