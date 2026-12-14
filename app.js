@@ -1,6 +1,6 @@
 import { createClient } from "./vendor/supabase.js?v=2.120.0";
 import { CONFIG } from "./config.js";
-import { meetFrom, meetRange, meetingEvent, icsFile } from "./ics.js?v=20261214-1900";
+import { meetFrom, meetRange, meetingEvent, icsFile } from "./ics.js?v=20261214-1930";
 
 const TOP = 3;
 const byId = (id) => document.getElementById(id);
@@ -2054,7 +2054,7 @@ function subscribeNudge() {
   const no = el("button", { class: "mt-btn quiet", type: "button", "data-key": "meet-subscribe-no", onclick: endSubNudge }, "Not now");
   return el("div", { class: "mt-subnudge", role: "group", "aria-label": "Subscribe to all meetings" },
     el("p", { text: "Want every meeting in your calendar, kept up to date?" }),
-    el("div", { class: "mt-subnudge-btns" }, go, no));
+    el("div", { class: "mt-subnudge-btns" }, no, go));
 }
 
 function renderMeeting() {

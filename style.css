@@ -2253,7 +2253,7 @@ html.theme-fade::view-transition-new(root) {
   @starting-style { opacity: 0; transform: translateY(6px); }
 }
 .mt-subnudge p { margin: 0 0 12px; font-size: 15px; line-height: 1.45; color: var(--m-ink-2); text-wrap: pretty; }
-.mt-subnudge-btns { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.mt-subnudge-btns { display: grid; grid-template-columns: auto 1fr; gap: 8px; }
 .mt-subnudge-btns .mt-btn { padding: 0 12px; line-height: 1.2; text-align: center; }
 .mt-subnudge-btns .mt-btn.pri { padding: 0 14px; }
 @media (prefers-reduced-motion: reduce) { .mt-subnudge { transition: opacity 150ms ease; @starting-style { opacity: 0; transform: none; } } }
