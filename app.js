@@ -1,6 +1,6 @@
 import { createClient } from "./vendor/supabase.js?v=2.120.0";
 import { CONFIG } from "./config.js";
-import { meetFrom, meetRange, meetingEvent, icsFile } from "./ics.js?v=20261214-1700";
+import { meetFrom, meetRange, meetingEvent, icsFile } from "./ics.js?v=20261214-1730";
 
 const TOP = 3;
 const byId = (id) => document.getElementById(id);
@@ -7442,7 +7442,8 @@ function paintSubscribe() {
     ? el("a", { class: "mt-btn pri sub-go", href: url.replace(/^https:/, "webcal:"), "data-key": "sub-apple" }, "Subscribe")
     : el("button", { class: "mt-btn pri sub-go", type: "button", disabled: true }, "Subscribe");
   const reset = el("button", { class: "mt-btn quiet sub-reset" + (subArmed ? " armed" : ""), type: "button", "data-key": "sub-reset", disabled: !subLink, onclick: async () => {
-    if (!subArmed) { subArmed = true; paintSubscribe(); return; }
+    // Asking again changes this button in place, so its colour eases over instead of the page redrawing.
+    if (!subArmed) { subArmed = true; reset.classList.add("armed"); reset.textContent = "Calendars using the old link stop updating. Make a new link?"; return; }
     subArmed = false;
     const { data, error } = await db.rpc("reset_calendar_link");
     if (error || !data) { toast("Couldn't make a new link. Try again."); paintSubscribe(); return; }
