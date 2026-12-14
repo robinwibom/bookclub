@@ -1704,6 +1704,7 @@ function openMeeting(fromRect = coverRect()) {
   const at = nextMeetingIndex();
   state.meetSel = at < 0 ? Math.max(0, state.meetings.length - 1) : at;
   state.quoteIx = 0;
+  state.meetings.forEach((x) => reactionStale.add(x.id));
   meetLive = false;
   clearTimeout(meetingTimer);
   meetingEl.classList.remove("closing", "leaving");
@@ -1961,6 +1962,7 @@ function pickMeeting(i) {
   if (i === state.meetSel || i < 0 || i >= list.length) return;
   const dir = i > state.meetSel ? 1 : -1;
   state.meetSel = i;
+  reactionStale.add(list[i].id);
   state.quoteIx = 0;
   renderMeeting();
   meetingBody.scrollTop = 0;
@@ -2003,7 +2005,7 @@ function meetTabs(list, sel, plan) {
 // A sideways swipe on the page goes to the meeting before or after.
 function meetSwipe(page, sel) {
   let x0 = null, y0 = 0;
-  page.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !e.target.closest(".mdeck-stage, button")) { x0 = e.clientX; y0 = e.clientY; } });
+  page.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !e.target.closest(".mdeck-stage, button, input")) { x0 = e.clientX; y0 = e.clientY; } });
   page.addEventListener("pointerup", (e) => {
     if (x0 == null) return;
     const dx = e.clientX - x0, dy = e.clientY - y0;
@@ -2074,6 +2076,170 @@ function calendarButton(m, sel, list, book) {
   return el("div", { class: "mt-cal" }, btn, menu, say);
 }
 
+/* ---------- the reactions board ---------- */
+
+// Under each meeting: short, spoiler-free reactions to the stretch of the book
+// that leads up to it ("Whoa, this was amazing"). The next meeting's board is
+// open; older boards stay to read (swipe back along the date tabs). It is not
+// a place for long talk: the meeting is for that. The board draws itself and
+// updates in place, so typing is never lost when the page behind is redrawn.
+const REACTION_MAX = 140;
+const REACTIONS_SHOWN = 12;
+const reactionBoards = new Map();  // meeting id -> { open, list }, or false when the database has no board yet
+const reactionDrafts = new Map();  // meeting id -> what is typed and not yet posted
+const reactionDraw = new Map();    // meeting id -> redraws the board now on screen
+const reactionStale = new Set();   // meetings to ask the database about again when next drawn
+const reactionLoading = new Set();
+
+function reactionWhen(iso) {
+  const mins = Math.floor((Date.now() - new Date(iso)) / 60000);
+  if (mins < 1) return "Just now";
+  if (mins < 60) return `${mins} min ago`;
+  if (mins < 1440 && daysUntil(iso) === 0) return `${Math.floor(mins / 60)} h ago`;
+  const days = -daysUntil(iso);
+  return days === 1 ? "Yesterday" : days < 7 ? `${days} days ago` : meetDate.format(new Date(iso));
+}
+
+function loadReactions(m) {
+  if (reactionLoading.has(m.id) || (reactionBoards.has(m.id) && !reactionStale.has(m.id))) return;
+  reactionStale.delete(m.id);
+  reactionLoading.add(m.id);
+  db.rpc("session_reactions", { p_session: m.id }).then(({ data, error }) => {
+    reactionLoading.delete(m.id);
+    const was = reactionBoards.get(m.id);
+    if (error || !data) { if (was === undefined) { reactionBoards.set(m.id, false); reactionDraw.get(m.id)?.(); } return; }
+    const pending = was ? was.list.filter((r) => r.pending) : [];
+    const next = { open: data.open, list: [...pending, ...data.reactions] };
+    if (!was || JSON.stringify(was) !== JSON.stringify(next)) { reactionBoards.set(m.id, next); reactionDraw.get(m.id)?.(); }
+  });
+}
+
+function reactionBoard(m, i, list) {
+  if (!state.member) return null;
+  const at = nextMeetingIndex();
+  if (at >= 0 && i > at) {
+    return el("p", { class: "rx-later", text: `Reactions open after ${meetDate.format(new Date(list[i - 1].meets_at))}.` });
+  }
+  const past = daysUntil(m.meets_at) < 0;
+  const range = meetRange(m, i, list);
+  const label = el("h2", { class: "mt-label", id: `rx-h-${m.id}`, text: "Reactions" });
+  const sub = el("p", { class: "rx-sub" });
+  const input = el("input", { class: "rx-input", type: "text", maxlength: REACTION_MAX, enterkeyhint: "send", autocomplete: "off",
+    placeholder: "How's it going? No spoilers", "aria-label": "Your reaction", "data-key": "rx-input" });
+  const left = el("span", { class: "rx-left", "aria-hidden": "true" });
+  const post = el("button", { class: "mt-btn pri rx-post", type: "submit", "data-key": "rx-post", text: "Post", disabled: true });
+  const form = el("form", { class: "rx-form", autocomplete: "off" }, el("div", { class: "rx-field" }, input, left), post);
+  const note = el("p", { class: "rx-note" });
+  const ul = el("ul", { class: "rx-list", "aria-live": "polite" });
+  const more = el("button", { class: "mt-btn quiet rx-more", type: "button", "data-key": "rx-more" });
+  const section = el("section", { class: "rx", "aria-labelledby": label.id }, label, sub, form, note, ul, more);
+  let shown = REACTIONS_SHOWN;
+  let drawn = false;  // has been drawn at least once
+  let skeleton = false; // the last draw was the placeholder: the list fades in over it
+
+  input.value = reactionDrafts.get(m.id) || "";
+  const sync = () => {
+    const rest = REACTION_MAX - input.value.length;
+    post.disabled = !input.value.trim();
+    left.textContent = rest <= 30 ? String(rest) : "";
+  };
+  input.addEventListener("input", () => { reactionDrafts.set(m.id, input.value); sync(); });
+
+  const canRemove = (r) => r.mine || (isModerator() && state.canWrite);
+  function row(r) {
+    const name = r.mine ? "You" : r.name;
+    const li = el("li", { class: "rx-item", "data-id": r.id },
+      el("span", { class: "mt-ini sm", "aria-hidden": "true", text: initials(r.name || "?") }),
+      el("div", { class: "rx-body" },
+        el("p", { class: "rx-by" }, el("b", { text: name }), el("span", { text: reactionWhen(r.at) })),
+        el("p", { class: "rx-text", text: r.text })),
+      canRemove(r) ? el("button", { class: "rx-del", type: "button", "aria-label": r.mine ? "Remove your reaction" : `Remove ${r.name}'s reaction`,
+        onclick: () => remove(r, li) }, svgIcon("M4.5 4.5l7 7M11.5 4.5l-7 7", 16, 1.6)) : null);
+    if (r.fresh) {
+      r.fresh = false;
+      if (!reduceMotion.matches) li.animate({ opacity: [0, 1], transform: ["translateY(6px)", "none"] }, { duration: 200, easing: MEET_SLIDE });
+    }
+    return li;
+  }
+
+  function draw() {
+    if (drawn && !section.isConnected) return;
+    drawn = true;
+    const board = reactionBoards.get(m.id);
+    if (board === false) { section.hidden = true; return; }
+    section.hidden = false;
+    const loading = board === undefined;
+    section.setAttribute("aria-busy", String(loading));
+    const open = !!board?.open && !past && i === at;
+    const mine = board ? board.list.filter((r) => r.mine && !r.gone).length : 0;
+    sub.textContent = open ? `Short, spoiler-free thoughts on ${range.toLowerCase()}. The real talking is at the meeting.`
+      : `How ${range.toLowerCase()} felt.`;
+    form.hidden = !open || mine >= 10;
+    note.textContent = open && mine >= 10 ? "That's ten from you for this stretch. Save the rest for the meeting."
+      : !loading && !board.list.length ? (open ? "Nothing yet. Be the first." : "No reactions this time.") : "";
+    note.hidden = !note.textContent;
+    if (loading) { ul.replaceChildren(...[88, 64, 76].map((w) => el("li", { class: "rx-item rx-skel" }, el("span", { class: "mt-ini sm" }), el("div", { class: "rx-body" }, el("i", { style: `width: ${w}%` }))))); more.hidden = true; skeleton = true; return; }
+    const items = board.list.filter((r) => !r.gone);
+    ul.replaceChildren(...items.slice(0, shown).map(row));
+    if (skeleton && items.length && !reduceMotion.matches) ul.animate({ opacity: [0, 1] }, { duration: 200, easing: MEET_SLIDE });
+    skeleton = false;
+    more.hidden = items.length <= shown;
+    more.textContent = `Show ${items.length - shown} more`;
+    sync();
+  }
+  more.onclick = () => { shown += REACTIONS_SHOWN; draw(); };
+
+  async function submit(e) {
+    e.preventDefault();
+    const text = input.value.trim();
+    const board = reactionBoards.get(m.id);
+    if (!text || !board) return;
+    const mine = { id: `pending-${Date.now()}`, pending: true, fresh: true, mine: true, name: state.member?.name || "You", text, at: new Date().toISOString() };
+    board.list.unshift(mine);
+    input.value = "";
+    reactionDrafts.delete(m.id);
+    draw();
+    const { data, error } = await db.rpc("post_reaction", { p_session: m.id, p_text: text });
+    const here = reactionBoards.get(m.id);
+    if (error || !data) {
+      if (here) here.list = here.list.filter((r) => r !== mine);
+      const msg = String(error?.message || "");
+      if (msg.includes("CLOSED") && here) here.open = false;
+      // Give the words back, unless something new has been typed since.
+      if (!reactionDrafts.get(m.id)) reactionDrafts.set(m.id, text);
+      if (input.isConnected && !input.value) input.value = text;
+      toast(msg.includes("CLOSED") ? "This board has closed." : msg.includes("TOO_MANY") ? "That's ten reactions from you for this stretch." : "Couldn't post that. Try again.");
+      reactionDraw.get(m.id)?.();
+      sync();
+      return;
+    }
+    mine.id = data.id; mine.at = data.at; mine.pending = false;
+    if (here) here.list = here.list.filter((r) => r === mine || r.id !== data.id);
+  }
+  form.addEventListener("submit", submit);
+
+  async function remove(r, li) {
+    const board = reactionBoards.get(m.id);
+    if (!board || r.pending) return;
+    li.classList.add("leaving");
+    r.gone = true;
+    setTimeout(() => { board.list = board.list.filter((x) => x !== r); reactionDraw.get(m.id)?.(); }, reduceMotion.matches ? 0 : 160);
+    const { error } = await db.rpc("remove_reaction", { p_id: r.id });
+    if (error) {
+      r.gone = false;
+      if (!board.list.includes(r)) board.list.push(r);
+      board.list.sort((a, b) => new Date(b.at) - new Date(a.at));
+      toast("Couldn't remove that. Try again.");
+      reactionDraw.get(m.id)?.();
+    }
+  }
+
+  reactionDraw.set(m.id, draw);
+  draw();
+  loadReactions(m);
+  return section;
+}
+
 function renderMeeting() {
   if (!meetingEl.open) return;
   const book = current();
@@ -2126,6 +2292,7 @@ function renderMeeting() {
       calendarButton(m, sel, list, book)),
     ...(today ? [liveEntry(m)] : askBlocks(m, today, past, plan)),
     sel === at ? rsvpRow(m) : null,
+    reactionBoard(m, sel, list),
     plan && at < 0 && sel === list.length - 1 ? el("div", { class: "mt-offer" }, meetOffer(book)) : null);
 
   const change = plan ? mtButton("Change", { cls: "quiet", key: "meet-change", onclick: () => openMeetView({ kind: "plan", id: m.id }) }) : null;

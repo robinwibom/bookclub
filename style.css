@@ -1964,6 +1964,46 @@ html.theme-fade::view-transition-new(root) {
 .mt-rsvp .rsvp-counts { color: var(--m-ink-3); }
 
 /* After the last meeting, a moderator gets the next one ready to plan. */
+/* The reactions board under a meeting: short, spoiler-free notes for the stretch that leads up to it. */
+.rx { padding: 32px 20px 0; }
+.rx[hidden], .rx-form[hidden], .rx-note[hidden], .rx-more[hidden] { display: none; }
+.rx-sub { margin: 8px 0 0; font-size: 14px; line-height: 1.45; color: var(--m-ink-3); text-wrap: pretty; }
+.rx-form { display: flex; gap: 8px; margin-top: 14px; }
+.rx-field { position: relative; flex: 1; min-width: 0; }
+.rx-input {
+  width: 100%; min-height: 44px; padding: 0 44px 0 14px; border-radius: 10px; border: 1px solid var(--m-edge);
+  background: var(--m-faint); color: var(--m-ink); font: 16px var(--sans); /* 16px: iOS zooms smaller fields */
+  transition: border-color 150ms ease;
+}
+.rx-input::placeholder { color: var(--m-ink-3); }
+.rx-input:focus-visible { outline: 2px solid var(--m-gold); outline-offset: 1px; }
+.rx-left { position: absolute; right: 12px; top: 50%; translate: 0 -50%; font-size: 12px; color: var(--m-ink-3); font-variant-numeric: tabular-nums; pointer-events: none; }
+.rx-post:disabled { opacity: 0.4; cursor: default; }
+.rx-post:disabled:active { transform: none; }
+.rx-note { margin: 14px 0 0; font-size: 14px; color: var(--m-ink-3); }
+.rx-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.rx-item { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-top: 1px solid var(--m-line); transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out); }
+.rx-item:first-child { border-top: 0; }
+.rx-item.leaving { opacity: 0; transform: scale(0.98); }
+.mt-ini.sm { width: 32px; height: 32px; font-size: 12px; margin-top: 1px; }
+.rx-body { flex: 1; min-width: 0; }
+.rx-by { margin: 0; display: flex; align-items: baseline; gap: 8px; font-size: 13px; color: var(--m-ink-3); }
+.rx-by b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--m-ink); }
+.rx-by span { flex: none; white-space: nowrap; }
+.rx-text { margin: 2px 0 0; font-size: 16px; line-height: 1.4; color: var(--m-ink); overflow-wrap: anywhere; text-wrap: pretty; }
+.rx-del {
+  flex: none; width: 40px; height: 40px; margin: -6px -10px -6px 0; display: grid; place-items: center; border: 0; border-radius: 50%;
+  background: none; color: var(--m-ink-3); cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease;
+}
+.rx-del svg { fill: none; stroke: currentColor; stroke-linecap: round; }
+.rx-del:active { transform: scale(0.92); }
+.rx-del:focus-visible { outline: 2px solid var(--m-gold); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { .rx-del:hover { background: var(--m-soft); color: var(--m-ink); } }
+.rx-more { width: 100%; margin-top: 4px; }
+.rx-later { margin: 28px 20px 0; text-align: center; font-size: 14px; color: var(--m-ink-3); }
+.rx-skel .rx-body i { display: block; height: 12px; margin-top: 10px; border-radius: 6px; background: var(--m-soft); }
+.rx-skel .rx-body i:first-child { margin-top: 12px; }
+
 .mt-offer { padding: 12px 16px 0; }
 .mt-offer .meet-offer { margin-top: 12px; background: var(--m-card); }
 .mt-offer .meet-offer-label, .mt-offer .meet-offer-when { color: var(--m-ink-3); }
@@ -2087,6 +2127,9 @@ html.theme-fade::view-transition-new(root) {
   .mdeck-dot i { transition: none; }
   .mt-menu, .mt-menu.open { transform: none; }
   .hq-q { animation: none; }
+  .rx-item, .rx-del, .rx-input { transition: none; }
+  .rx-item.leaving { transform: none; }
+  .rx-del:active { transform: none; }
 }
 
 /* Planning a meeting, and writing a quote: the sheet's body turns into a form. */
