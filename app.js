@@ -382,6 +382,7 @@ function maybeAskTrim() {
 function renderTrim() {
   const most = maxSuggestions();
   byId("trim-text").textContent = `${state.club.name} now only allows ${most} ${most === 1 ? "suggestion" : "suggestions"} each, and you currently have ${mySuggestions().length}.`;
+  byId("trim-more").textContent = `Remove ${excessSuggestions()} more`;
   byId("trim-list").replaceChildren(...mySuggestions().map((book) =>
     el("li", { class: "pool-row" },
       coverNode(book.cover_url, book.title, "cover cover-sm", `trim-${book.id}`),
@@ -6372,10 +6373,8 @@ function rulesBlock(d, redraw, sync) {
           redraw();
           byId("club-body").querySelector(`[data-key="${key}-${v}"]`)?.focus({ preventScroll: true });
         } }, label)));
-  const field = (label, control, hint) => el("div", { class: "member-field" },
-    el("span", { class: "member-label", text: label }), control,
-    hint ? el("p", { class: "rule-hint", text: hint }) : null);
-  const each = d.max_suggestions;
+  const field = (label, control) => el("div", { class: "member-field" },
+    el("span", { class: "member-label", text: label }), control);
   const about = el("textarea", { id: "settings-about", maxlength: "300", rows: "3", autocomplete: "off",
     placeholder: "What you read, how you meet, who it's for" });
   about.value = d.description; // a textarea's text is set as a property, not an attribute
@@ -6383,15 +6382,12 @@ function rulesBlock(d, redraw, sync) {
   return [
     el("h3", { class: "settings-heading", text: "Suggestions" }),
     field("Each person can suggest", choice("max_suggestions", [1, 2, 3].map((n) => [n, String(n)]))),
-    field("Who suggested a book", choice("show_suggester", [[false, "Hidden"], [true, "Shown"]]),
-      d.show_suggester ? null : "Organisers can still see it in History."),
-    field("Everyone's picks", choice("show_top3", [[false, "Hidden"], [true, "Shown"]]),
-      d.show_top3 ? null : "Organisers and moderators can still see who picked what."),
-    field("Picks each", choice("top_n", [[3, "Top 3"], [5, "Top 5"]])),
+    field("Who suggested a book", choice("show_suggester", [[false, "Hidden"], [true, "Shown"]])),
+    field("Everyone's picks", choice("show_top3", [[false, "Hidden"], [true, "Shown"]])),
+    field("Each person picks", choice("top_n", [[3, "Top 3"], [5, "Top 5"]])),
     el("h3", { class: "settings-heading", text: "Finding the club" }),
-    field("Who can find this club", choice("is_public", [[false, "Private"], [true, "Public"]]),
-      d.is_public ? "Anyone who finds the club can join." : "Only people with your invite link or code can join."),
-    field("About the club", about, "Shown when people find the club."),
+    field("Who can find this club", choice("is_public", [[false, "Private"], [true, "Public"]])),
+    field("About the club", about),
   ];
 }
 

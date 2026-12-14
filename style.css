@@ -2628,7 +2628,6 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .settings-heading { margin: 26px 0 14px; font-family: var(--serif); font-size: 18px; font-weight: var(--title-weight); }
 .rule-seg { grid-template-columns: repeat(var(--n, 2), 1fr); }
 .rule-seg button[aria-disabled="true"] { color: var(--ink-3); opacity: 0.55; cursor: not-allowed; }
-.rule-hint { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-3); text-wrap: pretty; }
 .suggester { margin: 4px 0 0; font-size: 13px; color: var(--ink-3); overflow-wrap: anywhere; }
 /* Five places in the bar: the covers shrink a little so the words keep their room. */
 .topbar-slots.five { gap: 4px; }
@@ -2653,3 +2652,5 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 /* Remove a suggestion: your books, each with its own Remove. */
 .trim-list { list-style: none; margin: 14px 0 0; padding: 0; }
 .trim-remove { flex: none; margin-left: auto; }
+.trim-actions { align-items: center; }
+.trim-more { margin: 0 auto 0 0; font-size: 14px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
