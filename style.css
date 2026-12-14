@@ -403,8 +403,8 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
 
-/* Series and genres, from Hardcover: on the sheets and the Book screen only. The cards in the list stay as
-   they were; they have no room for more. */
+/* Series and genres, from Hardcover. Series: on the sheets and the Book screen. Genres: on the suggestion sheet and at the foot of a
+   list card, one quiet row, whatever room the card has left. Once a book is being read or is read, they're not needed. */
 .series-line { margin: 2px 0 0; font-size: 13px; color: var(--ink-3); overflow-wrap: anywhere; }
 .genres { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .genres li {
@@ -414,8 +414,6 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .sheet-meta .series-line { margin-top: 4px; }
 .sheet-meta .genres { margin-top: 10px; }
 .bk-series { margin: 4px 0 0; font-size: 14px; color: var(--m-ink-3); overflow-wrap: anywhere; }
-.bk-genres { margin-top: 10px; }
-.bk-genres li { color: var(--m-ink-2); background: rgb(255 255 255 / 0.1); }
 
 /* A card in the list is never taller than its cover: the title stops at two lines, the author at one
    (its name gives way, the page count stays), and the description fills what is left. */
@@ -424,6 +422,9 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .board > .book:not(.skeleton) .author { display: flex; white-space: nowrap; }
 .board > .book:not(.skeleton) .author-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .board > .book:not(.skeleton) .author .pages { flex: none; }
+.board > .book:not(.skeleton) .pitch { margin-top: 6px; flex: 0 1 auto; min-height: 0; }
+.board > .book.long-title:not(.skeleton) .pitch { -webkit-line-clamp: 1; }
+.board > .book:not(.skeleton) .card-genres { flex: none; height: 24px; box-sizing: content-box; overflow: hidden; margin-top: auto; padding-top: 6px; }
 .board > .book:not(.skeleton) .author .sep { flex: none; margin-inline: 0.4em; }
 
 /* The whole card is one button underneath; the star sits above it. */
@@ -1082,6 +1083,10 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
   .top h1 { font-size: 30px; }
   .form-grid { grid-template-columns: 1fr; }
   .cover-pick { flex-direction: row; text-align: left; align-items: center; gap: 16px; }
+  /* The cover row is one tinted panel, so the space beside the cover reads as part of it. */
+  .cover-pick.choosable { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px; cursor: pointer; }
+  .cover-pick.choosable .cover-status { min-height: 0; }
+  .cover-hint { font-size: 14px; line-height: 20px; margin-bottom: 4px; }
   .cover-match { align-items: flex-start; }
   .cover-match .btn { margin-left: -10px; }
   .cover-lg { width: 80px; height: 120px; }
@@ -2653,10 +2658,20 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .field-hint { display: block; margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--ink-3); font-weight: 400; }
 #f-chapters { font-variant-numeric: tabular-nums; }
 /* Tap the cover (or Change cover) to choose another: a window with the covers side by side to swipe through. */
-.cover-pick.choosable #cover-preview { cursor: pointer; }
-.cover-col { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: none; }
-.cover-change { white-space: nowrap; }
-.cover-change[hidden] { display: none; }
+.cover-pick.choosable #cover-preview {
+  cursor: pointer; position: relative;
+  transition: transform 160ms var(--ease-out);
+}
+.cover-pick.choosable #cover-preview:active { transform: scale(0.97); }
+.cover-pick.choosable #cover-preview:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+/* A small badge in the corner says the cover can be swapped. */
+.cover-pick.choosable #cover-preview::after {
+  content: ""; position: absolute; right: 6px; top: 6px; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--surface) center / 16px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236b5d4d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17 2l4 4-4 4'/%3E%3Cpath d='M3 11V9a3 3 0 013-3h15'/%3E%3Cpath d='M7 22l-4-4 4-4'/%3E%3Cpath d='M21 13v2a3 3 0 01-3 3H3'/%3E%3C/svg%3E");
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+}
+.cover-hint { margin: 0 0 6px; font-size: 13px; line-height: 18px; color: var(--ink-2); }
+.cover-hint[hidden] { display: none; }
 .cover-viewer { width: min(420px, calc(100vw - 32px)); overflow: hidden; }
 .cv-track {
   display: flex; margin: 14px -22px 0; padding: 8px 0 12px; overflow-x: auto; overscroll-behavior-x: contain;

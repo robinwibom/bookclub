@@ -747,13 +747,14 @@ function card(book, rank, readCount) {
       }, el("span", { class: "count", text: rank ? String(rank) : "+" }))
     : null;
 
-  return el("article", { class: "book" + (readCount > 0 ? " has-readers" : ""), "data-id": book.id },
+  return el("article", { class: "book" + (readCount > 0 ? " has-readers" : "") + (book.title.length > 22 ? " long-title" : ""), "data-id": book.id },
     openBtn,
     coverWithReaders(book, readCount, "cover", null, "card"),
     el("div", { class: "book-body" },
       el("h3", { text: book.title }),
       authorLine(book),
       book.description ? el("p", { class: "pitch", text: book.description }) : null,
+      genreTags(book, "genres card-genres"),
     ),
     rankBtn,
   );
@@ -1969,8 +1970,7 @@ function renderBookScreen() {
       el("h1", { id: "bookscreen-title", class: "bk-title", text: book.title }),
       book.author ? el("p", { class: "bk-author", text: book.author }) : null,
       pages ? el("p", { class: "bk-pages", text: pages }) : null,
-      seriesLine(book, "bk-series"),
-      genreTags(book, "genres bk-genres")));
+      seriesLine(book, "bk-series")));
 
   let about = null;
   if (book.description) {
@@ -3339,9 +3339,9 @@ function renderReadSheet(book) {
         el("h2", { id: "sheet-title", text: book.title }),
         authorLine(book),
         seriesLine(book),
-        genreTags(book),
         finishedLine,
-        hardcoverNode(book, "more"),
+        // Once the rating is in, its Hardcover number below links there; the same link twice is noise.
+        step === "result" && book.hc_url && isHttps(book.hc_url) ? null : hardcoverNode(book, "more"),
       ),
     ),
     rate,
@@ -7128,10 +7128,23 @@ function coverOptions() {
   const drawn = !isCoverUrl(form.cover) && !list.length && title.length >= 2 && !searching && (state.editingId || form.pickedBy || form.detailsOpen);
   return drawn ? Array.from({ length: COVER_STYLES }, (_, i) => ({ style: i + 1 })) : [];
 }
-// "Change cover" appears under the cover when there is something to choose; the cover itself is tappable too.
+// With something to choose, the cover itself is the button: a small badge on it says so, and a line beside it
+// says how many there are.
 function showCoverChoices() {
-  $("cover-change").hidden = !coverOptions().length;
-  $("cover-pick").classList.toggle("choosable", !$("cover-change").hidden);
+  const options = coverOptions();
+  const preview = $("cover-preview");
+  $("cover-pick").classList.toggle("choosable", options.length > 0);
+  if (options.length) {
+    preview.setAttribute("role", "button");
+    preview.tabIndex = 0;
+    preview.setAttribute("aria-haspopup", "dialog");
+    preview.setAttribute("aria-label", "Choose another cover");
+  } else {
+    for (const a of ["role", "tabindex", "aria-haspopup", "aria-label"]) preview.removeAttribute(a);
+  }
+  const hint = $("cover-hint");
+  hint.hidden = !options.length;
+  hint.textContent = options.length ? `Tap the cover to choose another. ${options[0].url ? `${options.length} covers on Hardcover.` : `${options.length} drawn covers.`}` : "";
 }
 
 // The cover viewer: a window with the covers side by side to swipe through; Use this cover keeps the one in the middle.
@@ -7198,9 +7211,11 @@ $("cover-viewer-form").addEventListener("submit", (e) => {
   if (item) queueMicrotask(() => (item.url ? chooseCover(item.url) : chooseStyle(item.style)));
 });
 $("cover-viewer").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close("cancel"); });
-$("cover-change").addEventListener("click", openCoverViewer);
 // Tapping the cover itself does the same (the preview is replaced as the picture changes, so listen on its frame).
-$("cover-pick").addEventListener("click", (e) => { if (e.target.closest("#cover-preview") && !$("cover-change").hidden) openCoverViewer(); });
+$("cover-pick").addEventListener("click", (e) => { if ((e.target.closest("#cover-preview") || (!e.target.closest("button") && matchMedia("(max-width: 560px)").matches)) && $("cover-pick").classList.contains("choosable")) openCoverViewer(); });
+$("cover-pick").addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.id === "cover-preview" && $("cover-pick").classList.contains("choosable")) { e.preventDefault(); openCoverViewer(); }
+});
 
 function chooseCover(url) {
   if (form.cover === url) return;
