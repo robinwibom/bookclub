@@ -36,6 +36,8 @@ const state = {
   formOpen: false,
   armedDelete: null,
   sheetId: null,
+  sheetSolo: false,  // the card was opened from the Top 3 screen, so it doesn't flip between suggestions
+  cardBook: null,    // a book card for a book that isn't one of this club's: from your TBR or your Profile
   pending: new Set(),
   scores: new Map(),    // book id -> { average, ratings }, the club's score
   myRatings: new Map(), // book id -> { score, skipped }, this member's own
@@ -837,15 +839,21 @@ const sheet = bottomSheet(byId("sheet"), "sheet-grip", "sheet-close", () => {
   // Closing the rating prompt without rating counts as "Later": it stays away until the next visit.
   if (state.sheetPrompt && id && !state.myRatings.has(id)) rememberLater(id);
   state.sheetId = null;
+  state.cardBook = null;
   state.sheetPrompt = false;
   stopFinishHold();
   sheetMenuOpen = false;
   setSheetMore(null);
   finishDone = false;
   state.meetView = null;
-  document.querySelector(`[data-key="open-${CSS.escape(id || "")}"]`)?.focus({ preventScroll: true });
+  // Back to the control that opened the card, or to the card of the book it had flipped to.
+  const back = cardReturn && cardReturn.id === id ? cardReturn.key : `open-${id || ""}`;
+  cardReturn = null;
+  document.querySelector(`[data-key="${CSS.escape(back || "")}"]`)?.focus({ preventScroll: true });
 });
 const sheetEl = byId("sheet");
+// Which control opened the card (and for which book), so closing it hands the focus back there.
+let cardReturn = null;
 let sheetArmedRemove = false;
 
 // The corner "⋯" lives in the sheet's header, not in the content. The content
@@ -855,10 +863,15 @@ const sheetMoreSlot = el("div", { class: "sheet-more-slot" });
 byId("sheet-grip").append(sheetMoreSlot);
 const setSheetMore = (node) => sheetMoreSlot.replaceChildren(...(node ? [node] : []));
 
-function openSheet(id, { prompt = false } = {}) {
+// solo: opened from the Top 3 screen, where the arrows between suggestions would follow the
+// board's order instead of the list the person tapped in.
+function openSheet(id, { prompt = false, solo = false } = {}) {
   // The book being read has a screen of its own, not a sheet.
   if (state.books.find((b) => b.id === id)?.status === "reading") { openBookScreen(); return; }
+  cardReturn = { key: document.activeElement?.dataset?.key || null, id };
   state.sheetId = id;
+  state.sheetSolo = solo;
+  state.cardBook = null;
   state.meetView = null;
   state.sheetPrompt = prompt;
   sheetArmedRemove = false;
@@ -874,6 +887,52 @@ function openSheet(id, { prompt = false } = {}) {
 }
 const closeSheet = () => sheet.close();
 
+// The same card for a book that is not one of this club's: a row of your To be read list, or
+// your top rated book on Profile. It has the cover, the facts and the description, and one
+// button: on or off your TBR.
+function openBookCard(book) {
+  cardReturn = { key: document.activeElement?.dataset?.key || null, id: null };
+  state.cardBook = book;
+  state.sheetId = null;
+  state.meetView = null;
+  state.sheetPrompt = false;
+  sheetArmedRemove = false;
+  sheetMenuOpen = false;
+  revealPending = null;
+  readersReveal = "rise";
+  sheetEl.style.removeProperty("--browse-h");
+  renderSheet();
+  sheet.show();
+  fitAbout();
+  sheetEl.querySelector('[data-key="sheet-tbr"]')?.focus({ preventScroll: true });
+}
+
+function renderBookCard(book) {
+  browseNav.hidden = true;
+  sheetEl.classList.remove("browsing");
+  setSheetMore(null);
+  const focusKey = sheetEl.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
+  const pages = pagesText(book.pages);
+  byId("sheet-body").replaceChildren(...[
+    el("div", { class: "sheet-head" },
+      coverNode(book.cover_url, book.title, "cover cover-lg sheet-cover"),
+      el("div", { class: "sheet-meta" },
+        el("h2", { id: "sheet-title", text: book.title }),
+        book.author ? el("p", { class: "author", text: book.author }) : null,
+        pages ? el("p", { class: "pages-line", text: pages }) : null,
+        book.link && isHttps(book.link)
+          ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
+          : null,
+        hardcoverNode(book, "more"),
+      ),
+    ),
+    aboutBook(book, { lines: 4 }),
+    state.account ? el("div", { class: "sheet-actions" }, tbrButton(book)) : null,
+  ].filter(Boolean));
+  fitAbout();
+  if (focusKey) sheetEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
+
 // The "Read by" band rises onto the sheet's cover as a second beat after the
 // sheet itself. The sheet re-renders on every change (a live update can land
 // mid-rise), so only the next render's band gets the animation; later renders
@@ -887,6 +946,7 @@ function takeReadersReveal() {
 
 function renderSheet() {
   // A live update mid-hold would redraw the Finished it button and drop the hold.
+  if (state.cardBook) { renderBookCard(state.cardBook); return; }
   if (!state.sheetId || rateDragging || finishTimer || finishDone) return;
   // A live update mustn't wipe what someone is typing into a meeting or quote.
   if (state.meetView?.typing) return;
@@ -917,6 +977,7 @@ function renderSheet() {
           "aria-pressed": String(iHaveRead),
           onclick: () => toggleMark(book.id, iHaveRead),
         }, iHaveRead ? checkIcon() : bookIcon(18), el("span", { text: iHaveRead ? "You've read it" : "I've read it" })),
+        state.account ? tbrButton(book) : null,
       )
     : null;
 
@@ -973,13 +1034,14 @@ function readAbout(book) {
 function aboutBook(book, { lines = 0 } = {}) {
   if (!book.description) return null;
   const long = lines ? true : book.description.length > 420;
-  const open = !long || aboutOpenFor === book.id;
+  const key = book.id ?? book.title;
+  const open = !long || aboutOpenFor === key;
   return el("section", { class: "sheet-about" + (open ? "" : " clamped") + (lines ? ` lines-${lines}` : ""), "aria-labelledby": "about-title" },
     el("h3", { id: "about-title", text: "About the book" }),
     el("p", { text: book.description }),
     long ? el("button", { class: "more-toggle", type: "button", "data-key": "about-more", "aria-expanded": String(open),
       onclick: () => {
-        aboutOpenFor = open ? null : book.id;
+        aboutOpenFor = open ? null : key;
         // Grow or shrink in place: the sheet's edge glides instead of jumping.
         const from = sheetEl.offsetHeight;
         // Flipping between books, the sheet keeps its set height; it only grows when this text needs more room.
@@ -1056,7 +1118,7 @@ function boardOrder() {
 }
 
 function syncBrowse(book) {
-  const order = book.status === "suggested" ? boardOrder() : [];
+  const order = book.status === "suggested" && !state.sheetSolo ? boardOrder() : [];
   const i = order.indexOf(book.id);
   browseNav.hidden = i < 0 || order.length < 2;
   sheetEl.classList.toggle("browsing", !browseNav.hidden);
@@ -3629,34 +3691,60 @@ function addToRanking(bookId, { quiet = false } = {}) {
   });
 }
 
-// The details sheet's top 3 button: add the book if there is room, then show the
-// Top 3 screen. Taking a book out happens only there, and a full list just opens
-// it, where × frees a slot or Add swaps in for number 3.
+// The book card's top 3 button. With room, the book is added; with a full list it asks
+// whether to replace number 3 (Cancel leaves the card as it is). Then it shows the Top 3
+// screen, where books are rearranged and taken out. Opened from that screen, the card
+// just closes back onto it, and the move plays there once the card is out of the way.
 function goToTop3(book) {
-  withMember(() => {
-    if (!myRanking().includes(book.id) && myRanking().length < TOP) addToRanking(book.id, { quiet: true });
+  withMember(async () => {
+    const list = myRanking();
+    const fromRank = rankSheet.open;
+    const wait = reduceMotion.matches ? 0 : 230;
+    if (!list.includes(book.id)) {
+      if (list.length >= TOP) {
+        const third = await askReplace(list, book);
+        if (!third) return;
+        if (fromRank) { closeSheet(); setTimeout(() => applyReplace(book, third), wait); return; }
+        applyReplace(book, third);
+      } else if (fromRank) {
+        closeSheet();
+        setTimeout(() => addToRanking(book.id), wait);
+        return;
+      } else addToRanking(book.id, { quiet: true });
+    }
     closeSheet();
-    setTimeout(openRankSheet, reduceMotion.matches ? 0 : 230);
+    if (!fromRank) setTimeout(openRankSheet, wait);
   });
 }
 
 // A full top 3: offer to swap the third pick for this one. Cancel keeps the list as it is.
-async function offerReplace(list, book) {
+// Resolves to the book that would go back to the suggestions if you said yes, else null.
+async function askReplace(list, book) {
   const third = state.books.find((b) => b.id === list[TOP - 1]);
-  if (!book || !third) return;
+  if (!book || !third) return null;
   const ok = await confirmMove({
     title: `Replace ${third.title}?`,
     points: [`${book.title} becomes your number ${TOP}.`, `${third.title} goes back to the suggestions.`],
     ok: "Replace",
     swap: { keep: list.slice(0, TOP - 1).map((id) => state.books.find((b) => b.id === id)).filter(Boolean), out: third, in: book, number: TOP },
   });
-  if (!ok || myRanking()[TOP - 1] !== third.id) return;
+  return ok && myRanking()[TOP - 1] === third.id ? third : null;
+}
+
+function applyReplace(book, third) {
+  if (myRanking()[TOP - 1] !== third.id) return; // the list moved on while the card was closing
+  const announce = `${book.title} replaced ${third.title} as number ${TOP}`;
   if (rankSheet.open) {
     sheetMotion = { travel: 380 };
-    return setRanking([...myRanking().slice(0, TOP - 1), book.id], { announce: `${book.title} replaced ${third.title} as number ${TOP}` });
+    return setRanking([...myRanking().slice(0, TOP - 1), book.id], { announce });
   }
-  setRanking([...myRanking().slice(0, TOP - 1), book.id], { announce: `${book.title} replaced ${third.title} as number ${TOP}` });
+  setRanking([...myRanking().slice(0, TOP - 1), book.id], { announce });
   popRank(book.id);
+}
+
+async function offerReplace(list, book) {
+  const third = await askReplace(list, book);
+  if (third) applyReplace(book, third);
 }
 
 function removeFromRanking(bookId) {
@@ -3882,6 +3970,13 @@ function animateSheetChange(before, travel, emptied) {
   }
 }
 
+// The whole row opens the book's card; the controls on it sit above and keep their own taps.
+const rowOpen = (book) => el("button", {
+  class: "row-open", type: "button", "data-key": `card-${book.id}`,
+  "aria-label": `${book.title}: details`, "aria-haspopup": "dialog",
+  onclick: () => openSheet(book.id, { solo: true }),
+});
+
 function renderRankSheet() {
   if (drag) return; // never rebuild under a finger
   const motion = sheetMotion;
@@ -3906,6 +4001,7 @@ function renderRankSheet() {
       onkeydown: (e) => keyMove(e, i),
     }, gripIcon());
     return el("li", { class: "slot filled", "data-book": book.id },
+      rowOpen(book),
       el("span", { class: "slot-num", text: String(i + 1) }),
       coverNode(book.cover_url, book.title, "cover cover-sm", `sheet-${book.id}`),
       el("span", { class: "slot-text" },
@@ -3927,6 +4023,7 @@ function renderRankSheet() {
     .map((book) => {
       const r = readers.get(book.id) || 0;
       return el("li", { class: "pool-row", "data-book": book.id },
+        rowOpen(book),
         coverNode(book.cover_url, book.title, "cover cover-sm", `sheet-${book.id}`),
         el("span", { class: "slot-text" },
           el("span", { class: "slot-title", text: book.title }),
@@ -5569,14 +5666,16 @@ function statsSection(fadeIn = false) {
   }
   const f = loaded ? s.favourite : null;
   if (f) {
-    root.append(el("div", { class: "stat-top" },
+    root.append(el("button", { class: "stat-top", type: "button", "data-key": "stat-top", "aria-haspopup": "dialog",
+        "aria-label": `Top rated: ${f.title}. Open the book.`, onclick: () => openFavourite(f) },
       coverNode(f.cover_url, f.title, "cover cover-stat"),
       el("div", { class: "stat-top-text" },
         el("span", { class: "stat-l", text: "Top rated" }),
         el("span", { class: "stat-top-title", text: f.title }),
         f.author ? el("span", { class: "stat-sub", text: f.author }) : null,
         el("span", { class: "stat-top-score" }, starGlyph(),
-          el("span", { text: `${scoreText(Number(f.score))} · ${f.club}` })))));
+          el("span", { text: `${scoreText(Number(f.score))} · ${f.club}` }))),
+      chevronIcon()));
   }
   if (loaded && s.clubs.length > 1) {
     root.append(el("span", { class: "stat-l stat-clubs-head", text: "Books read, by club" }));
@@ -5585,6 +5684,15 @@ function statsSection(fadeIn = false) {
   }
   if (fadeIn && !reduceMotion.matches) root.animate({ opacity: [0.35, 1] }, { duration: 220, easing: "ease-out" });
   return root;
+}
+
+// Your top rated book opens as a card. The stats carry only the cover and the names, so the rest
+// of the book (pages, description, links) is read from its club's shelf and fills in a moment later.
+async function openFavourite(f) {
+  openBookCard({ title: f.title, author: f.author, cover_url: f.cover_url });
+  if (!f.id) return; // the database hasn't got the newer my_reading_stats yet
+  const { data } = await db.from("books").select("id,title,author,pages,description,cover_url,link,hc_url").eq("id", f.id).maybeSingle();
+  if (data && state.cardBook?.title === f.title && sheet.open) { state.cardBook = data; renderSheet(); }
 }
 
 // Delete my account: says what goes, asks for the PIN, then removes everything.
@@ -7445,6 +7553,8 @@ function tbrChanged() {
     if (!state.club && !homeEl.hidden) renderHome();
   }
   if (tbrEl.open) paintTbr();
+  // A book card that is open shows whether its book is on the list.
+  if (sheet.open) renderSheet();
   syncTbrPick();
 }
 
@@ -7541,9 +7651,11 @@ function tbrSays(text, isError = false) {
 }
 
 // One book on the page: a cover, what it is, and one action on the right.
-function tbrBookRow(book, action, { fresh = false } = {}) {
+function tbrBookRow(book, action, { fresh = false, key = null } = {}) {
   const sub = [book.author, pagesText(book.pages)].filter(Boolean).join(" · ");
   return el("div", { class: "tbr-item" + (fresh ? " fresh" : ""), "data-id": book.id || null },
+    el("button", { class: "row-open", type: "button", "data-key": key, "aria-label": `${book.title}: details`, "aria-haspopup": "dialog",
+      onclick: () => openBookCard(book) }),
     coverNode(book.cover_url, book.title, "cover cover-sm"),
     el("div", { class: "tbr-item-text" },
       el("span", { class: "tbr-item-title", text: book.title }),
@@ -7561,9 +7673,8 @@ function addButton(book, key) {
   return b;
 }
 
-async function addToTbr(book, btn) {
-  btn.disabled = true;
-  tbrSays("");
+// Puts a book on the list. Resolves to null once it is there, else a plain sentence for what went wrong.
+async function tbrAdd(book) {
   const row = {
     p_title: book.title.trim().slice(0, 200),
     p_author: book.author?.trim().slice(0, 200) || null,
@@ -7575,15 +7686,46 @@ async function addToTbr(book, btn) {
   };
   const { data, error } = await db.rpc("add_to_tbr", row);
   if (error || !data) {
-    btn.disabled = false;
-    tbrSays(String(error?.message || "").includes("TOO_MANY") ? "Your list is full: 500 books is the most." : "Couldn't add it. Try again.", true);
-    return;
+    return String(error?.message || "").includes("TOO_MANY") ? "Your list is full: 500 books is the most." : "Couldn't add it. Try again.";
   }
   state.tbr = [{ id: data, title: row.p_title, author: row.p_author, pages: row.p_pages, description: row.p_description,
     cover_url: row.p_cover_url, link: row.p_link, hc_url: row.p_hc_url, created_at: new Date().toISOString() },
     ...(state.tbr || []).filter((b) => b.id !== data)];
   tbrFresh.add(data);
   tbrChanged();
+  return null;
+}
+
+async function addToTbr(book, btn) {
+  btn.disabled = true;
+  tbrSays("");
+  const problem = await tbrAdd(book);
+  if (problem) {
+    btn.disabled = false;
+    tbrSays(problem, true);
+  }
+}
+
+// The book card's button: on your list or not, one tap each way. Adding it again later is as quick,
+// so there is no second tap to confirm.
+function tbrButton(book) {
+  const on = tbrHas(book);
+  const b = el("button", {
+    class: "sheet-btn sheet-tbr" + (on ? " on" : ""), type: "button", "data-key": "sheet-tbr", "aria-pressed": String(on),
+    "aria-label": on ? `${book.title} is on your TBR list. Remove it.` : `Add ${book.title} to your TBR list`,
+  }, on ? checkIcon() : svgIcon(SYMBOLS.bookmark, 18, 1.8, "", 24), el("span", { text: on ? "On your TBR" : "Add to TBR" }));
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    const row = (state.tbr || []).find((x) => tbrKey(x.title, x.author) === tbrKey(book.title, book.author));
+    let problem;
+    if (row) {
+      const { error } = await db.rpc("remove_from_tbr", { p_id: row.id });
+      problem = error ? "Couldn't take it off your list. Try again." : null;
+      if (!problem) { state.tbr = state.tbr.filter((x) => x.id !== row.id); tbrChanged(); }
+    } else problem = await tbrAdd(book);
+    if (problem) { b.disabled = false; toast(problem); }
+  });
+  return b;
 }
 
 // Take it off the list: two taps, since a list is slow to build. The row closes up behind it.
@@ -7631,7 +7773,7 @@ function paintTbrList() {
   else if (!list.length) {
     body = el("p", { class: "tbr-empty", text: tbrClubBooks?.length
       ? "Nothing here yet. Search for a book above, or add one your clubs have suggested." : "Nothing here yet. Search for a book above to add it." });
-  } else body = el("div", { class: "tbr-items" }, ...list.map((b) => tbrBookRow(b, removeButton(b), { fresh: tbrFresh.has(b.id) })));
+  } else body = el("div", { class: "tbr-items" }, ...list.map((b) => tbrBookRow(b, removeButton(b), { fresh: tbrFresh.has(b.id), key: `tbr-card-${b.id}` })));
   tbrUi.list.replaceChildren(title, body);
 }
 
@@ -7657,7 +7799,7 @@ function paintTbrClubs() {
     el("h2", { id: "tbr-clubs-label", class: "mt-label", text: "Suggested in your clubs" }),
     ...groups.map((g) => el("div", { class: "tbr-club" },
       el("p", { class: "tbr-club-name", text: g.club.name }),
-      el("div", { class: "tbr-items" }, ...g.books.map((b) => tbrBookRow(b, addButton(b, `tbr-add-${b.id}`))))))));
+      el("div", { class: "tbr-items" }, ...g.books.map((b) => tbrBookRow(b, addButton(b, `tbr-add-${b.id}`), { key: `tbr-card-${b.id}` })))))));
 }
 
 /* Searching: Open Library for a title or an author, the book-from-link function for a pasted link. */
@@ -7716,7 +7858,7 @@ function paintTbrFound() {
   const f = tbrFound;
   tbrUi.found.classList.toggle("busy", !!f?.busy);
   if (!f) { tbrUi.found.replaceChildren(); return; }
-  const rows = f.list.map((b, i) => tbrBookRow(b, addButton(b, `tbr-found-${i}`)));
+  const rows = f.list.map((b, i) => tbrBookRow(b, addButton(b, `tbr-found-${i}`), { key: `tbr-found-card-${i}` }));
   tbrUi.found.replaceChildren(...(rows.length ? [el("div", { class: "tbr-items tbr-results" }, ...rows)]
     : f.note && !f.busy ? [el("p", { class: "tbr-empty", text: f.note })] : []));
 }
