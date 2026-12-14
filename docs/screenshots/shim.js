@@ -1,5 +1,5 @@
 // A tiny stand-in for Supabase (auth + PostgREST) in front of a local Postgres that holds the
-// baseline schema. Only what the Next Read page asks for is supported.
+// baseline schema. Only what the Marlo page asks for is supported.
 const { Pool } = require("pg");
 const crypto = require("crypto");
 

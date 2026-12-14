@@ -1,4 +1,4 @@
--- Fake people, clubs and books for the live Next Read project, so the app looks alive. Every row belongs to
+-- Fake people, clubs and books for the live Marlo project, so the app looks alive. Every row belongs to
 -- the demo world: usernames start with "demo.", club slugs with "demo-". Remove it all with remove-demo.sql.
 --
 -- Nothing here touches a real account or club. No cover pictures are set (the app draws a plain cover), and
