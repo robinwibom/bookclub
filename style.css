@@ -2623,3 +2623,49 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .admin-card .pin-request-actions { flex-wrap: wrap; justify-content: flex-start; }
 .admin-card .pin-request-actions .btn { white-space: nowrap; }
 .club-suspended .member-field { margin: 0; padding: 0; }
+
+/* ---------- pitch note and past suggestions ---------- */
+
+/* The suggester's reason to pick the book. It stands in for the blurb on a suggestion's card. */
+.pitch-note {
+  margin: 10px 0 0; padding-left: 10px; font-size: 14px; line-height: 1.4; color: var(--ink);
+  border-left: 2px solid color-mix(in srgb, var(--ink-3) 55%, transparent); overflow-wrap: anywhere;
+}
+.pitch-text {
+  margin: 0; font-style: italic;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+.pitch-label {
+  display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--ink-3); margin-bottom: 1px;
+}
+.sheet-pitch { margin-top: 18px; padding-left: 12px; border-left: 2px solid color-mix(in srgb, var(--ink-3) 55%, transparent); }
+.sheet-pitch h3 { font-size: 13px; font-weight: 600; color: var(--ink-3); margin: 0 0 4px; }
+.sheet-pitch p { margin: 0; font-size: 15px; line-height: 1.5; font-style: italic; white-space: pre-line; overflow-wrap: anywhere; color: var(--ink); }
+.pitch-field textarea { min-height: 0; }
+
+.picker-note { margin: 12px 0 0; font-size: 13px; line-height: 1.4; color: var(--ink-3); text-wrap: balance; }
+
+.past-section .section-title { margin: 0; }
+.past-note { margin: -4px 0 12px; font-size: 13px; color: var(--ink-3); }
+.past-list { display: flex; flex-direction: column; gap: 4px; }
+.past-row {
+  display: flex; align-items: center; gap: 12px; padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.past-row:last-child { border-bottom: 0; }
+.past-row .cover-sm { flex: none; }
+.past-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.past-text h3 { font-size: 16px; font-weight: var(--title-weight); line-height: 1.25; overflow-wrap: anywhere; }
+.past-text .author { font-size: 13px; }
+.past-remove {
+  margin-top: 4px; padding: 6px 0; min-height: 32px; border: 0; background: none; font: inherit; font-size: 13px;
+  color: var(--ink-3); cursor: pointer;
+}
+.past-bring { flex: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-weight: 500; padding: 7px 12px; transition: transform 160ms var(--ease-out), opacity 150ms ease; }
+.past-bring:active:not(:disabled) { transform: scale(0.97); }
+.past-bring:disabled { opacity: 0.45; cursor: default; }
+@media (hover: hover) and (pointer: fine) {
+  .past-remove:hover { color: var(--ink-2); }
+}
+.pitch-field { margin-top: 16px; }

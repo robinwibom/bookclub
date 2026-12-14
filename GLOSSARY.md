@@ -15,6 +15,8 @@
 - **Temporary PIN**: a random PIN the admin hands over after a reset. The person must choose a new one at the next sign-in.
 - **Badge**: a symbol on the club colour, or a photo outlined in the club colour. With no colour, a symbol sits on plain charcoal and a photo has no outline.
 - **Suggestion**: a book someone put forward for the club to read next. One open suggestion per person per club; another can be suggested once the first is read, started or removed.
+- **Pitch**: an optional note (up to 300 characters) the suggester writes on a suggestion, saying why the club should pick it. Shown on the card and the book's sheet only while the book is a suggestion.
+- **Past suggestions**: the suggestions a club had when a book was started. Starting a book moves the other open suggestions here (`status = 'past'`). Any member can bring one back; it then becomes theirs and counts as their one open suggestion. Moving the book being read back to the suggestions brings its past suggestions back with it, except those whose suggester has since put another book forward.
 - **Banner**: the club's header. Tinted covers (read, then reading, then suggested), the plain colour, or a photo.
 - **Your clubs**: the first screen, listing your clubs.
 - **TBR** (to be read, `tbr_books`): a person's own list of books they want to read. It belongs to the account, not a club, and only its owner can see it. Books come from a search, a pasted Goodreads or Hardcover link, or a club's suggestions. When suggesting a book, Pick from my TBR fills in the Suggest form.
