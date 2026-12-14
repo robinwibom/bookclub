@@ -18,13 +18,13 @@
     // the code has asked the database which club it is, so the page doesn't start blank.
     if (/[?&]club=/.test(location.search)) document.documentElement.classList.add("club-link");
   </script>
-  <link rel="modulepreload" href="app.js?v=20261214-0800">
+  <link rel="modulepreload" href="app.js?v=20261214-1530">
   <link rel="modulepreload" href="vendor/supabase.js?v=2.120.0">
   <link rel="modulepreload" href="config.js">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261214-0800">
+  <link rel="stylesheet" href="style.css?v=20261214-1530">
 </head>
 <body>
   <!-- Your clubs: every club you're in, then a way to start or join one. -->
@@ -93,6 +93,10 @@
             <label><span>About the book <span class="optional">(optional)</span></span>
               <textarea id="f-description" name="description" maxlength="5000" rows="4" placeholder="Fills in when you pick a book"></textarea>
             </label>
+            <label><span class="label-row"><span>Chapters <span class="optional">(optional)</span></span><span id="f-chapters-error" class="field-error" hidden></span></span>
+              <textarea id="f-chapters" name="chapters" rows="4" spellcheck="false" placeholder="1 Prologue&#10;14 The road north&#10;31 A visitor"></textarea>
+              <span class="field-hint">One chapter per line: the page it starts on, then its name if you like. Then a meeting can read “to chapter 5” and still show how far that is.</span>
+            </label>
             <div id="hc-fields" class="hc-fields" hidden>
               <label><span class="label-row"><span>Hardcover rating <span class="optional">(0 to 5)</span></span><span id="f-hc-error" class="field-error" hidden>Use a number from 0 to 5.</span></span>
                 <input id="f-hc-rating" inputmode="decimal" autocomplete="off" placeholder="3.87">
@@ -116,6 +120,10 @@
               </div>
             </div>
           </div>
+        </div>
+        <div id="cover-choices" class="cover-choices" hidden>
+          <p id="cover-choices-label" class="cover-choices-label">Choose a cover <span class="optional">· swipe for more</span></p>
+          <div id="cover-strip" class="cover-strip" role="group" aria-labelledby="cover-choices-label"></div>
         </div>
         <div class="form-actions">
           <button id="cancel-form" class="btn btn-quiet" type="button">Cancel</button>
@@ -385,6 +393,6 @@
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261214-0800"></script>
+  <script type="module" src="app.js?v=20261214-1530"></script>
 </body>
 </html>
