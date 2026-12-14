@@ -6975,6 +6975,31 @@ async function lookupLink(url) {
   setDetails(true);
 }
 
+// Two spellings of one title or name compare equal: capitals, accents, punctuation,
+// spacing and a leading "The" or "A" don't make a different book.
+const bookKey = (t) => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  .replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim().replace(/^(the|a|an) /, "");
+const authorKey = (a) => bookKey(a).replace(/ /g, "");
+
+// Same title, and the same author when both books name one. Without an author on
+// either side the title alone decides.
+function sameBook(a, b) {
+  if (!bookKey(a.title) || bookKey(a.title) !== bookKey(b.title)) return false;
+  const x = authorKey(a.author), y = authorKey(b.author);
+  return !x || !y || x === y || x.endsWith(y) || y.endsWith(x);
+}
+
+const where = (b) => b.status === "reading" ? "being read" : b.status === "read" ? "on the Read shelf" : "suggested";
+
+// The book already in this club, if any. Asks the database for the club's books
+// and falls back to the ones on screen if that fails (the insert is still allowed then).
+async function findExistingBook(title, author) {
+  const { data, error } = await db.from("books").select("id,title,author,status")
+    .eq("club_id", clubId()).is("deleted_at", null);
+  const books = error ? state.books : data;
+  return books.find((b) => sameBook(b, { title, author })) || null;
+}
+
 async function saveForm(event) {
   event.preventDefault();
   // Enter before there's a book to suggest does nothing.
@@ -7021,6 +7046,16 @@ async function saveForm(event) {
 
   const btn = $("save-form");
   btn.disabled = true;
+  // A new suggestion first checks the club's shelf, fresh from the database, so a
+  // book someone else added a moment ago is caught too.
+  if (!state.editingId) {
+    const dupe = await findExistingBook(title, row.author);
+    if (dupe) {
+      btn.disabled = false;
+      toast(`“${dupe.title}” is already ${where(dupe)}.`);
+      return;
+    }
+  }
   const { error } = state.editingId
     ? await db.from("books").update(row).eq("id", state.editingId)
     : await db.from("books").insert({ ...row, club_id: clubId() });
