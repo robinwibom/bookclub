@@ -5240,6 +5240,7 @@ function setClubTab(tab) {
     crop: crop?.key === "badge" ? "Badge photo" : "Banner photo",
   }[tab];
   byId("club-back").hidden = !TAB_PARENT[tab];
+  syncProfileMore();
 }
 byId("club-back").replaceChildren(chevronIcon());
 byId("club-back").addEventListener("click", () => {
@@ -5517,6 +5518,7 @@ function renderProfile() {
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "Username" }),
       usernameText),
+    linksSection(),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "PIN" }),
       pinOpen ? el("div", { class: "member-pin settle-in" }, oldPin, newPin, pinSave) : pinOpenBtn,
@@ -5527,6 +5529,106 @@ function renderProfile() {
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "log-out", onclick: logOut }, "Log out")),
   ].filter(Boolean));
   paintProfileHero();
+  syncProfileMore();
+}
+
+// Profile's corner menu (⋯): the rare things, tucked away. For now that's Delete my account.
+// It sits in the sheet's header and only shows on your own Profile, not on Admin.
+let profileMenuOpen = false;
+const profileMore = el("div", { class: "club-more", hidden: true });
+byId("club-title").after(profileMore);
+function syncProfileMore(enter = false) {
+  const show = clubTab === "profile" && !state.club && !!state.account && !deleteOpen;
+  profileMore.hidden = !show;
+  if (!show) { profileMenuOpen = false; profileMore.replaceChildren(); return; }
+  profileMore.replaceChildren(...[
+    el("button", { class: "sheet-more-btn", type: "button", "data-key": "profile-more", "aria-label": "More", "aria-haspopup": "menu",
+      "aria-expanded": String(profileMenuOpen), onclick: () => setProfileMenu(!profileMenuOpen) }, dotsIcon()),
+    profileMenuOpen
+      ? el("div", { class: "sheet-menu" + (enter ? " enter" : ""), role: "menu" },
+          el("button", { class: "sheet-menu-item sheet-remove", type: "button", role: "menuitem", "data-key": "delete-open", onclick: startDelete }, "Delete my account"))
+      : null,
+  ].filter(Boolean));
+}
+function setProfileMenu(open, { focus = true } = {}) {
+  if (open === profileMenuOpen) return;
+  profileMenuOpen = open;
+  syncProfileMore(open);
+  if (focus) profileMore.querySelector(open ? ".sheet-menu-item" : ".sheet-more-btn")?.focus({ preventScroll: true });
+}
+// Escape or a tap elsewhere closes the menu first, not the whole sheet.
+byId("club").addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !profileMenuOpen) return;
+  e.preventDefault();
+  e.stopPropagation();
+  setProfileMenu(false);
+}, true);
+byId("club").addEventListener("pointerdown", (e) => {
+  if (profileMenuOpen && !e.target.closest(".club-more")) setProfileMenu(false, { focus: false });
+});
+
+// Links to your Hardcover and Goodreads profiles. They're private for now: you see them on your own Profile,
+// and nobody else in a club does (members.hardcover_url and goodreads_url, supabase/2026-12-14-profile-links.sql).
+// A link has to be on that site and is saved as https. The section stays out until the database returns `links`.
+const PROFILE_SITES = [
+  { key: "hardcover", label: "Hardcover", host: /^(www\.)?hardcover\.app$/, example: "hardcover.app/@yourname" },
+  { key: "goodreads", label: "Goodreads", host: /^(www\.)?goodreads\.com$/, example: "goodreads.com/user/show/…" },
+];
+// "" for nothing typed, the tidy https link, or null when it isn't a profile on that site.
+function cleanProfileLink(site, raw) {
+  const text = raw.trim();
+  if (!text) return "";
+  let u;
+  try { u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol) || !site.host.test(u.hostname) || u.pathname.length < 2) return null;
+  const link = `https://${u.hostname}${u.pathname}${u.search}`;
+  return link.length <= 200 ? link : null;
+}
+
+let linksOpen = false;
+function linksSection() {
+  const links = state.profile.links;
+  if (!links) return null;
+  const have = PROFILE_SITES.filter((s) => links[s.key]);
+  if (!linksOpen) {
+    return el("div", { class: "member-field" },
+      el("span", { class: "member-label", text: "Links" }),
+      have.length
+        ? el("div", { class: "profile-links" },
+            ...have.map((s) => el("a", { class: "profile-link", href: links[s.key], target: "_blank", rel: "noopener noreferrer", "data-key": `link-${s.key}` },
+              el("span", { text: s.label }), svgIcon("M6 3.5H3.5v9h9V10M9 3h4v4M13 3L7.5 8.5", 13, 1.5, "profile-link-icon"))),
+            el("button", { class: "btn btn-sm btn-quiet", type: "button", "data-key": "links-edit", onclick: () => { linksOpen = true; renderProfile(); byId("link-hardcover")?.focus(); } }, "Edit"))
+        : el("button", { class: "btn", type: "button", "data-key": "links-edit", onclick: () => { linksOpen = true; renderProfile(); byId("link-hardcover")?.focus(); } }, "Add Hardcover or Goodreads"));
+  }
+  const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  const inputs = PROFILE_SITES.map((s) => el("input", { id: `link-${s.key}`, type: "text", inputmode: "url", autocomplete: "off", autocapitalize: "none", spellcheck: "false",
+    maxlength: "200", placeholder: s.example, "aria-label": `${s.label} profile link`, value: links[s.key] ? links[s.key].replace(/^https:\/\//, "") : "" }));
+  const save = el("button", { class: "btn btn-primary", type: "button", "data-key": "links-save" }, "Save");
+  inputs.forEach((i) => i.addEventListener("input", () => { msg.textContent = ""; }));
+  const done = () => { linksOpen = false; renderProfile(); byId("club-body").querySelector('[data-key="links-edit"]')?.focus({ preventScroll: true }); };
+  const run = async () => {
+    const clean = PROFILE_SITES.map((s, i) => cleanProfileLink(s, inputs[i].value));
+    const bad = clean.findIndex((c) => c === null);
+    if (bad >= 0) { say(msg, `That doesn't look like a ${PROFILE_SITES[bad].label} profile link.`, true); flagField(inputs[bad]); inputs[bad].focus(); return; }
+    save.disabled = true;
+    const { data, error } = await db.rpc("set_profile_links", { p_hardcover: clean[0] || null, p_goodreads: clean[1] || null });
+    if (error || !data?.ok) {
+      save.disabled = false;
+      say(msg, data?.error === "BAD_LINK" ? "One of those links isn't one we can save." : "Couldn't save. Try again.", true);
+      return;
+    }
+    state.profile = { ...state.profile, links: data.links };
+    if (state.me && lastSeen().clubs) { lastSeen().clubs.profile = state.profile; saveLastSeen(); } // the saved copy shows them at once next time
+    done();
+  };
+  save.addEventListener("click", run);
+  inputs.forEach((i) => i.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } }));
+  return el("div", { class: "member-field settle-in" },
+    el("span", { class: "member-label", text: "Links" }),
+    ...PROFILE_SITES.map((s, i) => el("label", { class: "link-field", for: `link-${s.key}` }, el("span", { class: "link-label", text: s.label }), inputs[i])),
+    msg,
+    el("div", { class: "pin-request-actions" },
+      el("button", { class: "btn btn-quiet", type: "button", onclick: done }, "Cancel"), save));
 }
 
 // Your reading, under your photo: what the books you read with your clubs add up to.
@@ -5587,20 +5689,22 @@ function statsSection(fadeIn = false) {
   return root;
 }
 
-// Delete my account: says what goes, asks for the PIN, then removes everything.
+// Delete my account lives behind the ⋯ in Profile's corner, since nobody needs it often. Choosing it opens
+// this panel above Log out: it says what goes, asks for the PIN, then removes everything.
+async function startDelete() {
+  setProfileMenu(false);
+  deleteOpen = true;
+  deleteInfo = null;
+  renderProfile();
+  byId("club-body").querySelector(".leave-field")?.scrollIntoView({ block: "nearest", behavior: reduceMotion.matches ? "auto" : "smooth" });
+  const { data } = await db.rpc("leave_info");
+  deleteInfo = data?.ok ? data : { blocking: [], solo: [] };
+  if (deleteOpen) renderProfile();
+}
+
 function deleteSection() {
   const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
-  if (!deleteOpen) {
-    return el("div", { class: "member-field leave-field" },
-      el("button", { class: "btn btn-quiet danger", type: "button", "data-key": "delete-open", onclick: async () => {
-        deleteOpen = true;
-        deleteInfo = null;
-        renderProfile();
-        const { data } = await db.rpc("leave_info");
-        deleteInfo = data?.ok ? data : { blocking: [], solo: [] };
-        if (deleteOpen) renderProfile();
-      } }, "Delete my account"));
-  }
+  if (!deleteOpen) return null;
   const cancel = el("button", { class: "btn btn-quiet", type: "button", onclick: () => { deleteOpen = false; renderProfile(); } }, "Cancel");
   if (!deleteInfo) return el("div", { class: "member-field leave-field" }, el("p", { class: "join-msg", text: "Checking…" }));
   if (deleteInfo.blocking.length) {

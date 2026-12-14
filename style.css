@@ -1584,6 +1584,26 @@ html.theme-fade::view-transition-new(root) {
 .profile-msg:empty { display: none; }
 .profile-username { font-size: 17px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; min-height: 1.4em; }
 .profile-note { margin: 0; min-height: 0; }
+/* Profile's corner menu: the ⋯ sits at the right end of the sheet's heading, the menu opens under it. */
+.club-more { position: relative; margin-left: auto; margin-right: -8px; }
+.club-more[hidden] { display: none; }
+.club-more .sheet-menu { z-index: 3; }
+.club-more .sheet-menu-item { white-space: nowrap; }
+/* Links to Hardcover and Goodreads: quiet chips, then an Edit button that opens two fields. */
+.profile-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.profile-links .btn-quiet { margin-left: -2px; }
+.profile-link {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px;
+  font-size: 15px; font-weight: 500; color: var(--ink); text-decoration: none;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow-xs);
+  transition: transform 160ms var(--ease-out), background-color 150ms ease;
+}
+.profile-link:active { transform: scale(0.97); }
+.profile-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.profile-link-icon { flex: none; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; color: var(--ink-3); }
+@media (hover: hover) and (pointer: fine) { .profile-link:hover { background: var(--line); } }
+.link-field { display: flex; flex-direction: column; gap: 4px; }
+.link-label { font-size: 14px; font-weight: 500; color: var(--ink-2); }
 .club-navs { display: flex; flex-direction: column; margin: 6px 0 0; border-top: 1px solid var(--line); }
 .club-nav {
   display: flex; align-items: center; justify-content: space-between; width: 100%;
@@ -1721,7 +1741,7 @@ html.theme-fade::view-transition-new(root) {
 .seg-3 button[aria-pressed="true"], .seg-slide button[aria-pressed="true"] { background: transparent; box-shadow: none; }
 .seg-3 button, .seg-slide button { transition: color 200ms ease; }
 @media (prefers-reduced-motion: reduce) {
-  .club-nav:active, .club-person:active, .club-back:active { transform: none; }
+  .club-nav:active, .club-person:active, .club-back:active, .profile-link:active { transform: none; }
   .settle-in { transform: none; @starting-style { opacity: 0; transform: none; } }
   .seg-3 .seg-thumb, .seg-slide .seg-thumb { transition: none; }
 }
