@@ -710,18 +710,34 @@ function bookIcon(size = 17) {
 
 /* ---------- details sheet ---------- */
 
+// Opening a sheet moves focus into it, for keyboard users. After a tap that
+// would only draw a focus ring on something the person never selected:
+// iPhone Safari treats focus from a script as keyboard focus, so the handle at
+// the top of every sheet looked selected. These two helpers move focus only
+// when the last thing the person did was press a key.
+let lastInputWasKey = false;
+addEventListener("keydown", () => { lastInputWasKey = true; }, true);
+addEventListener("pointerdown", () => { lastInputWasKey = false; }, true);
+const focusForKeyboard = (node) => { if (lastInputWasKey) node?.focus({ preventScroll: true }); };
+
 // A bottom sheet on phones and a centred panel on larger screens: the book
 // details, your top 3 and the organiser results all use it. Swipe down, tap
 // outside, press Escape or the handle to close.
 function bottomSheet(dialog, gripId, closeId, onClosed, onClosing, canClose) {
   let closeTimer;
+  dialog.tabIndex = -1; // so focus can rest on the sheet itself (see show)
   const api = {
     get open() { return dialog.open; },
     show() {
       clearTimeout(closeTimer);
       dialog.classList.remove("closing");
       dialog.style.removeProperty("transform");
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) {
+        dialog.showModal();
+        // showModal() focuses the first control, which is the handle at the top.
+        // After a tap, park focus on the sheet itself so nothing looks selected.
+        if (!lastInputWasKey) dialog.focus({ preventScroll: true });
+      }
     },
     close() {
       if (!dialog.open || dialog.classList.contains("closing")) return;
@@ -870,7 +886,7 @@ function openSheet(id, { prompt = false } = {}) {
   sheet.show();
   fitBrowseHeight();
   fitAbout();
-  sheetEl.querySelector('[data-key="sheet-rank"], [data-key="rate-stars"], [data-key="finish-hold"]')?.focus({ preventScroll: true });
+  focusForKeyboard(sheetEl.querySelector('[data-key="sheet-rank"], [data-key="rate-stars"], [data-key="finish-hold"]'));
 }
 const closeSheet = () => sheet.close();
 
@@ -3744,7 +3760,7 @@ function openRankSheet() {
   withMember(() => {
     renderRankSheet();
     rankSheet.show();
-    rankSheetEl.querySelector(".slot-handle, .pool-add")?.focus({ preventScroll: true });
+    focusForKeyboard(rankSheetEl.querySelector(".slot-handle, .pool-add"));
   });
 }
 byId("topbar-btn").addEventListener("click", openRankSheet);
