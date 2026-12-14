@@ -382,6 +382,7 @@ function maybeAskTrim() {
 function renderTrim() {
   const most = maxSuggestions();
   byId("trim-text").textContent = `${state.club.name} now only allows ${most} ${most === 1 ? "suggestion" : "suggestions"} each, and you currently have ${mySuggestions().length}.`;
+  byId("trim-title").textContent = excessSuggestions() === 1 ? "Remove a suggestion" : "Remove suggestions";
   byId("trim-more").textContent = `Remove ${excessSuggestions()} more`;
   byId("trim-list").replaceChildren(...mySuggestions().map((book) =>
     el("li", { class: "pool-row" },
@@ -6344,9 +6345,15 @@ function renderSettings() {
   };
   save.addEventListener("click", () => { saveSettings(); });
 
+  const about = el("textarea", { id: "settings-about", maxlength: "300", rows: "3", autocomplete: "off",
+    placeholder: "What you read, how you meet, who it's for" });
+  about.value = d.description; // a textarea's text is set as a property, not an attribute
+  about.addEventListener("input", () => { d.description = about.value; sync(); });
+
   byId("club-body").replaceChildren(
     preview,
     el("div", { class: "member-field" }, el("label", { class: "member-label", for: "settings-name", text: "Name" }), nameField),
+    el("div", { class: "member-field" }, el("label", { class: "member-label", for: "settings-about", text: "About the club" }), about),
     el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Colour" }),
       colourPicker(d.colour, (col) => { d.colour = col; symbols.querySelectorAll(".symbol-pick").forEach((b) => b.style.setProperty("--club", col || NO_COLOUR)); sync(); }, { none: true })),
     el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Badge" }),
@@ -6375,10 +6382,6 @@ function rulesBlock(d, redraw, sync) {
         } }, label)));
   const field = (label, control) => el("div", { class: "member-field" },
     el("span", { class: "member-label", text: label }), control);
-  const about = el("textarea", { id: "settings-about", maxlength: "300", rows: "3", autocomplete: "off",
-    placeholder: "What you read, how you meet, who it's for" });
-  about.value = d.description; // a textarea's text is set as a property, not an attribute
-  about.addEventListener("input", () => { d.description = about.value; sync(); });
   return [
     el("h3", { class: "settings-heading", text: "Suggestions" }),
     field("Each person can suggest", choice("max_suggestions", [1, 2, 3].map((n) => [n, String(n)]))),
@@ -6387,7 +6390,6 @@ function rulesBlock(d, redraw, sync) {
     field("Each person picks", choice("top_n", [[3, "Top 3"], [5, "Top 5"]])),
     el("h3", { class: "settings-heading", text: "Finding the club" }),
     field("Who can find this club", choice("is_public", [[false, "Private"], [true, "Public"]])),
-    field("About the club", about),
   ];
 }
 
