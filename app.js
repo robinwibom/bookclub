@@ -22,6 +22,7 @@ const state = {
   adminUntil: 0,       // until when the Admin screen stays open after the PIN was re-entered (ms)
   pinChecked: false,   // whether a temporary PIN has been looked for since this account appeared
   username: undefined, // your own username, loaded once for Profile (null: none yet)
+  stats: undefined,    // your reading stats for Profile (my_reading_stats); undefined: not loaded yet, null: not available
   profile: { colour: null, photo: null }, // your own avatar: a chosen colour (null: picked from your id) and a photo URL
   tbr: null,         // your TBR list (null until it is loaded)
   clubs: [],         // every club this account is in (my_clubs), with your name and role there
@@ -61,6 +62,19 @@ function el(tag, attrs = {}, ...children) {
 function isHttps(url) {
   try { return new URL(url).protocol === "https:"; } catch { return false; }
 }
+
+// Every book links to Hardcover. A book that came from a link or a lookup has its exact page;
+// any other opens Hardcover's search for its title and author.
+function hardcoverLink(book) {
+  const exact = typeof book.hc_url === "string" && /^https:\/\/hardcover\.app\//.test(book.hc_url);
+  const href = exact ? book.hc_url
+    : `https://hardcover.app/search?q=${encodeURIComponent([book.title, book.author].filter(Boolean).join(" "))}`;
+  return { href, text: exact ? "View on Hardcover" : "Find on Hardcover" };
+}
+const hardcoverNode = (book, cls) => {
+  const { href, text } = hardcoverLink(book);
+  return el("a", { class: cls, href, target: "_blank", rel: "noopener noreferrer", text });
+};
 
 // Covers come from Open Library, or from Hardcover for books suggested from a link.
 function isCoverUrl(url) {
@@ -723,33 +737,87 @@ function bottomSheet(dialog, gripId, closeId, onClosed, onClosing, canClose) {
     if (!inside) api.close();
   });
   byId(closeId).addEventListener("click", () => api.close());
-  // Drag the top of the sheet down to close it. A quick flick is enough.
+  // Drag the sheet down to close it. A quick flick is enough. The grip always
+  // takes the finger; on a phone so does the rest of the sheet whenever its
+  // content is already at the top, so you never have to aim for the handle.
+  const isPhone = () => matchMedia("(max-width: 719px)").matches;
   let start = null;
-  const grip = byId(gripId);
-  grip.addEventListener("pointerdown", (e) => {
-    if (!matchMedia("(max-width: 719px)").matches || e.target.closest("button, .sheet-more")) return;
-    start = { y: e.clientY, t: performance.now() };
-    grip.setPointerCapture(e.pointerId);
+  const grab = (y) => {
+    start = { y, t: performance.now() };
     dialog.classList.add("dragging");
-  });
-  grip.addEventListener("pointermove", (e) => {
-    if (!start) return;
-    const dy = e.clientY - start.y;
+  };
+  const follow = (y) => {
+    const dy = y - start.y;
     // Past the top it moves less the further you pull, instead of stopping dead.
     dialog.style.transform = `translateY(${dy >= 0 ? dy : -Math.sqrt(-dy) * 2}px)`;
-  });
-  const end = (e) => {
+  };
+  const release = (y, cancelled) => {
     if (!start) return;
-    const dy = e.clientY - start.y;
+    const dy = y - start.y;
     const velocity = Math.abs(dy) / Math.max(1, performance.now() - start.t);
     start = null;
     dialog.classList.remove("dragging");
-    if (dy > 120 || (dy > 10 && velocity > 0.11)) api.close();
+    if (!cancelled && (dy > 120 || (dy > 10 && velocity > 0.11))) api.close();
     // A flick that was held back (or too small) puts the sheet back.
     if (dialog.open && !dialog.classList.contains("closing")) dialog.style.removeProperty("transform");
   };
-  grip.addEventListener("pointerup", end);
-  grip.addEventListener("pointercancel", end);
+  const grip = byId(gripId);
+  grip.addEventListener("pointerdown", (e) => {
+    if (!isPhone() || e.target.closest("button, .sheet-more")) return;
+    grab(e.clientY);
+    grip.setPointerCapture(e.pointerId);
+  });
+  grip.addEventListener("pointermove", (e) => { if (start) follow(e.clientY); });
+  grip.addEventListener("pointerup", (e) => release(e.clientY, false));
+  grip.addEventListener("pointercancel", (e) => release(e.clientY, true));
+
+  // Anywhere else on the sheet, with touch events: the browser would otherwise
+  // take a downward pan for scrolling the page behind. Once the finger has
+  // clearly gone down while the sheet's own content sits at its top, the sheet
+  // claims the gesture (preventDefault) and follows it; sideways swipes,
+  // scrolling the content and controls that drag (sliders, reorder handles) are left alone.
+  let touch = null; // { id, x, y, claimed }
+  const takesOwnDrag = (target) => {
+    for (let n = target; n && n !== dialog; n = n.parentElement) {
+      if (n === grip || n.matches("input, textarea, select, .hold")) return true;
+      const cs = getComputedStyle(n);
+      if (cs.touchAction === "none") return true;
+      // Content that is scrolled down scrolls back up first.
+      if (/(auto|scroll)/.test(cs.overflowY) && n.scrollHeight > n.clientHeight + 1 && n.scrollTop > 0) return true;
+    }
+    return false;
+  };
+  dialog.addEventListener("touchstart", (e) => {
+    touch = null;
+    if (e.touches.length !== 1 || !isPhone() || dialog.classList.contains("closing") || takesOwnDrag(e.target)) return;
+    const t = e.touches[0];
+    touch = { id: t.identifier, x: t.clientX, y: t.clientY, claimed: false };
+  }, { passive: true });
+  dialog.addEventListener("touchmove", (e) => {
+    if (!touch) return;
+    const t = [...e.touches].find((x) => x.identifier === touch.id);
+    if (!t) return;
+    if (!touch.claimed) {
+      const dx = t.clientX - touch.x, dy = t.clientY - touch.y;
+      if (Math.hypot(dx, dy) < 8) return;
+      // Up or sideways: not ours. The content scrolls, or the sheet's own swipe takes it.
+      if (dy <= 0 || Math.abs(dx) > Math.abs(dy)) { touch = null; return; }
+      touch.claimed = true;
+      grab(t.clientY);
+    }
+    if (e.cancelable) e.preventDefault();
+    follow(t.clientY);
+  }, { passive: false });
+  const touchEnd = (e) => {
+    if (!touch) return;
+    const t = [...e.changedTouches].find((x) => x.identifier === touch.id);
+    if (!t) return;
+    const claimed = touch.claimed;
+    touch = null;
+    if (claimed) release(t.clientY, e.type === "touchcancel");
+  };
+  dialog.addEventListener("touchend", touchEnd);
+  dialog.addEventListener("touchcancel", touchEnd);
   return api;
 }
 
@@ -869,6 +937,7 @@ function renderSheet() {
         book.link && isHttps(book.link)
           ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
           : null,
+        hardcoverNode(book, "more"),
       ),
     ),
     aboutBook(book, { lines: 4 }),
@@ -1805,6 +1874,7 @@ function renderBookScreen() {
   }
   const link = book.link && isHttps(book.link)
     ? el("a", { class: "bk-link", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" }) : null;
+  const links = el("div", { class: "bk-links" }, link, hardcoverNode(book, "bk-link"));
 
   // The next meeting, one row; it opens the meeting screen.
   const list = state.meetings;
@@ -1839,7 +1909,7 @@ function renderBookScreen() {
 
   bookBody.replaceChildren(
     el("div", { class: "mt-top" }, back, edit),
-    el("div", { class: "mt-main" }, head, about, link, meet ? el("section", { class: "bk-section" }, el("h2", { class: "mt-label", text: "Meetings" }), meet) : null, finish));
+    el("div", { class: "mt-main" }, head, about, links, meet ? el("section", { class: "bk-section" }, el("h2", { class: "mt-label", text: "Meetings" }), meet) : null, finish));
   // "Show more" only when the text is actually cut off.
   const p = bookBody.querySelector(".bk-about.clamped p");
   if (p) bookBody.querySelector(".bk-more").hidden = p.scrollHeight <= p.clientHeight + 1;
@@ -3121,6 +3191,7 @@ function renderReadSheet(book) {
         el("h2", { id: "sheet-title", text: book.title }),
         authorLine(book),
         finishedLine,
+        hardcoverNode(book, "more"),
       ),
     ),
     rate,
@@ -4213,7 +4284,7 @@ function renderHome() {
   if (signedIn) {
     items.push(tbrTile());
     items.push(el("button", { class: "club-cta", type: "button", "data-key": "club-start", onclick: openStart },
-      svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Create or join a club" })));
+      svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Start or join a club" })));
   } else {
     // No account on this browser yet: say what this is, then come in with a code, start a club, or sign in.
     items.push(welcomeHello());
@@ -4329,7 +4400,8 @@ let giveRaw = 0, giveLeaky = false, giveHeld = false;   // a pull in progress: i
 let giveShown = 0, giveFrom = 0, giveFromAt = -1;       // what is shown, px; an easing back from giveFrom since giveFromAt
 let giveHit = 0, giveHitAt = -1;                        // a fling's stretch: its height and when it arrived
 let giveFrame = 0, giveLast = 0, giveTimer = 0, giveApplied = -1;
-const giveOn = () => !clubHead.hidden && !reduceMotion.matches;
+// Not while a sheet or dialog is open: it holds the finger, and the page behind stays still.
+const giveOn = () => !clubHead.hidden && !reduceMotion.matches && !document.querySelector("dialog[open]");
 const giveBand = (x) => GIVE.max * (1 - 1 / (x * GIVE.hardness / GIVE.max + 1));
 const giveUnband = (p) => (GIVE.max / GIVE.hardness) * (1 / (1 - Math.min(p, GIVE.max * 0.99) / GIVE.max) - 1);
 const giveOut = (u) => 1 - (1 - u) ** 3;
@@ -4538,7 +4610,7 @@ async function route({ push = false } = {}) {
 }
 addEventListener("popstate", () => route());
 
-/* Create or join (the button under your clubs) */
+/* Start or join (the button under your clubs) */
 
 const startSheet = bottomSheet(byId("start"), "start-grip", "start-close", () => byId("club-list").querySelector(".club-cta")?.focus({ preventScroll: true }));
 function openStart() { startSheet.show(); }
@@ -4608,6 +4680,73 @@ function symbolPicker(selected, colour, onPick) {
       } }, svgIcon(SYMBOLS[s], 19, 2.3, "", 24))));
 }
 
+// Photos for a club that doesn't exist yet. The photo is cut to size here and kept in the browser;
+// it goes to storage once the club is made, because only a club's organisers can write to its folder.
+function pickCreatePhoto(key) {
+  const f = flow;
+  const input = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp" });
+  input.addEventListener("change", async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const blob = await centreCrop(file, key);
+      if (flow !== f) return;
+      releaseCreatePhoto(f, key);
+      f[`${key}Blob`] = blob;
+      f[`${key}Url`] = URL.createObjectURL(blob);
+      f[key] = "photo";
+      f.redraw();
+      joinEl.querySelector(`[data-key="create-${key}-photo"]`)?.focus({ preventScroll: true });
+    } catch {
+      if (flow === f) joinMessage("That file isn't a photo we can open.", true);
+    }
+  });
+  input.click();
+}
+function releaseCreatePhoto(f, key) {
+  if (f[`${key}Url`]) URL.revokeObjectURL(f[`${key}Url`]);
+  f[`${key}Url`] = f[`${key}Blob`] = null;
+}
+// The middle of a photo, cut to the shape and size a club's badge or banner is stored at.
+async function centreCrop(file, key) {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const out = CROP_OUT[key];
+    const ratio = out.w / out.h;
+    const sw = Math.min(bitmap.width, bitmap.height * ratio);
+    const sh = sw / ratio;
+    const w = Math.min(out.w, Math.round(sw));
+    const canvas = el("canvas", { width: String(w), height: String(Math.round(w / ratio)) });
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bitmap, (bitmap.width - sw) / 2, (bitmap.height - sh) / 2, sw, sh, 0, 0, canvas.width, canvas.height);
+    return await new Promise((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error("no image"))), "image/jpeg", 0.85));
+  } finally { bitmap.close?.(); }
+}
+// Sends the photos chosen while starting a club, now that it exists. The club is made either way.
+async function addNewClubPhotos(f, clubId) {
+  const look = { badge: f.badge, symbol: f.symbol, badge_url: null, banner: f.banner, banner_url: null };
+  const uploaded = [];
+  try {
+    for (const key of ["badge", "banner"]) {
+      if (f[key] !== "photo" || !f[`${key}Blob`]) continue;
+      const path = `${clubId}/${key}-${Date.now()}.jpg`;
+      const { error } = await db.storage.from("club-photos").upload(path, f[`${key}Blob`], { contentType: "image/jpeg", upsert: false });
+      if (error) throw error;
+      uploaded.push(path);
+      look[`${key}_url`] = db.storage.from("club-photos").getPublicUrl(path).data.publicUrl;
+    }
+    if (!uploaded.length) return true;
+    const { data, error } = await db.rpc("update_club", { p_club: clubId, p_name: f.name.trim(), p_colour: f.colour, p_badge: look.badge === "photo" && look.badge_url ? "photo" : "symbol",
+      p_symbol: look.symbol, p_badge_url: look.badge_url, p_banner: look.banner === "photo" && look.banner_url ? "photo" : "covers", p_banner_url: look.banner_url });
+    if (error || !data?.ok) throw error || new Error(data?.error);
+    return true;
+  } catch {
+    if (uploaded.length) db.storage.from("club-photos").remove(uploaded);
+    return false;
+  }
+}
+
 function renderFlow() {
   const f = flow;
   const signedIn = !!state.account;
@@ -4627,7 +4766,7 @@ function renderFlow() {
     // an existing one signs in), then the name they go by in this club.
     const p = f.preview;
     const first = !p.member && !signedIn;
-    title.textContent = p.member ? p.name : first ? `Before joining ${p.name}` : "What do your friends call you?";
+    title.textContent = p.member ? p.name : first ? `Before joining ${p.name}` : "What should the members of the club call you?";
     ok.textContent = p.member ? "Open" : first ? "Continue" : "Join";
     const tile = el("div", { class: "invite-tile", style: `--club: ${clubColour(p)}` }, bannerArt(p, 48),
       el("span", { class: "club-tile-text" }, clubBadge(p, 40, "club-badge ringed"),
@@ -4654,21 +4793,61 @@ function renderFlow() {
     ok.textContent = "Continue";
     body.replaceChildren(field("Username", usernameInput("join-username")), field("4-digit PIN", pinInput("join-pin")));
   } else if (f.mode === "create") {
-    title.textContent = "Start a club";
-    ok.textContent = "Create";
+    title.textContent = "Start a new club";
+    ok.textContent = "Start";
+    f.badge ||= "symbol";
+    f.banner ||= "covers";
     const preview = el("span", { class: "create-badge" });
-    const paint = () => preview.replaceChildren(clubBadge({ colour: f.colour, symbol: f.symbol }, 44, "club-badge"));
+    const paint = () => preview.replaceChildren(f.badge === "photo" && f.badgeUrl
+      ? el("span", { class: `club-badge is-photo${f.colour ? "" : " no-colour"}`, "aria-hidden": "true", style: `--club: ${f.colour || NO_COLOUR}; --size: 44px` }, el("img", { src: f.badgeUrl, alt: "", decoding: "async" }))
+      : clubBadge({ colour: f.colour, symbol: f.symbol }, 44, "club-badge"));
     paint();
+    const nameField = el("input", { id: "create-name", maxlength: "40", autocomplete: "off", placeholder: "Sci-fi Sundays", value: f.name || "" });
+    nameField.addEventListener("input", () => { f.name = nameField.value; });
+    // Badge and Banner each have two tabs; Photo shows the photo, or opens the picker when there is none yet.
+    const choice = (key, options) => el("div", { class: "seg", role: "group" }, ...options.map(([v, label]) =>
+      el("button", { type: "button", "aria-pressed": String(f[key] === v), "data-key": `create-${key}-${v}`, onclick: () => {
+        if (v === "photo" && !f[`${key}Url`]) { pickCreatePhoto(key); return; }
+        f[key] = v;
+        renderCreateFields();
+      } }, label)));
+    const photoPanel = (key) => {
+      const act = (name, icon, label, onclick, cls = "") =>
+        el("button", { class: `btn photo-action ${cls}`.trim(), type: "button", "data-key": `create-${key}-${name}`, "aria-label": `${label} ${key} photo`, onclick }, svgIcon(icon, 16, 1.5), el("span", { text: label }));
+      if (!f[`${key}Url`]) return el("div", { class: `photo-current is-${key}` }, el("div", { class: "photo-actions" }, act("upload", PHOTO_ICONS.photo, "Choose a photo", () => pickCreatePhoto(key))));
+      return el("div", { class: `photo-current is-${key}` },
+        el("span", { class: "photo-thumb" }, el("img", { src: f[`${key}Url`], alt: `Chosen ${key} photo`, decoding: "async" })),
+        el("div", { class: "photo-actions" },
+          act("replace", PHOTO_ICONS.photo, "Replace", () => pickCreatePhoto(key)),
+          act("remove", PHOTO_ICONS.trash, "Remove", () => {
+            releaseCreatePhoto(f, key);
+            f[key] = key === "badge" ? "symbol" : "covers";
+            renderCreateFields();
+            body.querySelector(`[data-key="create-${key}-${f[key]}"]`)?.focus({ preventScroll: true });
+          }, "sheet-remove")));
+    };
+    const symbols = symbolPicker(f.symbol, f.colour, (s) => { f.symbol = s; paint(); });
+    const fields = el("div", { class: "create-fields" });
+    function renderCreateFields() {
+      paint();
+      fields.replaceChildren(
+        el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Badge" }),
+          choice("badge", [["symbol", "Symbol"], ["photo", "Photo"]]),
+          f.badge === "photo" ? photoPanel("badge") : symbols),
+        el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Banner" }),
+          choice("banner", [["covers", "Covers"], ["photo", "Photo"]]),
+          f.banner === "photo" ? photoPanel("banner") : null));
+    }
+    f.redraw = renderCreateFields; // a photo arriving from the picker redraws just these fields
     body.replaceChildren(
-      el("div", { class: "create-name" }, preview,
-        field("Club name", el("input", { id: "create-name", maxlength: "40", autocomplete: "off", placeholder: "Sci-fi Sundays", value: f.name || "" }))),
+      el("div", { class: "create-name" }, preview, field("Club name", nameField)),
       el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Colour" }),
-        colourPicker(f.colour, (c) => { f.colour = c; paint(); body.querySelectorAll(".symbol-pick").forEach((b) => b.style.setProperty("--club", c)); })),
-      el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Badge" }),
-        symbolPicker(f.symbol, f.colour, (s) => { f.symbol = s; paint(); })));
+        colourPicker(f.colour, (c) => { f.colour = c; paint(); symbols.querySelectorAll(".symbol-pick").forEach((b) => b.style.setProperty("--club", c)); })),
+      fields);
+    renderCreateFields();
   } else if (f.mode === "myname") {
     // Step two of starting a club: the name your friends see. The club details come next.
-    title.textContent = "What do your friends call you?";
+    title.textContent = "What should the members of the club call you?";
     ok.textContent = "Continue";
     body.replaceChildren(field("Your name", nameInput("join-name", f.myName || "")));
   } else if (f.mode === "forgot") {
@@ -4726,6 +4905,7 @@ function openJoin(action) {
 }
 
 byId("join-cancel").addEventListener("click", () => { afterJoin = null; joinEl.close(); });
+joinEl.addEventListener("close", () => { if (flow) for (const key of ["badge", "banner"]) releaseCreatePhoto(flow, key); });
 joinEl.addEventListener("click", (e) => { if (e.target === joinEl) { afterJoin = null; joinEl.close(); } });
 // How long a PIN lock lasts: 15 minutes, then 1 hour, then 24 hours.
 const lockedText = (min) => {
@@ -4810,6 +4990,13 @@ byId("join-form").addEventListener("submit", async (e) => {
     : f.mode === "invite" ? (needPin ? await signInOrUp(username, pin) : await db.rpc("join_club", { p_code: f.code, p_name: val("join-name"), p_pin: null, p_username: null }))
     : f.mode === "create" ? await db.rpc("create_club", { p_name: val("create-name"), p_colour: f.colour, p_symbol: f.symbol, p_display_name: f.myName || null, p_pin: pin, p_username: needPin ? username : null })
     : await db.rpc("claim_member", { p_username: username, p_pin: pin });
+  // The club exists now, so its photos can go to its folder. If they can't, the club is still made.
+  let photosFailed = false;
+  if (f.mode === "create" && data?.ok && data.id && (f.badge === "photo" || f.banner === "photo")) {
+    joinMessage("Adding your photos…");
+    f.name = val("create-name");
+    photosFailed = !(await addNewClubPhotos(f, data.id));
+  }
   btn.disabled = false;
   if (error || !data) { joinMessage("Couldn't reach the club right now. Try again.", true); return; }
   if (!data.ok) {
@@ -4833,8 +5020,10 @@ byId("join-form").addEventListener("submit", async (e) => {
     return;
   }
   joinEl.close();
+  for (const key of ["badge", "banner"]) releaseCreatePhoto(f, key);
   flow = null;
   await loadClubs().catch(() => {});
+  if (photosFailed) toast("Club created, but the photos didn't upload. Add them in Club settings.");
   if (data.must_change_pin) { state.pinChecked = true; openForcedPin(); }
   if (data.slug) await openClubBySlug(data.slug);
   else if (state.club) await load().catch(() => {});
@@ -5079,7 +5268,9 @@ function goTo(tab) {
 function openClub() {
   clearProfilePreview();
   setClubTab("profile");
+  if (state.stats === null) state.stats = undefined; // a failed ask is tried again
   renderProfile();
+  loadStats();
   clubSheet.show();
 }
 function openMenu() {
@@ -5308,6 +5499,7 @@ function renderProfile() {
 
   byId("club-body").replaceChildren(...[
     el("div", { class: "profile-hero" }),
+    statsSection(),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "Colour" }),
       colourPicker(state.profile.colour === "none" ? null : personColour(accountPerson()), (c) => pickProfileColour(c ?? "none"), { none: true })),
@@ -5324,6 +5516,64 @@ function renderProfile() {
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "log-out", onclick: logOut }, "Log out")),
   ].filter(Boolean));
   paintProfileHero();
+}
+
+// Your reading, under your photo: what the books you read with your clubs add up to.
+// my_reading_stats counts a book only when its club finished it after you joined, so
+// joining a club never adds the books it read before you (supabase/2026-12-14-reading-stats.sql).
+// Only you see it: the stars in it are your private ratings.
+let statsLoading = false;
+function loadStats() {
+  if (statsLoading || !state.account) return;
+  statsLoading = true;
+  db.rpc("my_reading_stats").then(({ data, error }) => {
+    statsLoading = false;
+    const first = state.stats === undefined;
+    state.stats = error || !data ? (first ? null : state.stats) : data;
+    if (clubTab !== "profile" || state.club) return;
+    const old = byId("club-body")?.querySelector(".profile-stats");
+    if (old) old.replaceWith(statsSection(first));
+  });
+}
+
+function statsSection(fadeIn = false) {
+  const s = state.stats;
+  const root = el("div", { class: "profile-stats" });
+  if (s === null) return root; // not available yet (the database hasn't got it): leave the section out
+  const loaded = s !== undefined;
+  const num = (n) => (loaded ? Number(n).toLocaleString("en-GB") : "–");
+  const tile = (value, label, sub, icon) => el("div", { class: "stat" },
+    el("span", { class: "stat-n" }, icon || null, el("span", { text: value })),
+    el("span", { class: "stat-l", text: label }),
+    sub ? el("span", { class: "stat-sub", text: sub }) : null);
+  const avg = loaded && s.average != null ? oneDecimal(s.average) : "–";
+  const tiles = el("div", { class: "stat-grid" },
+    tile(num(s?.books_read), "Books read"),
+    tile(num(s?.pages_read), "Pages read"),
+    tile(avg, "Average stars", loaded ? (s.rated ? `from ${countText(s.rated, "rating")}` : "No ratings yet") : " ", avg === "–" ? null : starGlyph()),
+    tile(num(s?.suggestions_read), "Your suggestions", loaded ? "read by your clubs" : " "));
+  root.append(el("span", { class: "member-label", text: "Your reading" }), tiles);
+  if (loaded && !s.books_read) {
+    root.append(el("p", { class: "stat-note", text: "Books your clubs finish while you're a member add up here." }));
+  }
+  const f = loaded ? s.favourite : null;
+  if (f) {
+    root.append(el("div", { class: "stat-top" },
+      coverNode(f.cover_url, f.title, "cover cover-stat"),
+      el("div", { class: "stat-top-text" },
+        el("span", { class: "stat-l", text: "Top rated" }),
+        el("span", { class: "stat-top-title", text: f.title }),
+        f.author ? el("span", { class: "stat-sub", text: f.author }) : null,
+        el("span", { class: "stat-top-score" }, starGlyph(),
+          el("span", { text: `${scoreText(Number(f.score))} · ${f.club}` })))));
+  }
+  if (loaded && s.clubs.length > 1) {
+    root.append(el("span", { class: "stat-l stat-clubs-head", text: "Books read, by club" }));
+    root.append(el("ul", { class: "stat-clubs", "aria-label": "Books read by club" },
+      ...s.clubs.map((c) => el("li", {}, el("span", { class: "stat-club-name", text: c.name }), el("span", { class: "stat-club-n", text: num(c.books) })))));
+  }
+  if (fadeIn && !reduceMotion.matches) root.animate({ opacity: [0.35, 1] }, { duration: 220, easing: "ease-out" });
+  return root;
 }
 
 // Delete my account: says what goes, asks for the PIN, then removes everything.
@@ -5533,6 +5783,7 @@ async function logOut() {
   clubSheet.close();
   state.account = null;
   state.username = undefined;
+  state.stats = undefined;
   state.isAdmin = undefined;
   deleteOpen = false;
   state.adminUntil = 0;
@@ -6981,6 +7232,31 @@ async function lookupLink(url) {
   setDetails(true);
 }
 
+// Two spellings of one title or name compare equal: capitals, accents, punctuation,
+// spacing and a leading "The" or "A" don't make a different book.
+const bookKey = (t) => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  .replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim().replace(/^(the|a|an) /, "");
+const authorKey = (a) => bookKey(a).replace(/ /g, "");
+
+// Same title, and the same author when both books name one. Without an author on
+// either side the title alone decides.
+function sameBook(a, b) {
+  if (!bookKey(a.title) || bookKey(a.title) !== bookKey(b.title)) return false;
+  const x = authorKey(a.author), y = authorKey(b.author);
+  return !x || !y || x === y || x.endsWith(y) || y.endsWith(x);
+}
+
+const where = (b) => b.status === "reading" ? "being read" : b.status === "read" ? "on the Read shelf" : "suggested";
+
+// The book already in this club, if any. Asks the database for the club's books
+// and falls back to the ones on screen if that fails (the insert is still allowed then).
+async function findExistingBook(title, author) {
+  const { data, error } = await db.from("books").select("id,title,author,status")
+    .eq("club_id", clubId()).is("deleted_at", null);
+  const books = error ? state.books : data;
+  return books.find((b) => sameBook(b, { title, author })) || null;
+}
+
 async function saveForm(event) {
   event.preventDefault();
   // Enter before there's a book to suggest does nothing.
@@ -7027,6 +7303,16 @@ async function saveForm(event) {
 
   const btn = $("save-form");
   btn.disabled = true;
+  // A new suggestion first checks the club's shelf, fresh from the database, so a
+  // book someone else added a moment ago is caught too.
+  if (!state.editingId) {
+    const dupe = await findExistingBook(title, row.author);
+    if (dupe) {
+      btn.disabled = false;
+      toast(`“${dupe.title}” is already ${where(dupe)}.`);
+      return;
+    }
+  }
   const { error } = state.editingId
     ? await db.from("books").update(row).eq("id", state.editingId)
     : await db.from("books").insert({ ...row, club_id: clubId() });
