@@ -61,6 +61,19 @@ function isHttps(url) {
   try { return new URL(url).protocol === "https:"; } catch { return false; }
 }
 
+// Every book links to Hardcover. A book that came from a link or a lookup has its exact page;
+// any other opens Hardcover's search for its title and author.
+function hardcoverLink(book) {
+  const exact = typeof book.hc_url === "string" && /^https:\/\/hardcover\.app\//.test(book.hc_url);
+  const href = exact ? book.hc_url
+    : `https://hardcover.app/search?q=${encodeURIComponent([book.title, book.author].filter(Boolean).join(" "))}`;
+  return { href, text: exact ? "View on Hardcover" : "Find on Hardcover" };
+}
+const hardcoverNode = (book, cls) => {
+  const { href, text } = hardcoverLink(book);
+  return el("a", { class: cls, href, target: "_blank", rel: "noopener noreferrer", text });
+};
+
 // Covers come from Open Library, or from Hardcover for books suggested from a link.
 function isCoverUrl(url) {
   return typeof url === "string" &&
@@ -868,6 +881,7 @@ function renderSheet() {
         book.link && isHttps(book.link)
           ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
           : null,
+        hardcoverNode(book, "more"),
       ),
     ),
     aboutBook(book, { lines: 4 }),
@@ -1804,6 +1818,7 @@ function renderBookScreen() {
   }
   const link = book.link && isHttps(book.link)
     ? el("a", { class: "bk-link", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" }) : null;
+  const links = el("div", { class: "bk-links" }, link, hardcoverNode(book, "bk-link"));
 
   // The next meeting, one row; it opens the meeting screen.
   const list = state.meetings;
@@ -1838,7 +1853,7 @@ function renderBookScreen() {
 
   bookBody.replaceChildren(
     el("div", { class: "mt-top" }, back, edit),
-    el("div", { class: "mt-main" }, head, about, link, meet ? el("section", { class: "bk-section" }, el("h2", { class: "mt-label", text: "Meetings" }), meet) : null, finish));
+    el("div", { class: "mt-main" }, head, about, links, meet ? el("section", { class: "bk-section" }, el("h2", { class: "mt-label", text: "Meetings" }), meet) : null, finish));
   // "Show more" only when the text is actually cut off.
   const p = bookBody.querySelector(".bk-about.clamped p");
   if (p) bookBody.querySelector(".bk-more").hidden = p.scrollHeight <= p.clientHeight + 1;
@@ -3120,6 +3135,7 @@ function renderReadSheet(book) {
         el("h2", { id: "sheet-title", text: book.title }),
         authorLine(book),
         finishedLine,
+        hardcoverNode(book, "more"),
       ),
     ),
     rate,
