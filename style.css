@@ -845,10 +845,16 @@ input.flag { outline: 2px solid var(--flag-base); outline-offset: 0; animation: 
   cursor: pointer;
   transition: transform 160ms var(--ease-out), color 150ms ease, border-color 150ms ease, background-color 150ms ease;
 }
+.add-card-used {
+  flex-direction: column; gap: 4px; min-height: 0; padding: 20px; text-align: center; cursor: default;
+  font-size: 15px; font-weight: 500; color: var(--ink-2);
+}
+.add-card-used .used-note { font-size: 13px; font-weight: 400; color: var(--ink-3); text-wrap: balance; }
+.add-card-used:active { transform: none; }
 .add-card .plus { font-size: 22px; line-height: 1; font-weight: 400; }
 .add-card:active { transform: scale(0.98); }
 @media (hover: hover) and (pointer: fine) {
-  .add-card:hover { color: var(--ink); border-color: var(--ink-3); background: var(--surface); }
+  .add-card:not(.add-card-used):hover { color: var(--ink); border-color: var(--ink-3); background: var(--surface); }
 }
 
 /* ---------- loading ---------- */
@@ -1057,6 +1063,7 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
   .cover-match .btn { margin-left: -10px; }
   .cover-lg { width: 80px; height: 120px; }
   .add-card { min-height: 96px; }
+  .add-card-used { min-height: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

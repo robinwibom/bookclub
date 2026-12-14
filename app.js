@@ -334,6 +334,9 @@ const isModerator = () => role() === "moderator" || role() === "organiser";
 const isOrganiser = () => role() === "organiser";
 // Your own book, or any book for a moderator.
 const canEdit = (book) => state.canWrite && (isMine(book) || isModerator());
+// One open suggestion each: your book among the suggestions, if you have one. Another can be
+// suggested once it is read, started or removed. The database enforces it too.
+const mySuggestion = () => suggestions().find(isMine) || null;
 // Suggestions you can put in your top 3: everyone's but your own.
 const rankable = () => suggestions().filter((b) => !isMine(b));
 
@@ -476,6 +479,14 @@ function placeNodes(container, nodes) {
 }
 
 function addCard() {
+  // Already suggested: the card stays, quiet, and says why there is no plus.
+  const mine = mySuggestion();
+  if (mine) {
+    return el("div", { class: "add-card add-card-used", "data-id": "add", "data-key": "add" },
+      el("span", { class: "used-title", text: "One suggestion each" }),
+      el("span", { class: "used-note", text: "Remove yours to suggest another." }),
+    );
+  }
   return el("button", {
     class: "add-card", type: "button", "data-id": "add", "data-key": "add",
     onclick: () => openForm(),
@@ -7323,6 +7334,11 @@ async function saveForm(event) {
   // A new suggestion first checks the club's shelf, fresh from the database, so a
   // book someone else added a moment ago is caught too.
   if (!state.editingId) {
+    if (mySuggestion()) {
+      btn.disabled = false;
+      toast("You've already suggested a book. Remove it to suggest another.");
+      return;
+    }
     const dupe = await findExistingBook(title, row.author);
     if (dupe) {
       btn.disabled = false;
@@ -7336,7 +7352,10 @@ async function saveForm(event) {
   btn.disabled = false;
 
   if (error) {
-    toast("Couldn't save the book. Try again.");
+    toast(String(error.message).includes("ALREADY_SUGGESTED")
+      ? "You've already suggested a book. Remove it to suggest another."
+      : "Couldn't save the book. Try again.");
+    if (String(error.message).includes("ALREADY_SUGGESTED")) scheduleReload();
     return;
   }
   toast(state.editingId ? "Changes saved" : `Suggested “${title}”`);
