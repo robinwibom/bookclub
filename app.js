@@ -6971,8 +6971,20 @@ const manualLabel = () => (form.pickedBy ? "Edit details" : "Can’t find it? Ad
 
 // Everything the form shows that depends on what has been typed or picked:
 // the cover column, the details toggle, the hint line and the Suggest button.
+// On a phone, once the details are open the cover sits beside Author and Pages instead of in a row of its own.
+// While a title is still being typed it stays below, where the "Is this the one?" prompt has room.
+const phone = matchMedia("(max-width: 560px)");
+function placeCover() {
+  const pick = $("cover-pick");
+  const beside = phone.matches && form.detailsOpen;
+  const home = beside ? document.querySelector(".book-fields-inner") : document.querySelector(".form-grid");
+  if (pick.parentElement === home) return;
+  if (beside) home.prepend(pick); else home.append(pick);
+}
+phone.addEventListener("change", placeCover);
 let wasIdle = true;
 function syncForm() {
+  placeCover();
   const bookForm = $("book-form");
   const editing = !!state.editingId;
   const title = form.title.value.trim();
@@ -7142,6 +7154,9 @@ function showCoverChoices() {
   } else {
     for (const a of ["role", "tabindex", "aria-haspopup", "aria-label"]) preview.removeAttribute(a);
   }
+  // An empty cover says it can be tapped: the five drawn ones are behind it.
+  const blank = preview.querySelector(":scope > span:only-child");
+  if (blank && options.length) blank.textContent = "Tap to choose a cover";
   const hint = $("cover-hint");
   hint.hidden = !options.length;
   hint.textContent = options.length ? `Tap the cover to choose another. ${options[0].url ? `${options.length} covers on Hardcover.` : `${options.length} drawn covers.`}` : "";
@@ -7212,7 +7227,7 @@ $("cover-viewer-form").addEventListener("submit", (e) => {
 });
 $("cover-viewer").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close("cancel"); });
 // Tapping the cover itself does the same (the preview is replaced as the picture changes, so listen on its frame).
-$("cover-pick").addEventListener("click", (e) => { if ((e.target.closest("#cover-preview") || (!e.target.closest("button") && matchMedia("(max-width: 560px)").matches)) && $("cover-pick").classList.contains("choosable")) openCoverViewer(); });
+$("cover-pick").addEventListener("click", (e) => { if (e.target.closest("#cover-preview") && $("cover-pick").classList.contains("choosable")) openCoverViewer(); });
 $("cover-pick").addEventListener("keydown", (e) => {
   if ((e.key === "Enter" || e.key === " ") && e.target.id === "cover-preview" && $("cover-pick").classList.contains("choosable")) { e.preventDefault(); openCoverViewer(); }
 });
