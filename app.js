@@ -7905,7 +7905,11 @@ function cardMove(e) {
   // One to one up to the point that counts, then a growing resistance.
   const x = raw <= SWIPE_COMMIT ? raw : SWIPE_COMMIT + rubber(raw - SWIPE_COMMIT);
   g.node.style.translate = `${x}px 0`;
-  g.node.style.setProperty("--swipe", Math.min(1, x / SWIPE_COMMIT).toFixed(3));
+  // The bookmark grows and brightens with the pull. Set on the mark itself, so no other part of the card restyles.
+  const p = Math.min(1, x / SWIPE_COMMIT);
+  const mark = g.node.querySelector(".swipe-mark");
+  mark.style.opacity = Math.max(0, Math.min(1, p * 1.7 - 0.2)).toFixed(3);
+  mark.style.scale = (0.55 + 0.45 * p).toFixed(3);
   const dt = e.timeStamp - g.lastT;
   if (dt > 0) g.vx = 0.8 * g.vx + 0.2 * ((e.clientX - g.lastX) / dt);
   g.lastX = e.clientX; g.lastT = e.timeStamp;
@@ -7956,7 +7960,7 @@ function finishSwipe(g, commit) {
     node.classList.toggle("on-list", tbrHas(book));
     tbrFromCard(book);
   }
-  const done = () => { node.classList.remove("swiping", "released"); node.style.translate = ""; node.style.removeProperty("--swipe"); settling.delete(node); };
+  const done = () => { node.classList.remove("swiping", "released"); node.style.translate = ""; node.querySelector(".swipe-mark").removeAttribute("style"); settling.delete(node); };
   if (reduceMotion.matches || x < 1) { done(); return; }
   const anim = node.animate([{ translate: `${x}px 0` }, { translate: "0px 0" }], { duration: 420, easing: SETTLE_CARD });
   settling.set(node, anim);
@@ -8023,7 +8027,7 @@ function openCardMenu(node, book, at, { keyboard = false } = {}) {
   closeCardMenu({ instant: true });
   const items = cardMenuItems(book);
   const scrim = el("div", { class: "press-scrim" });
-  const menu = el("div", { class: "press-menu", role: "menu", "aria-label": `Options for ${book.title}` },
+  const menu = el("div", { class: "press-menu" + (keyboard ? " instant" : ""), role: "menu", "aria-label": `Options for ${book.title}` },
     ...items.map((it) => {
       const props = { class: "press-item" + (it.off ? " off" : ""), role: "menuitem", "data-key": `press-${it.key}`, tabindex: "-1" };
       const inner = [svgIcon(it.icon, 18, 1.7, "", 24), el("span", { text: it.label })];
@@ -8066,7 +8070,7 @@ function closeCardMenu({ instant = false, focus = false } = {}) {
   m.node.classList.remove("held");
   if (focus || m.keyboard) m.node.querySelector(".card-open")?.focus({ preventScroll: true });
   const gone = () => { m.menu.remove(); m.scrim.remove(); };
-  if (instant || reduceMotion.matches) { gone(); return; }
+  if (instant || m.keyboard || reduceMotion.matches) { gone(); return; }
   m.menu.classList.add("leaving");
   m.scrim.classList.add("leaving");
   m.menu.style.pointerEvents = "none";
