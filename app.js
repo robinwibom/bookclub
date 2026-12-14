@@ -6873,7 +6873,22 @@ function refreshStatus() {
   // The link tip is for the start; someone adding details by hand isn't pasting one.
   // A picked or typed book with no page count yet says what's missing, since Suggest stays off.
   const needsPages = !empty && form.detailsOpen && !form.linking && parsePages().missing;
-  $("title-status").textContent = statusText || (needsPages ? "Add the page count to continue." : empty && !form.detailsOpen ? "Tip: you can also paste a Goodreads or Hardcover link." : "");
+  // A book the club already has is said as soon as it can be told, before Suggest is pressed.
+  const dupe = statusText ? null : duplicateOnShelf();
+  const status = $("title-status");
+  status.textContent = statusText || (dupe ? `“${dupe.title}”${dupe.author ? ` by ${dupe.author}` : ""} is already ${where(dupe)}.` : needsPages ? "Add the page count to continue." : empty && !form.detailsOpen ? "Tip: you can also paste a Goodreads or Hardcover link." : "");
+  status.classList.toggle("dupe", !!dupe);
+}
+
+// The book on the club's shelf that this form is about to repeat: what is typed, or the
+// match the search is offering. Only for a new suggestion (an edit may keep its own title).
+function duplicateOnShelf() {
+  if (state.editingId) return null;
+  const title = form.title.value.trim();
+  if (!title || isLinkText(title)) return null;
+  const guesses = [{ title, author: form.author.value }];
+  if (form.match && !form.pickedBy) guesses.push({ title: form.match.title, author: form.match.author });
+  return state.books.find((b) => guesses.some((g) => sameBook(b, g))) || null;
 }
 
 function openForm(book = null, { fromScreen = false } = {}) {
@@ -6962,6 +6977,8 @@ function showCover(status, searching = false, instant = false) {
   $("cover-pick").classList.toggle("searching", searching);
   $("cover-status").textContent = status;
   showMatch();
+  // What the search offers can be a book the club already has.
+  refreshStatus();
 }
 
 // Offer the match: its cover and author tell books apart, and a yes picks it.
@@ -7336,7 +7353,7 @@ form.title.addEventListener("keydown", (e) => {
   else if (canSubmit()) $("book-form").requestSubmit();
 });
 form.pages.addEventListener("input", () => { $("f-pages-error").hidden = !parsePages().bad; syncForm(); });
-form.author.addEventListener("input", () => queueCoverLookup());
+form.author.addEventListener("input", () => { queueCoverLookup(); syncForm(); });
 form.title.addEventListener("change", () => queueCoverLookup(true));
 form.author.addEventListener("change", () => queueCoverLookup(true));
 form.hcRating.addEventListener("input", () => { $("f-hc-error").hidden = true; });

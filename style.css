@@ -355,6 +355,8 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 /* A quiet hint while the field is empty; then what a pasted link is doing, or why it couldn't. */
 .title-status { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-3); }
 .title-status:empty { display: none; }
+/* The book is already on the shelf: said plainly, not as an error. */
+.title-status.dupe { color: var(--ink); font-size: 13px; line-height: 18px; font-weight: 500; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 
 /* ---------- covers ---------- */
