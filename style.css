@@ -2657,33 +2657,11 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .past-cover .cover { transition: box-shadow 160ms var(--ease-out); }
 .past-cover:active { transform: scale(0.96); }
 .past-cover:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
-.past-grid:has(.picked) .past-cover:not(.picked) { opacity: 0.55; }
-.past-cover.picked .cover { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink-2), var(--shadow-cover); }
-.past-panel {
-  margin-top: 14px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line);
-  border-radius: var(--card-radius); box-shadow: var(--shadow-sm);
-}
-.past-panel[hidden] { display: none; }
-.past-info h3 { font-size: 17px; font-weight: var(--title-weight); line-height: 1.25; overflow-wrap: anywhere; }
-.past-info .author { font-size: 14px; }
-.past-taken { margin: 8px 0 0; font-size: 13px; color: var(--ink-3); }
-.past-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
-.past-actions .btn-primary:disabled { opacity: 0.45; cursor: default; }
-.past-actions .past-remove { color: var(--ink-3); }
 .pitch-field { margin-top: 16px; }
 
-/* Past suggestions: what a picked book shows. */
-.past-about { margin: 8px 0 0; font-size: 14px; line-height: 1.5; color: var(--ink-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
-.past-v-c .past-grid { flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity; margin: 0 -20px; padding: 4px 20px 10px; scrollbar-width: none; }
-.past-v-c .past-grid::-webkit-scrollbar { display: none; }
-.past-v-c .past-cover { flex: none; scroll-snap-align: start; }
-.past-hero { display: flex; gap: 16px; align-items: flex-start; }
-.past-hero > .cover { flex: none; }
-.past-hero-text { min-width: 0; flex: 1; }
-.past-hero-text .past-actions { flex-direction: column; align-items: stretch; }
+/* Past suggestions: the sheet's two buttons stack, and a note about a taken suggestion sits above them. */
 .past-sheet-actions { grid-template-columns: 1fr; }
-.past-sheet-actions .past-taken { margin: 0; }
+.past-taken { margin: 0; font-size: 13px; color: var(--ink-3); }
 .sheet-bring { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
 .sheet-bring:disabled { opacity: 0.4; cursor: default; }
 .sheet-remove-past { color: var(--ink-3); }
-.past-actions .past-taken { flex-basis: 100%; margin: 0; }

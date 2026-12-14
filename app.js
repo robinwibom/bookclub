@@ -914,7 +914,7 @@ function renderSheet() {
   // Your private status, as matching buttons: filled with a check when on,
   // outlined when off. "I've read it" toggles. The top 3 button leads to the
   // Top 3 screen, where the list is arranged and books are taken out.
-  const actions = book.status === "past" ? pastActions(book, !!mySuggestion(), { sheet: true }) : state.canWrite
+  const actions = book.status === "past" ? pastActions(book, !!mySuggestion()) : state.canWrite
     ? el("div", { class: "sheet-actions" },
         isMine(book) ? el("div", { class: "sheet-btn sheet-own" }, "Your suggestion") : el("button", {
           class: "sheet-btn sheet-star" + (rank ? " on" : ""), type: "button", "data-key": "sheet-rank",
@@ -1017,7 +1017,7 @@ function fitBrowseHeight() {
   if (browseNav.hidden) return;
   const keep = state.sheetId;
   let tallest = 0;
-  for (const id of boardOrder()) {
+  for (const id of browseOrder()) {
     state.sheetId = id;
     renderSheet();
     tallest = Math.max(tallest, sheetEl.offsetHeight);
@@ -1067,8 +1067,14 @@ function boardOrder() {
   return [...$("board").children].map((n) => n.dataset.id).filter((id) => open.has(id));
 }
 
+// What the sheet flips through: the suggestions in the board's order, or the past suggestions in the grid's.
+function browseOrder() {
+  const book = state.books.find((b) => b.id === state.sheetId);
+  return book?.status === "past" ? pastSuggestions().map((b) => b.id) : boardOrder();
+}
+
 function syncBrowse(book) {
-  const order = book.status === "suggested" ? boardOrder() : [];
+  const order = book.status === "suggested" || book.status === "past" ? browseOrder() : [];
   const i = order.indexOf(book.id);
   browseNav.hidden = i < 0 || order.length < 2;
   sheetEl.classList.toggle("browsing", !browseNav.hidden);
@@ -1173,7 +1179,7 @@ function resizeSheet(change) {
 
 function browseTo(dir, fromX = 0) {
   if (!canBrowse()) return false;
-  const order = boardOrder();
+  const order = browseOrder();
   const next = order[order.indexOf(state.sheetId) + dir];
   if (!next) return false;
   return slideSheetContent(dir, () => {
@@ -1219,7 +1225,7 @@ function browseKey(e, dir) {
       for (const a of body.getAnimations()) a.finish();
     }
     // Follows the finger, but less so where there's nothing to flip to.
-    const order = boardOrder();
+    const order = browseOrder();
     const edge = !order[order.indexOf(state.sheetId) + (dx < 0 ? 1 : -1)];
     drag.dx = edge ? Math.sign(dx) * Math.sqrt(Math.abs(dx)) * 3 : dx * 0.6;
     body.style.transform = `translateX(${drag.dx}px)`;
@@ -2887,95 +2893,42 @@ function chooseCard() {
 
 // Starting a book moves the other suggestions here (`supabase/2026-12-14-past-suggestions.sql`).
 // Anyone can bring one back: it becomes their own suggestion again, so it needs a free one.
-// Three ways to show a picked book, for trying out: a = details panel under the grid, b = the book's sheet, c = one row of covers with details always showing.
-const PAST_VARIANT = new URLSearchParams(location.search).get("past") || "a";
 let pastOpen = false;
-let pastPick = null; // the cover tapped: its title and what can be done with it show below the grid
 let pastSig = "";
 function renderPast() {
   const list = pastSuggestions();
-  const section = $("past-section");
-  section.hidden = list.length === 0;
-  if (!list.length) { pastSig = ""; pastPick = null; return; }
-  if (pastPick && !list.some((b) => b.id === pastPick)) pastPick = null;
-  if (PAST_VARIANT === "c" && !pastPick) pastPick = list[0].id;
-  $("past").className = `past-list past-v-${PAST_VARIANT}`;
+  $("past-section").hidden = list.length === 0;
+  if (!list.length) { pastSig = ""; return; }
   $("past-count").textContent = String(list.length);
   const toggle = $("past-toggle");
   toggle.textContent = pastOpen ? "Hide" : "Show";
   toggle.setAttribute("aria-expanded", String(pastOpen));
   $("past").hidden = !pastOpen;
-  // The covers are only rebuilt when something in them changed, so a redraw for another reason doesn't blink them.
-  const sig = JSON.stringify([list.map((b) => [b.id, b.title, b.author, b.pages, b.cover_url, canEdit(b)]), state.canWrite, !!mySuggestion()]);
-  if (sig !== pastSig) {
-    pastSig = sig;
-    $("past-grid").replaceChildren(...list.map(pastCover));
-  }
-  syncPastPick(false);
+  // The covers are only rebuilt when one changed, so a redraw for another reason doesn't blink them.
+  const sig = JSON.stringify(list.map((b) => [b.id, b.title, b.cover_url]));
+  if (sig === pastSig) return;
+  pastSig = sig;
+  $("past-grid").replaceChildren(...list.map((book) => el("button", {
+    class: "past-cover", type: "button", "data-id": book.id, "data-key": `open-${book.id}`,
+    "aria-label": book.title, "aria-haspopup": "dialog",
+    onclick: () => openSheet(book.id),
+  }, coverNode(book.cover_url, book.title, "cover cover-md", `past-${book.id}`))));
 }
 
-function pastCover(book) {
-  return el("button", {
-    class: "past-cover", type: "button", "data-id": book.id, "data-key": `past-${book.id}`,
-    "aria-pressed": "false", "aria-label": book.title,
-    onclick: () => pickPast(book.id),
-  }, coverNode(book.cover_url, book.title, "cover cover-md", `past-${book.id}`));
-}
-
-// Bring back is open to any member; Remove only to whoever suggested it first and to moderators and organisers.
-function pastActions(book, taken, { sheet = false } = {}) {
+// What the book's sheet offers for a past suggestion. Bring back is open to any member; Remove only to
+// whoever suggested it first and to moderators and organisers.
+function pastActions(book, taken) {
   if (!state.canWrite && !canEdit(book)) return null;
-  const after = sheet ? closeSheet : () => {};
-  return el("div", { class: sheet ? "sheet-actions past-sheet-actions" : "past-actions" },
+  return el("div", { class: "sheet-actions past-sheet-actions" },
     taken && state.canWrite ? el("p", { class: "past-taken", text: "You've already suggested a book. Remove it to bring this one back." }) : null,
     state.canWrite
-      ? el("button", { class: sheet ? "sheet-btn sheet-bring" : "btn btn-primary btn-sm", type: "button", "data-key": "past-bring", disabled: taken,
-          onclick: () => { after(); bringBack(book); } }, "Bring back as my suggestion")
+      ? el("button", { class: "sheet-btn sheet-bring", type: "button", "data-key": "past-bring", disabled: taken,
+          onclick: () => { closeSheet(); bringBack(book); } }, "Bring back as my suggestion")
       : null,
     canEdit(book)
-      ? el("button", { class: sheet ? "sheet-btn sheet-remove-past" : "btn btn-quiet btn-sm past-remove", type: "button", "data-key": "past-remove",
-          onclick: () => { after(); removeBook(book); } }, "Remove")
+      ? el("button", { class: "sheet-btn sheet-remove-past", type: "button", "data-key": "past-remove",
+          onclick: () => { closeSheet(); removeBook(book); } }, "Remove")
       : null);
-}
-
-function pickPast(id) {
-  if (PAST_VARIANT === "b") { openSheet(id); return; }
-  pastPick = PAST_VARIANT === "c" ? id : pastPick === id ? null : id;
-  syncPastPick(true);
-}
-
-// Marks the tapped cover and fills the panel under the grid: what the book is, and what to do with it.
-// Bring back is open to any member; Remove only to whoever suggested it first and to moderators and organisers.
-function syncPastPick(animate) {
-  for (const node of $("past-grid").children) {
-    const on = node.dataset.id === pastPick;
-    node.classList.toggle("picked", on);
-    node.setAttribute("aria-pressed", String(on));
-  }
-  const panel = $("past-panel");
-  const book = PAST_VARIANT !== "b" && pastPick && state.books.find((b) => b.id === pastPick);
-  panel.hidden = !book;
-  if (!book) { panel.dataset.id = ""; return; }
-  const taken = !!mySuggestion();
-  const pages = pagesText(book.pages);
-  const sig = JSON.stringify([book.id, book.title, book.author, book.pages, book.description, book.cover_url, taken, state.canWrite, canEdit(book)]);
-  if (panel.dataset.sig === sig && !panel.hidden && panel.childElementCount) return;
-  const changed = panel.dataset.id !== book.id;
-  panel.dataset.sig = sig;
-  panel.dataset.id = book.id;
-  const info = el("div", { class: "past-info" },
-    el("h3", { text: book.title }),
-    book.author || pages ? el("p", { class: "author" }, book.author || null, book.author && pages ? " · " : null, pages || null) : null,
-    book.description ? el("p", { class: "past-about", text: book.description }) : null);
-  const actions = pastActions(book, taken);
-  // replaceChildren would print a null child as the word "null", so empty parts are dropped first.
-  panel.replaceChildren(...(PAST_VARIANT === "c"
-    ? [el("div", { class: "past-hero" }, coverNode(book.cover_url, book.title, "cover cover-lg", `past-hero-${book.id}`), el("div", { class: "past-hero-text" }, info, actions))]
-    : [info, actions]).filter(Boolean));
-  // A new pick eases in from just above, where the covers are; staying on the same book redraws quietly.
-  if (animate && changed && !reduceMotion.matches) {
-    panel.animate({ opacity: [0, 1], transform: ["translateY(-4px)", "none"] }, { duration: 160, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
-  }
 }
 
 $("past-toggle").addEventListener("click", () => {
