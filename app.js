@@ -4393,8 +4393,10 @@ else addEventListener("scroll", () => { clearTimeout(settleTimer); if (!glide) s
 /* A calm give at the top of a club ------------------------------------------------
    The whole page gives: the banner stretches from its top edge and the title and cards ride
    down with it. Your finger, wheel or trackpad past the top does it 1:1 with rising resistance,
-   and a fling that arrives at the top does it by itself, more the faster it was going. It never
-   overshoots: it grows and eases back, once. Reduced motion turns it off. */
+   and a fling that arrives at the top does it by itself, more the faster it was going. Only a
+   finger is 1:1; everything else (wheel notches, a fling, letting go) is one critically damped
+   spring that keeps the speed it has, so nothing starts or turns with a snap. It never overshoots
+   its goal: it grows and eases back, once. Reduced motion turns it off. */
 const GIVE = {
   max: 24,         // px the page can give at most
   hardness: 0.55,  // the rubber band's constant for a pull: lower is stiffer
@@ -4402,28 +4404,30 @@ const GIVE = {
   leak: 0.18,      // s: wheel pull relaxes this fast unless more wheel arrives
   flingFrom: 300,  // px/s: a fling arriving slower than this just stops
   flingScale: 2200,// px/s: a fling this far above flingFrom gets 63% of max
-  rise: 130,       // ms: a fling's stretch grows over this, easing out
-  fall: 520,       // ms: and eases back over this, easing in and out
-  release: 260,    // ms: letting go of a pull eases back over this, easing out
+  follow: 26,      // 1/s: how fast a wheel notch's stretch grows towards its goal (a spring's rate: about 0.15 s)
+  rise: 16,        // 1/s: how fast a fling's stretch grows (gentler than a notch; about 0.2 s to its peak)
+  hold: 140,       // ms: a fling pushes towards its peak this long, then lets go
+  push: 1.36,      // a fling pushes towards this many times its peak, so letting go lands on the peak
+  home: 14,        // 1/s: easing back after letting go of a pull (about 0.35 s)
+  fall: 11,        // 1/s: easing back after a fling's peak (a little softer)
 };
 const giveEls = [byId("club-banner"), clubHead.querySelector(".club-hero-inner"), byId("club-main")];
 let giveRaw = 0, giveLeaky = false, giveHeld = false;   // a pull in progress: input before the rubber band
-let giveShown = 0, giveFrom = 0, giveFromAt = -1;       // what is shown, px; an easing back from giveFrom since giveFromAt
+let giveShown = 0, giveVel = 0;                         // what is shown, px, and how fast it is moving, px/s
 let giveHit = 0, giveHitAt = -1;                        // a fling's stretch: its height and when it arrived
 let giveFrame = 0, giveLast = 0, giveTimer = 0, giveApplied = -1;
 // Not while a sheet or dialog is open: it holds the finger, and the page behind stays still.
 const giveOn = () => !clubHead.hidden && !reduceMotion.matches && !document.querySelector("dialog[open]");
 const giveBand = (x) => GIVE.max * (1 - 1 / (x * GIVE.hardness / GIVE.max + 1));
 const giveUnband = (p) => (GIVE.max / GIVE.hardness) * (1 / (1 - Math.min(p, GIVE.max * 0.99) / GIVE.max) - 1);
-const giveOut = (u) => 1 - (1 - u) ** 3;
 function requestGive() { if (!giveFrame) giveFrame = requestAnimationFrame(giveTick); }
 function giveLetGo(now = performance.now()) {
   if (!giveHeld) return;
-  giveHeld = false; giveRaw = 0; giveFrom = giveShown; giveFromAt = now;
+  giveHeld = false; giveRaw = 0;                        // the spring takes over with the speed it had
   clearTimeout(giveTimer); requestGive();
 }
 function giveGrab() {                                   // a hand takes over from whatever was moving
-  giveRaw = giveUnband(giveShown); giveHeld = true; giveFromAt = -1; giveHitAt = -1;
+  giveRaw = giveUnband(giveShown); giveHeld = true; giveHitAt = -1;
 }
 function givePaint(px, native) {
   const key = px + native;
@@ -4441,23 +4445,27 @@ function giveTick(now) {
   giveFrame = 0;
   const dt = giveLast ? Math.min(0.032, (now - giveLast) / 1000) : 1 / 60;
   giveLast = now;
+  let goal = 0, rate = GIVE.home;                       // letting go: back to rest
+  if (giveHeld && (scrollY >= 1 || !giveOn())) giveLetGo(now);
   if (giveHeld) {
-    if (scrollY >= 1 || !giveOn()) giveLetGo(now);
-    else { if (giveLeaky) giveRaw *= Math.exp(-dt / GIVE.leak); giveShown = giveBand(giveRaw); }
+    if (giveLeaky) giveRaw *= Math.exp(-dt / GIVE.leak);
+    goal = giveBand(giveRaw); rate = GIVE.follow;       // a wheel gives in notches: the spring eases towards each
+    if (!giveLeaky) {                                   // a finger is 1:1; the spring only learns how fast it is going
+      giveVel += ((goal - giveShown) / dt - giveVel) * 0.5; giveShown = goal; rate = 0;
+    }
+  } else if (giveHitAt >= 0) {                          // a fling: push towards its peak for a moment, then let go
+    const pushing = now - giveHitAt < GIVE.hold;
+    goal = pushing ? giveHit * GIVE.push : 0; rate = pushing ? GIVE.rise : GIVE.fall;
+    if (!pushing && giveShown < 0.05 && Math.abs(giveVel) < 2) giveHitAt = -1;
   }
-  if (!giveHeld && giveFromAt >= 0) {                   // easing back from a pull: fast at first, then settling
-    const u = Math.min(1, (now - giveFromAt) / GIVE.release);
-    giveShown = giveFrom * (1 - giveOut(u));
-    if (u >= 1) { giveShown = 0; giveFromAt = -1; }
-  }
-  if (!giveHeld && giveHitAt >= 0) {                    // a fling's stretch: out and back, one smooth hump
-    const ms = now - giveHitAt;
-    giveShown = ms < GIVE.rise ? giveHit * giveOut(ms / GIVE.rise)
-      : giveHit * (1 + Math.cos(Math.PI * Math.min(1, (ms - GIVE.rise) / GIVE.fall))) / 2;
-    if (ms >= GIVE.rise + GIVE.fall) { giveShown = 0; giveHitAt = -1; }
+  if (rate) {                                           // one critically damped spring, exact for any frame time
+    const e = giveShown - goal, k = Math.exp(-rate * dt), c = giveVel + rate * e;
+    giveShown = goal + (e + c * dt) * k; giveVel = (giveVel - rate * c * dt) * k;
+    if (!giveHeld && giveHitAt < 0 && giveShown < 0.05 && Math.abs(giveVel) < 2) giveShown = giveVel = 0;
+    else if (giveShown < 0) giveShown = giveVel = 0;
   }
   givePaint(giveShown, scrollY < 0 ? -scrollY : 0);
-  if (giveHeld || giveFromAt >= 0 || giveHitAt >= 0 || scrollY < 0) requestGive(); else giveLast = 0;
+  if (giveHeld || giveShown > 0 || giveVel > 0 || giveHitAt >= 0 || scrollY < 0) requestGive(); else giveLast = 0;
 }
 // Wheel and trackpad: only when already at the top and heading up.
 addEventListener("wheel", (e) => {
@@ -4496,7 +4504,7 @@ addEventListener("scroll", () => {
   const smooth = dtMs > 0 && dtMs < 64 && Math.abs(dy) < 200;
   if (y < 1 && giveLastY >= 1 && giveRun >= 3 && giveSpeed > GIVE.flingFrom && !fingers && !giveHeld && !glide && giveOn()) {
     giveHit = GIVE.max * (1 - Math.exp(-(giveSpeed - GIVE.flingFrom) / GIVE.flingScale));
-    giveHitAt = now; giveFromAt = -1; requestGive();
+    giveHitAt = now; requestGive();
   }
   giveRun = dy > 0 && smooth ? giveRun + 1 : 0;
   giveSpeed = smooth && dy > 0 ? giveSpeed * 0.4 + (dy / dtMs * 1000) * 0.6 : 0;   // smoothed over a few frames
