@@ -1,6 +1,6 @@
 import { createClient } from "./vendor/supabase.js?v=2.120.0";
 import { CONFIG } from "./config.js";
-import { meetFrom, meetRange, meetingEvent, icsFile } from "./ics.js?v=20261214-1730";
+import { meetFrom, meetRange, meetingEvent, icsFile } from "./ics.js?v=20261214-1830";
 
 const TOP = 3;
 const byId = (id) => document.getElementById(id);
@@ -1638,7 +1638,23 @@ function saveCalendar(btn, say, items, name) {
   btn.style.minWidth = `${btn.offsetWidth}px`;
   btn.replaceChildren(checkIcon(), "Added");
   say.textContent = "Calendar file ready";
-  setTimeout(() => { btn.replaceChildren(...was); btn.style.minWidth = ""; say.textContent = ""; calBusy = false; }, 2000);
+  setTimeout(() => {
+    btn.replaceChildren(...was); btn.style.minWidth = ""; say.textContent = ""; calBusy = false;
+    // A person who just added a meeting by hand is the one who may want them all added for them.
+    if (!subNudgeDone()) { subNudge = true; btn.closest(".mt-hero")?.append(subscribeNudge()); }
+  }, 2000);
+}
+
+// After adding a meeting to the calendar, offer the subscription once. It is a one-time choice, so
+// there is no standing button for it: the prompt stays until it is answered, either way, and never
+// comes back after that. The club menu and Profile keep a row for anyone who looks for it.
+let subNudge = false;
+const SUB_NUDGE_KEY = "nr-sub-prompt";
+const subNudgeDone = () => { try { return localStorage.getItem(SUB_NUDGE_KEY) === "done"; } catch { return false; } };
+function endSubNudge() {
+  subNudge = false;
+  try { localStorage.setItem(SUB_NUDGE_KEY, "done"); } catch { /* private mode: it just asks again next time */ }
+  document.querySelectorAll(".mt-subnudge").forEach((n) => n.remove());
 }
 /* ---------- the meeting screen ---------- */
 
@@ -2032,11 +2048,13 @@ function calendarButton(m, sel, list, book) {
   return el("div", { class: "mt-cal" }, btn, menu, say);
 }
 
-// Under Add to calendar: the way to a calendar that follows every meeting by itself.
-function subscribeButton() {
-  const btn = el("button", { class: "mt-calbtn mt-subbtn", type: "button", "data-key": "meet-subscribe", "aria-haspopup": "dialog", onclick: () => openSubscribe(btn) },
-    svgIcon(ICONS.sync, 18, 1.4), "Subscribe to all meetings");
-  return el("div", { class: "mt-cal mt-sub-row" }, btn);
+// The prompt under Add to calendar, once a meeting has been added.
+function subscribeNudge() {
+  const go = el("button", { class: "mt-btn pri", type: "button", "data-key": "meet-subscribe", "aria-haspopup": "dialog", onclick: () => { endSubNudge(); openSubscribe(); } }, "Subscribe to all meetings");
+  const no = el("button", { class: "mt-btn quiet", type: "button", "data-key": "meet-subscribe-no", onclick: endSubNudge }, "Not now");
+  return el("div", { class: "mt-subnudge", role: "group", "aria-label": "Subscribe to all meetings" },
+    el("p", { text: "Want every meeting in your calendar, kept up to date?" }),
+    el("div", { class: "mt-subnudge-btns" }, go, no));
 }
 
 function renderMeeting() {
@@ -2089,7 +2107,7 @@ function renderMeeting() {
       el("h1", { id: "meeting-title", class: "mt-date" }, meetDate.format(when), el("span", { class: "mt-time", text: ` · ${meetTime.format(when)}` })),
       sub,
       calendarButton(m, sel, list, book),
-      subscribeButton()),
+      subNudge && !subNudgeDone() && daysUntil(m.meets_at) >= 0 ? subscribeNudge() : null),
     ...(today ? [liveEntry(m)] : askBlocks(m, today, past, plan)),
     sel === at ? rsvpRow(m) : null,
     plan && at < 0 && sel === list.length - 1 ? el("div", { class: "mt-offer" }, meetOffer(book)) : null);
@@ -7401,6 +7419,7 @@ async function loadSubLink(again = false) {
 
 function openSubscribe(from) {
   if (!state.account) return;
+  if (subNudge) endSubNudge();
   clearTimeout(subCloseTimer);
   subFrom = from || null;
   subArmed = false;
