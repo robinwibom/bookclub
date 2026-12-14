@@ -1971,6 +1971,23 @@ html.theme-fade::view-transition-new(root) {
 .mt-rsvp .rsvp-btn[aria-pressed="true"] { background: var(--m-gold-faint); border-color: var(--m-gold); color: var(--m-ink); }
 @media (hover: hover) and (pointer: fine) { .mt-rsvp .rsvp-btn[aria-pressed="false"]:hover { border-color: var(--m-edge-2); } }
 .mt-rsvp .rsvp-counts { color: var(--m-ink-3); }
+/* After answering the buttons fold into one line: what you said, and Change. Then the counts, and who. */
+.rsvp-answer { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.rsvp-said { margin: 0; font-size: 18px; font-weight: 600; color: var(--m-head); }
+.rsvp-change { flex: none; }
+.rsvp-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mt-rsvp .rsvp-summary .rsvp-counts { min-height: 0; }
+.rsvp-whobtn {
+  flex: none; min-height: 44px; margin: 0 -8px 0 0; padding: 0 8px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+  color: var(--m-ink-2); background: none; border: 0; border-radius: 8px; text-decoration: underline; text-underline-offset: 3px;
+  transition: color 150ms ease;
+}
+.rsvp-whobtn:focus-visible { outline: 2px solid var(--m-gold); outline-offset: 0; }
+@media (hover: hover) and (pointer: fine) { .rsvp-whobtn:hover { color: var(--m-head); } }
+.rsvp-people { display: flex; flex-direction: column; gap: 14px; padding: 4px 0 4px; }
+.rsvp-group-label { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--m-ink-3); }
+.rsvp-group-names { margin: 4px 0 0; color: var(--m-ink); overflow-wrap: anywhere; }
+.rsvp-loading { margin: 0; font-size: 14px; color: var(--m-ink-3); }
 
 /* After the last meeting, a moderator gets the next one ready to plan. */
 .mt-offer { padding: 12px 16px 0; }

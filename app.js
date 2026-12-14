@@ -1472,7 +1472,8 @@ function meetStripSub(m, i, list) {
   const range = meetRange(m, i, list);
   const parts = [d === 0 ? null : d === 1 ? "Tomorrow" : `In ${d} days`];
   parts.push(parts[0] ? range[0].toLowerCase() + range.slice(1) : range);
-  if (hasRsvp(m) && m.going > 0) parts.push(`${m.going} coming`);
+  // The count waits until you have answered, so it can't sway you.
+  if (hasRsvp(m) && m.going > 0 && (m.rsvp != null || !state.member)) parts.push(`${m.going} coming`);
   return parts.filter(Boolean).join(" · ");
 }
 function meetStrip(book) {
@@ -1587,25 +1588,88 @@ const hasRsvp = (m) => typeof m.going === "number";
 const rsvpCounts = (m) => [m.going > 0 ? `${m.going} coming` : null,
   m.cant > 0 ? `${m.cant} ${daysUntil(m.meets_at) === 0 ? "couldn't" : "can't"} make it` : null].filter(Boolean).join(" · ");
 
+// The names behind the counts, for club members: loaded the first time they are wanted and kept for the
+// visit. Says null while loading and false when the database can't tell (before its function exists).
+const rsvpNames = new Map(); // meeting id -> [{ name, going, mine }]
+function ensureRsvpNames(m, done) {
+  if (rsvpNames.has(m.id)) return rsvpNames.get(m.id);
+  rsvpNames.set(m.id, null);
+  db.rpc("session_rsvp_names", { p_session: m.id }).then(({ data, error }) => {
+    rsvpNames.set(m.id, error ? false : data || []);
+    done();
+  });
+  return null;
+}
+
+// What each meeting's Can you come? is showing: whether the person is changing their answer, and whether
+// the names are open. Kept apart from the row so a live update that redraws the screen doesn't close them.
+const rsvpUi = new Map();
+
+// Can you come? The counts stay out of sight until you have answered, so they can't sway the answer. Then the
+// buttons fold into one line ("You're going", Change) with the counts and, on request, who is behind them.
 function rsvpRow(m) {
   if (!hasRsvp(m) || !state.member || daysUntil(m.meets_at) < 0) return null;
+  const ui = rsvpUi.get(m.id) || rsvpUi.set(m.id, { changing: false, who: false }).get(m.id);
   // Going is the answer most people give, so it sits on the right, under the thumb.
   const choices = [[false, "Can't make it"], [true, "Going"]];
-  const counts = el("p", { class: "rsvp-counts", "aria-live": "polite" });
-  const buttons = choices.map(([going, label]) => el("button", {
+  const box = el("div", { class: "rsvp mt-rsvp", role: "group", "aria-label": "Can you come?" });
+  const cant = daysUntil(m.meets_at) === 0 ? "Couldn't make it" : "Can't make it";
+
+  const pick = (going) => {
+    if (m.rsvp === going) { ui.changing = false; draw(true, "rsvp-change"); return; }
+    ui.changing = false;
+    // The names are out of date the moment an answer changes.
+    rsvpNames.delete(m.id);
+    answerRsvp(m, going, () => draw(true, "rsvp-change"));
+  };
+  const buttons = () => el("div", { class: "rsvp-btns" }, ...choices.map(([going, label]) => el("button", {
     class: "rsvp-btn", type: "button", "data-key": `rsvp-${going ? "yes" : "no"}`, text: label,
-    onclick: () => answerRsvp(m, m.rsvp === going ? null : going, sync),
-  }));
-  // Draws the answer and counts in place, so the buttons (and focus) stay put.
-  function sync() {
-    choices.forEach(([going], i) => buttons[i].setAttribute("aria-pressed", String(m.rsvp === going)));
-    counts.textContent = rsvpCounts(m);
+    "aria-pressed": String(m.rsvp === going), onclick: () => pick(going),
+  })));
+
+  const people = () => {
+    const list = ensureRsvpNames(m, () => { if (box.isConnected) draw(false); });
+    if (list === null) return el("p", { class: "rsvp-loading", text: "Loading…" });
+    if (list === false) return el("p", { class: "rsvp-loading", text: "Couldn't load the names." });
+    const group = (label, rows) => rows.length ? el("div", { class: "rsvp-group" },
+      el("p", { class: "rsvp-group-label", text: `${label} · ${rows.length}` }),
+      el("p", { class: "rsvp-group-names", text: rows.map((p) => (p.mine ? "You" : p.name)).join(", ") })) : null;
+    const going = list.filter((p) => p.going), no = list.filter((p) => !p.going);
+    return going.length || no.length ? el("div", { class: "rsvp-people" }, group("Going", going), group(cant, no))
+      : el("p", { class: "rsvp-loading", text: "No one has said yet." });
+  };
+
+  function content() {
+    if (m.rsvp == null || ui.changing) {
+      return [el("p", { class: "rsvp-label", text: "Can you come?" }), buttons()];
+    }
+    const counts = rsvpCounts(m);
+    const toggle = el("button", { class: "rsvp-whobtn", type: "button", "data-key": "rsvp-who", "aria-expanded": String(ui.who),
+      onclick: () => { ui.who = !ui.who; draw(true, "rsvp-who"); } }, ui.who ? "Hide who" : "See who");
+    return [
+      el("div", { class: "rsvp-answer" },
+        el("p", { class: "rsvp-said", "aria-live": "polite", text: m.rsvp ? "You're going" : "You can't make it" }),
+        mtButton("Change", { cls: "quiet rsvp-change", key: "rsvp-change", onclick: () => { ui.changing = true; draw(true, "rsvp-yes"); } })),
+      el("div", { class: "rsvp-summary" }, el("p", { class: "rsvp-counts", text: counts || "No one else has said yet." }), toggle),
+      ui.who ? people() : null,
+    ];
   }
-  sync();
-  return el("div", { class: "rsvp mt-rsvp", role: "group", "aria-label": "Can you come?" },
-    el("p", { class: "rsvp-label", text: "Can you come?" }),
-    el("div", { class: "rsvp-btns" }, ...buttons),
-    counts);
+
+  // Draws in place. The row's height follows the content, so what is below it glides instead of jumping.
+  function draw(animate, focusKey) {
+    const from = box.offsetHeight;
+    box.replaceChildren(...content().filter(Boolean));
+    if (focusKey) box.querySelector(`[data-key="${focusKey}"]`)?.focus({ preventScroll: true });
+    const to = box.offsetHeight;
+    if (!animate || reduceMotion.matches || !from || Math.abs(to - from) < 2) return;
+    box.style.overflow = "hidden";
+    const grow = box.animate({ height: [`${from}px`, `${to}px`] }, { duration: 220, easing: MEET_EASE });
+    grow.addEventListener("finish", () => { box.style.overflow = ""; });
+    grow.addEventListener("cancel", () => { box.style.overflow = ""; });
+    for (const n of box.children) n.animate({ opacity: [0, 1] }, { duration: 180, easing: "ease-out" });
+  }
+  draw(false);
+  return box;
 }
 
 // Optimistic: the answer and counts change at once, and go back if saving fails.
@@ -1622,7 +1686,7 @@ async function answerRsvp(m, next, sync) {
   };
   apply(prev, next);
   const { error } = await db.rpc("set_rsvp", { p_session: m.id, p_going: next });
-  if (error && m.rsvp === next) { apply(next, prev); toast("Couldn't save that. Try again."); }
+  if (error && m.rsvp === next) { rsvpNames.delete(m.id); apply(next, prev); toast("Couldn't save that. Try again."); }
 }
 
 
@@ -2143,7 +2207,6 @@ function restoreFocus(key) {
 // On the day the meeting gets a screen of its own: what it is about (the task,
 // or the quotes) and who is coming.
 let meetLive = false;
-const rsvpNames = new Map(); // meeting id -> [{ name, going, mine }], loaded when tonight's meeting opens
 function openLiveMeeting(on) {
   meetLive = on;
   renderMeeting();
@@ -2166,15 +2229,8 @@ const firstName = (name) => name.trim().split(/\s+/)[0];
 
 function renderLiveMeeting(book, list, sel, plan, m) {
   const when = new Date(m.meets_at);
-  let people = rsvpNames.get(m.id);
-  if (people === undefined) {
-    rsvpNames.set(m.id, null);
-    db.rpc("session_rsvp_names", { p_session: m.id }).then(({ data, error }) => {
-      // Before the function is in the database, the list falls back to the counts.
-      rsvpNames.set(m.id, error ? false : data || []);
-      renderMeeting();
-    });
-  }
+  // Before the function is in the database, the list falls back to the counts.
+  const people = ensureRsvpNames(m, renderMeeting);
   const back = el("button", { class: "mt-back", type: "button", "data-key": "live-back", onclick: () => openLiveMeeting(false) },
     svgIcon(ICONS.back, 16, 1.7), el("span", { text: meetDate.format(when) }));
 
