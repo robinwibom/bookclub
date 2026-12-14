@@ -1318,9 +1318,10 @@ function readingFor(startedAt) {
   return `${Math.floor(days / 7)} weeks`;
 }
 
-// The sheet for the book being read asks one thing: done with it? Finished it
-// is held, not tapped, so a stray tap can't move the book and no confirm
-// dialog is needed. Letting go early snaps the fill back.
+// The book screen's finish button is held, not tapped, so a stray tap can't
+// move the book and no confirm dialog is needed. Letting go early snaps the
+// fill back. The one exception: meetings still ahead are cancelled, so the full
+// hold asks before it counts.
 const FINISH_HOLD_MS = 1200;
 let finishTimer = null;
 let finishDone = false;
@@ -1341,17 +1342,24 @@ function finishHold(book, onDone) {
   const start = () => {
     if (finishTimer || finishDone) return;
     hold.classList.add("pressing");
-    finishTimer = setTimeout(() => {
+    finishTimer = setTimeout(async () => {
       finishTimer = null;
       finishDone = true;
       hold.classList.remove("pressing");
       hold.classList.add("done");
+      const ahead = meetingsAhead();
+      // The fill stays full behind the question. Saying no lets it drain and the hold start over.
+      if (ahead.length && !(await confirmCancelMeetings(book, ahead))) {
+        finishDone = false;
+        hold.classList.remove("done");
+        return;
+      }
       fillLabel.textContent = "Moved to Read";
       hint.classList.remove("nudge");
       hint.textContent = "";
       setTimeout(() => {
         onDone();
-        finishReading(book, { confirmed: true });
+        finishReading(book, { confirmed: true, cancelMeetings: ahead.length > 0 });
       }, reduceMotion.matches ? 300 : 700);
     }, FINISH_HOLD_MS);
   };
@@ -1430,7 +1438,11 @@ function meetRange(m, i, list) {
 }
 // The meeting to read for: the first one that isn't over (today still counts).
 const nextMeetingIndex = () => state.meetings.findIndex((m) => daysUntil(m.meets_at) >= 0);
-const askIsMine = (m) => m.ask === "task" && state.member && m.ask_member === state.member.id;
+// A meeting's tasks, in the order they were planned. One is for a member, or for everyone (no member_id).
+const meetTasks = (m) => m.tasks || [];
+const taskForMe = (t) => !t.member_id || (!!state.member && t.member_id === state.member.id);
+const taskIsMine = (t) => !!t.member_id && !!state.member && t.member_id === state.member.id;
+const taskWho = (t) => (!t.member_id ? "Everyone" : taskIsMine(t) ? "You" : t.name || "Someone");
 
 function meetDetail(d) {
   return [d.meets_at ? meetDate.format(new Date(d.meets_at)) : null,
@@ -1450,19 +1462,6 @@ function quoteIcon(closing = false) {
   }
   return svg;
 }
-function personIcon() {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("class", "meet-icon");
-  svg.setAttribute("viewBox", "0 0 16 16");
-  svg.setAttribute("aria-hidden", "true");
-  for (const d of ["M8 7.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z", "M3 13.5c.6-2.4 2.6-4 5-4s4.4 1.6 5 4"]) {
-    const p = document.createElementNS(SVG_NS, "path");
-    p.setAttribute("d", d);
-    svg.append(p);
-  }
-  return svg;
-}
-
 // The Reading now card's way into the meeting screen: a date tile, when it is,
 // and what to read. A moderator with nothing planned is offered the first
 // meeting; a reader with none sees no strip.
@@ -1551,7 +1550,7 @@ function meetOffer(book) {
     msg.textContent = "";
     const { error } = await db.rpc("save_session", {
       p_session: null, p_book: book.id, p_meets_at: o.when.toISOString(), p_unit: o.unit,
-      p_from: o.from, p_to: o.to, p_ask: "none", p_ask_member: null, p_ask_text: null,
+      p_from: o.from, p_to: o.to, p_quote: false, p_tasks: [],
     });
     if (error) {
       go.disabled = false;
@@ -1584,11 +1583,14 @@ const MEET_EASE = "cubic-bezier(0.33, 0, 0.2, 1)";
 // Only once the database sends counts (before the migration m.going is missing)
 // and until the meeting day is over.
 const hasRsvp = (m) => typeof m.going === "number";
-const rsvpCounts = (m) => [m.going > 0 ? `${m.going} coming` : null, m.cant > 0 ? `${m.cant} can't make it` : null].filter(Boolean).join(" · ");
+// On the day it is said as it will be remembered: "couldn't make it".
+const rsvpCounts = (m) => [m.going > 0 ? `${m.going} coming` : null,
+  m.cant > 0 ? `${m.cant} ${daysUntil(m.meets_at) === 0 ? "couldn't" : "can't"} make it` : null].filter(Boolean).join(" · ");
 
 function rsvpRow(m) {
   if (!hasRsvp(m) || !state.member || daysUntil(m.meets_at) < 0) return null;
-  const choices = [[true, "Going"], [false, "Can't make it"]];
+  // Going is the answer most people give, so it sits on the right, under the thumb.
+  const choices = [[false, "Can't make it"], [true, "Going"]];
   const counts = el("p", { class: "rsvp-counts", "aria-live": "polite" });
   const buttons = choices.map(([going, label]) => el("button", {
     class: "rsvp-btn", type: "button", "data-key": `rsvp-${going ? "yes" : "no"}`, text: label,
@@ -1626,7 +1628,7 @@ async function answerRsvp(m, next, sync) {
 
 // Add to calendar: the coming meetings as an .ics file, built in the browser.
 // The UID is the meeting's id, so importing again updates instead of doubling.
-// Nothing here names a member: the ask is "Bring a quote" or the task's own text.
+// Nothing here names a member: the ask is "Bring a quote", then each task's own text.
 const icsText = (s) => String(s).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 const icsStamp = (d) => d.toISOString().replace(/[-:]|\.\d{3}/g, "");
 // Lines are folded at 75 octets (not characters), never in the middle of a character.
@@ -1652,7 +1654,7 @@ function icsFile(items) {
     const start = new Date(m.meets_at);
     const range = meetRange(m, i, list).replace("–", "-");
     const title = current()?.title || "Book club";
-    const ask = m.ask === "quote" ? "Bring a quote" : m.ask === "task" ? m.ask_text : "";
+    const ask = [m.ask === "quote" ? "Bring a quote" : "", ...meetTasks(m).map((t) => t.text)].filter(Boolean).join("\n");
     lines.push("BEGIN:VEVENT", `UID:meeting-${m.id}@next-read`, `DTSTAMP:${icsStamp(new Date())}`,
       `DTSTART:${icsStamp(start)}`, `DTEND:${icsStamp(new Date(start.getTime() + 2 * 3600000))}`,
       `SUMMARY:${icsText(`${title}: ${range[0].toLowerCase()}${range.slice(1)}`)}`,
@@ -1911,8 +1913,7 @@ function renderBookScreen() {
   }
 
   const finish = isModerator() && state.canWrite
-    ? el("section", { class: "bk-finish", "aria-labelledby": "bk-finish-label" },
-        el("h2", { class: "mt-label", id: "bk-finish-label", text: "Done with it?" }),
+    ? el("section", { class: "bk-finish", "aria-label": "Finish the book" },
         finishHold(book, closeBookScreen),
         // Picked by mistake, or the club changed its mind: a quiet way out, kept apart from the hold.
         mtButton("Move back to suggestions", { cls: "quiet bk-unstart", key: "book-unstart", onclick: () => unstartReading(book) }))
@@ -2152,8 +2153,10 @@ function openLiveMeeting(on) {
   meetingBody.querySelector(`[data-key="${on ? "live-back" : "meet-live"}"]`)?.focus({ preventScroll: true });
 }
 function liveEntry(m) {
-  const what = m.ask === "quote" ? (m.shown ? "The quotes are out" : "Quotes, hidden until the meeting")
-    : m.ask === "task" ? `${askIsMine(m) ? "Your" : `${m.ask_name}'s`} task` : "Just the reading";
+  const tasks = meetTasks(m);
+  const task = tasks.length > 1 ? `${tasks.length} tasks`
+    : tasks.length ? (taskIsMine(tasks[0]) ? "Your task" : !tasks[0].member_id ? "A task for everyone" : `${tasks[0].name}'s task`) : null;
+  const what = [m.ask === "quote" ? (m.shown ? "The quotes are out" : "Quotes, hidden until the meeting") : null, task].filter(Boolean).join(" · ") || "Just the reading";
   return el("button", { class: "mt-live-entry", type: "button", "data-key": "meet-live", onclick: () => openLiveMeeting(true) },
     el("span", { class: "mt-live-entry-text" }, el("b", { text: "Tonight's meeting" }), el("span", { text: what })),
     svgIcon("M6 3.5L10.5 8 6 12.5", 20, 1.8));
@@ -2184,52 +2187,59 @@ function renderLiveMeeting(book, list, sel, plan, m) {
     who = el("section", { class: "mt-who", "aria-labelledby": "mt-who-label" },
       el("h2", { class: "mt-label", id: "mt-who-label", text: going.length ? `Here tonight · ${going.length}` : "Here tonight" }),
       going.length ? el("ul", { class: "mt-faces" }, ...going.map(face)) : el("p", { class: "mt-hint", text: "No one has said yet." }),
-      cant.length ? el("p", { class: "mt-cant", text: `Can't make it: ${cant.map((p) => (p.mine ? "you" : firstName(p.name))).join(", ")}` }) : null);
+      cant.length ? el("p", { class: "mt-cant", text: `Couldn't make it: ${cant.map((p) => (p.mine ? "you" : firstName(p.name))).join(", ")}` }) : null);
   } else if (people === false && hasRsvp(m)) {
     who = el("section", { class: "mt-who" }, el("h2", { class: "mt-label", text: "Here tonight" }), el("p", { class: "mt-hint", text: rsvpCounts(m) || "No one has said yet." }));
   } else {
     who = people === null ? el("section", { class: "mt-who", "aria-busy": "true" }, el("h2", { class: "mt-label", text: "Here tonight" })) : null;
   }
 
-  let focus = null;
-  if (m.ask === "task") {
-    const mine = askIsMine(m);
-    const name = m.ask_name || "Someone";
-    focus = el("section", { class: "mt-task" },
-      el("p", { class: "mt-label", text: mine ? "Your task" : "Tonight's task" }),
-      el("div", { class: "mt-task-who" }, el("span", { class: "mt-ini big", "aria-hidden": "true", text: initials(name) }), el("b", { text: mine ? "You" : name })),
-      m.ask_text ? el("p", { class: "mt-task-text", text: m.ask_text }) : null);
-  } else if (m.ask === "quote") {
-    focus = el("div", { class: "mt-live-quotes" }, ...askBlocks(m, true, false, plan));
+  const tasks = meetTasks(m);
+  const focus = [];
+  if (tasks.length) {
+    focus.push(el("section", { class: "mt-task" },
+      el("p", { class: "mt-label", text: tasks.length > 1 ? "Tonight's tasks" : taskIsMine(tasks[0]) ? "Your task" : "Tonight's task" }),
+      ...tasks.map((t) => el("div", { class: "mt-task-item" },
+        el("div", { class: "mt-task-who" }, taskAvatar(t, true), el("b", { text: taskWho(t) })),
+        t.text ? el("p", { class: "mt-task-text", text: t.text }) : null))));
   }
+  if (m.ask === "quote") focus.push(el("div", { class: "mt-live-quotes" }, ...quoteBlocks(m, true, false, plan)));
   const end = bookShare(m, book);
   const main = el("div", { class: "mt-main mt-live" },
     el("div", { class: "mt-hero" },
       el("p", { class: "mt-label mt-gold", text: `Tonight · ${meetTime.format(when)}` }),
       el("h1", { id: "meeting-title", class: "mt-date", text: book.title }),
       el("p", { class: "mt-sub", text: meetRange(m, sel, list) + (end == null ? "" : ` · up to ${end}% of the book`) })),
-    focus, who);
+    ...focus, who);
   meetingBody.replaceChildren(el("div", { class: "mt-top" }, back, null), main);
 }
 
-// What the meeting asks for: a quote or a task. Before the day a quote is
+// What the meeting asks for: a quote and any tasks. Before the day a quote is
 // something to bring; on the day it is a hidden stack, until a moderator shows
 // it; once shown it is a deck, one quote at a time. A past meeting's quotes are
-// always out.
+// always out. The tasks come under the quote.
 function askBlocks(m, today, past, plan) {
-  if (m.ask === "quote") {
-    // A past meeting's quotes are always out. On the day a moderator can put them away again.
-    if (m.shown || past) return [...quoteDeck(m), plan && today && m.shown ? el("div", { class: "hq-hide" }, mtButton("Hide quotes", { cls: "quiet", key: "meet-hide", onclick: () => hideQuotes(m) })) : null].filter(Boolean);
-    return [today ? quoteStack(m, plan, past) : bringCard(m)];
-  }
-  if (m.ask === "task") {
-    const mine = askIsMine(m);
-    return [el("section", { class: "mt-card mt-ask" },
-      el("p", { class: "mt-label", text: mine ? "Your task" : "Someone has a task" }),
-      el("p", { class: "mt-ask-title" }, personIcon(), el("span", { text: mine ? "You" : m.ask_name })),
-      m.ask_text ? el("p", { class: "mt-ask-text", text: m.ask_text }) : null)];
-  }
-  return [];
+  return [...(m.ask === "quote" ? quoteBlocks(m, today, past, plan) : []), taskCard(m)].filter(Boolean);
+}
+function quoteBlocks(m, today, past, plan) {
+  // A past meeting's quotes are always out. On the day a moderator can put them away again.
+  if (m.shown || past) return [...quoteDeck(m), plan && today && m.shown ? el("div", { class: "hq-hide" }, mtButton("Hide quotes", { cls: "quiet", key: "meet-hide", onclick: () => hideQuotes(m) })) : null].filter(Boolean);
+  return [today ? quoteStack(m, plan, past) : bringCard(m)];
+}
+
+// A person's initials, or "All" for a task that is everyone's.
+const taskAvatar = (t, big = false) => el("span", { class: "mt-ini" + (big ? " big" : "") + (t.member_id ? "" : " all"), "aria-hidden": "true", text: t.member_id ? initials(t.name || "?") : "All" });
+
+function taskCard(m) {
+  const tasks = meetTasks(m);
+  if (!tasks.length) return null;
+  return el("section", { class: "mt-card mt-tasks", "aria-label": tasks.length > 1 ? "Tasks" : "Task" },
+    el("p", { class: "mt-label", text: tasks.length > 1 ? "Tasks" : "A task" }),
+    el("ul", { class: "mt-task-list" }, ...tasks.map((t) => el("li", { class: "mt-task-row" + (taskForMe(t) ? " mine" : "") },
+      taskAvatar(t),
+      el("div", { class: "mt-task-body" },
+        el("b", { text: taskWho(t) }),
+        t.text ? el("p", { text: t.text }) : el("p", { class: "mt-task-blank", text: "Has a task" }))))));
 }
 
 
@@ -2473,9 +2483,9 @@ function planDefaults(book, editing) {
     span: typeof to === "number" ? to - from : null,
     toTouched: !!editing,
     fromTouched: !!editing,
-    ask: src.ask || "none",
-    member: src.ask_member || null,
-    text: src.ask_text || "",
+    // The items: a quote everyone brings, and tasks (member "" is everyone).
+    quote: src.ask === "quote",
+    tasks: (src.tasks || []).map((t) => ({ member: t.member_id || "", name: t.name || "", text: t.text || "" })),
   };
 }
 
@@ -2554,6 +2564,7 @@ function renderPlanSheet(book, view) {
     const from = parseInt(d.from, 10), max = planMax(d, book, from >= 1 ? from : 1);
     nums.to.min = from >= 1 ? from : 1;
     if (max) nums.to.max = max; else nums.to.removeAttribute("max");
+    finishSync();
   };
   let fresh = false; // so the click that focuses To doesn't undo the selection
   const num = (key, label) => el("label", { class: "meet-num" }, label,
@@ -2566,7 +2577,7 @@ function renderPlanSheet(book, view) {
         bounds();
         showRun();
       },
-      onchange: key === "to" ? () => { say(planSettleTo(d, book)); nums.to.value = d.to; showRun(); } : null,
+      onchange: key === "to" ? () => { say(planSettleTo(d, book)); nums.to.value = d.to; bounds(); showRun(); } : null,
       onfocus: key === "to" ? (e) => { e.target.select(); fresh = true; } : null,
       onmouseup: key === "to" ? (e) => { if (fresh) e.preventDefault(); fresh = false; } : null }));
   // Pages and chapters count differently: a new meeting starts over in the new unit.
@@ -2602,7 +2613,7 @@ function renderPlanSheet(book, view) {
       } });
     const less = step(-1, "Fewer meetings", "\u2212"), more = step(1, "More meetings", "+");
     const list = el("ol", { class: "meet-run-list" });
-    const note = el("p", { class: "meet-run-note", text: "The task is for the first meeting." });
+    const note = el("p", { class: "meet-run-note", text: "Tasks are for the first meeting." });
     run = { head, shown, less, more, list, note,
       node: el("div", { class: "meet-run" + (enter ? " settle-in" : "") },
         el("div", { class: "meet-how" }, el("span", { class: "meet-field-label", text: "How many" }),
@@ -2619,7 +2630,7 @@ function renderPlanSheet(book, view) {
       run.shown.textContent = plan.rows ? String(plan.count) : "\u2013";
       run.less.setAttribute("aria-disabled", String(!plan.rows || plan.count <= 2));
       run.more.setAttribute("aria-disabled", String(!plan.rows || plan.count >= plan.max));
-      run.note.hidden = !(plan.rows && d.ask === "task");
+      run.note.hidden = !(plan.rows && d.tasks.length);
       saveBtn.textContent = plan.rows ? `Plan ${plan.count} meetings` : "Save";
       while (run.list.children.length > rows.length) run.list.lastChild.remove();
       rows.forEach((r, i) => {
@@ -2649,27 +2660,78 @@ function renderPlanSheet(book, view) {
     showRun(true, true);
   });
 
-  // Who has the task: only there when Ask is Someone, and it eases in and out.
-  const someoneSlot = el("div", { class: "meet-someone-slot" });
-  const buildSomeone = (enter) => {
-    const people = el("div", { class: "meet-people", role: "group", "aria-label": "Who" });
-    const fill = (members) => people.replaceChildren(...members.map((p) => el("button", {
-      type: "button", class: "meet-person", "aria-pressed": String(d.member === p.id),
-      onclick: (e) => {
-        d.member = p.id;
-        for (const b of people.children) b.setAttribute("aria-pressed", String(b === e.currentTarget));
-      } }, p.name)));
-    if (meetMembers) fill(meetMembers);
-    else loadMeetMembers().then((m) => { if (state.meetView === view) fill(m); });
-    return el("div", { class: "meet-someone" + (enter ? " settle-in" : "") }, people,
-      el("label", {}, "To do", el("input", { type: "text", maxlength: "80", value: d.text, placeholder: "Lead the talk",
-        oninput: (e) => { d.text = e.target.value; } })));
+  // Finish book: To becomes the book's last page, so nobody has to look it up. It reads as set whenever To
+  // is already the last page, which is what a new meeting that reaches the end starts with.
+  const lastPage = () => (d.unit === "pages" && Number(book.pages) > 0 ? Number(book.pages) : 0);
+  const finishSub = el("small");
+  const finishBtn = el("button", { type: "button", class: "meet-toggle", "data-key": "meet-finish-book", "aria-pressed": "false",
+    onclick: () => {
+      const last = lastPage();
+      if (!last) return;
+      d.toTouched = true;
+      if (parseInt(d.to, 10) === last) {
+        // Off: back to what To was, or empty for the person to fill in.
+        const before = parseInt(d.toBefore, 10);
+        d.to = before >= 1 && before < last ? String(before) : "";
+        nums.to.value = d.to;
+        if (!d.to) nums.to.focus({ preventScroll: true });
+      } else {
+        d.toBefore = d.to;
+        d.to = String(last);
+        nums.to.value = d.to;
+      }
+      say("");
+      bounds();
+      showRun();
+    } },
+    el("span", { class: "meet-toggle-text" }, el("b", { text: "Finish book" }), finishSub), checkIcon());
+  const finishRow = el("div", { class: "meet-finish" }, finishBtn);
+  const finishSync = () => {
+    const last = lastPage();
+    finishRow.hidden = !last;
+    if (!last) return;
+    finishBtn.setAttribute("aria-pressed", String(parseInt(d.to, 10) === last));
+    finishSub.textContent = `The last meeting: reads to page ${last}, the end`;
   };
-  const showSomeone = () => resizeSheet(() => {
-    someoneSlot.replaceChildren(...(d.ask === "task" ? [buildSomeone(true)] : []));
-  });
-  // Drawn with the screen when it's already chosen; it only eases in when picked.
-  if (d.ask === "task") someoneSlot.append(buildSomeone(false));
+
+  // Items: a quote everyone brings, and any number of tasks, each for one person or for everyone.
+  const quoteToggle = el("button", { type: "button", class: "meet-toggle", "data-key": "meet-quote-toggle", "aria-pressed": String(d.quote),
+    onclick: () => { d.quote = !d.quote; quoteToggle.setAttribute("aria-pressed", String(d.quote)); } },
+    el("span", { class: "meet-toggle-text" }, el("b", { text: "A quote" }), el("small", { text: "Everyone brings one to read out" })), checkIcon());
+  const taskList = el("ul", { class: "meet-tasks" });
+  const MAX_TASKS = 8;
+  const addTask = el("button", { type: "button", class: "btn btn-quiet meet-add-task", "data-key": "meet-add-task",
+    onclick: () => {
+      const t = { member: "", name: "", text: "" };
+      resizeSheet(() => { d.tasks.push(t); drawTasks(t); });
+      // Touch screens skip focus so the keyboard doesn't cover the form.
+      if (matchMedia("(hover: hover)").matches) taskList.lastElementChild?.querySelector("input")?.focus({ preventScroll: true });
+    } }, svgIcon(ICONS.plus, 16, 1.8), "Add a task");
+  const taskRow = (t, enter) => {
+    const who = el("select", { "aria-label": "Who", onchange: (e) => { t.member = e.target.value; } });
+    const fillWho = (members) => {
+      who.replaceChildren(el("option", { value: "", text: "Everyone" }), ...members.map((p) => el("option", { value: p.id, text: p.name })));
+      // Someone who has since left the club stays chosen, under the name they had.
+      if (t.member && !members.some((p) => p.id === t.member)) who.append(el("option", { value: t.member, text: t.name || "Former member" }));
+      who.value = t.member;
+    };
+    fillWho(meetMembers || []);
+    if (!meetMembers) loadMeetMembers().then((m) => { if (state.meetView === view && who.isConnected) fillWho(m); });
+    return el("li", { class: "meet-task" + (enter ? " settle-in" : "") },
+      el("div", { class: "meet-task-top" }, who,
+        el("button", { type: "button", class: "meet-task-x", "aria-label": "Remove this task",
+          onclick: () => resizeSheet(() => { d.tasks.splice(d.tasks.indexOf(t), 1); drawTasks(); showRun(false, true); }) },
+        svgIcon("M4 4l8 8M12 4l-8 8", 16, 1.8))),
+      el("input", { type: "text", maxlength: "80", value: t.text, "aria-label": "To do", placeholder: "What to do, like Lead the talk",
+        oninput: (e) => { t.text = e.target.value; } }));
+  };
+  // `fresh` is the task just added: it eases in, the rest are drawn as they are.
+  const drawTasks = (fresh) => {
+    taskList.replaceChildren(...d.tasks.map((t) => taskRow(t, t === fresh)));
+    addTask.hidden = d.tasks.length >= MAX_TASKS;
+    showRun(false, true);
+  };
+  drawTasks();
 
   // The short labels fit four across; the buttons say the whole thing to a screen reader.
   const repeatSeg = seg(REPEATS.map(([v, label]) => [v, label]), "repeat", pickRepeat);
@@ -2690,9 +2752,8 @@ function renderPlanSheet(book, view) {
       editing ? null : el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Repeat" }), repeatSeg),
       el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Read" }),
         seg([["pages", "Pages"], ["chapters", "Chapters"]], "unit", () => { unitPicked(); showRun(); }),
-        el("div", { class: "meet-nums" }, num("from", "From"), num("to", "To")), hint, runSlot),
-      el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Ask" }),
-        seg([["none", "Nothing"], ["quote", "A quote"], ["task", "Someone"]], "ask", () => { showSomeone(); showRun(); }), someoneSlot),
+        el("div", { class: "meet-nums" }, num("from", "From"), num("to", "To")), hint, finishRow, runSlot),
+      el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Items" }), quoteToggle, taskList, addTask),
       msg,
       el("div", { class: "form-actions meet-actions" }, remove,
         el("button", { class: "btn btn-quiet", type: "button", onclick: backToMeetings }, "Cancel"),
@@ -2713,15 +2774,15 @@ async function saveMeeting(book, editing, view) {
   if (!when || Number.isNaN(+when)) return fail("Pick a day and time.");
   if (!to || to < 1) return fail(`Say which ${d.unit === "chapters" ? "chapter" : "page"} to read to.`);
   if (from && from > to) return fail("From comes before To.");
-  if (d.ask === "task" && !d.member) return fail("Pick who.");
+  if (d.tasks.some((t) => !t.member && !t.text.trim())) return fail("Say what everyone should do.");
   view.error = "";
   view.saving = true;
   renderPlanSheet(book, view);
   const save = (row, first) => db.rpc("save_session", {
     p_session: editing?.id ?? null, p_book: book.id, p_meets_at: row.at.toISOString(), p_unit: d.unit,
-    p_from: row.from, p_to: row.to, p_ask: first ? d.ask : d.ask === "quote" ? "quote" : "none",
-    p_ask_member: first && d.ask === "task" ? d.member : null,
-    p_ask_text: first && d.ask === "task" ? d.text.trim() || null : null,
+    p_from: row.from, p_to: row.to, p_quote: d.quote,
+    // The tasks are for the first meeting of a run; the quote is asked at every one.
+    p_tasks: first ? d.tasks.map((t) => ({ member: t.member || null, text: t.text.trim() || null })) : [],
   });
   const run = !editing && d.repeat !== "once" ? planRun(book, d) : null;
   // A run goes one meeting at a time through the same rpc. If one fails, the
@@ -3402,31 +3463,57 @@ async function startReading(book) {
   toast(`Now reading “${book.title}”. Everyone's top 3 is cleared for the next round.`);
 }
 
-async function finishReading(book, { confirmed: held = false } = {}) {
-  if (!isModerator()) return;
-  const confirmed = held || await confirmMove({
-    title: `Finished “${book.title}”?`,
-    points: [
-      "It moves to Read.",
-      "Then you can choose the next book.",
-    ],
-    ok: "Move to Read",
-  });
-  if (!confirmed) return;
+// Meetings of the book being read that haven't started yet. Finishing the book cancels them.
+const meetingsAhead = () => state.meetings.filter((m) => new Date(m.meets_at) > new Date());
 
-  const snapshot = state.books;
+// Says what finishing costs when meetings are still planned. True once the person agrees.
+function confirmCancelMeetings(book, ahead) {
+  const n = ahead.length;
+  const when = new Date(ahead[0].meets_at);
+  return confirmMove({
+    title: n === 1 ? "Cancel the planned meeting?" : `Cancel ${n} planned meetings?`,
+    points: [
+      n === 1 ? `“${book.title}” still has a meeting planned: ${meetDate.format(when)}, ${meetTime.format(when)}.`
+        : `“${book.title}” still has ${n} meetings planned, the next on ${meetDate.format(when)}.`,
+      "Finishing the book cancels them, with any quotes people added.",
+      "The book moves to Read.",
+    ],
+    ok: n === 1 ? "Finish and cancel it" : "Finish and cancel them",
+  });
+}
+
+async function finishReading(book, { confirmed: held = false, cancelMeetings = false } = {}) {
+  if (!isModerator()) return;
+  const ahead = meetingsAhead();
+  if (!held) {
+    const confirmed = ahead.length ? await confirmCancelMeetings(book, ahead) : await confirmMove({
+      title: `Finished “${book.title}”?`,
+      points: [
+        "It moves to Read.",
+        "Then you can choose the next book.",
+      ],
+      ok: "Move to Read",
+    });
+    if (!confirmed) return;
+    cancelMeetings = ahead.length > 0;
+  }
+
+  const snapshot = state.books, meetings = state.meetings;
   const stamp = new Date().toISOString();
   state.books = state.books.map((b) => (b.id === book.id ? { ...b, status: "read", finished_at: stamp } : b));
+  if (cancelMeetings) state.meetings = meetings.filter((m) => !ahead.includes(m));
   render();
-  const { error } = await db.rpc("finish_reading", { p_book: book.id });
+  const { error } = await db.rpc("finish_reading", cancelMeetings ? { p_book: book.id, p_cancel_meetings: true } : { p_book: book.id });
   if (error) {
     state.books = snapshot;
+    state.meetings = meetings;
     render();
     toast("Couldn't move the book. Try again.");
     return;
   }
-  toast(`“${book.title}” moved to Read. Looking up its Hardcover rating…`);
-  toast(`“${book.title}” moved to Read. ${(await lookupHardcover(book)).message}`);
+  const said = cancelMeetings ? `${ahead.length === 1 ? "1 meeting" : `${ahead.length} meetings`} cancelled` : "";
+  toast(`“${book.title}” moved to Read${said ? `, ${said}` : ""}. Looking up its Hardcover rating…`);
+  toast(`“${book.title}” moved to Read${said ? `, ${said}` : ""}. ${(await lookupHardcover(book)).message}`);
 }
 
 // A read book can go back if it was moved to Read by mistake: back as the
