@@ -2639,10 +2639,16 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .find-note { margin: 0 0 10px; min-height: 20px; font-size: 14px; line-height: 20px; color: var(--ink-3); }
 .find-results { display: flex; flex-direction: column; gap: 10px; padding-bottom: 8px; }
 .find-sheet { height: min(88dvh, 760px); }
-.find-item { display: flex; flex-direction: column; gap: 8px; }
-.find-about, .invite-about { margin: 0 4px; font-size: 14px; line-height: 1.45; color: var(--ink-2); overflow-wrap: anywhere; text-wrap: pretty; }
-.find-about { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.invite-about { margin: 10px 2px 0; }
+/* A club that wrote about itself: its tile grows to hold the words, on the banner, over a darker scrim. */
+.club-tile-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; }
+.club-tile.has-about, .invite-tile.has-about { height: auto; }
+.has-about .club-tile-text { position: relative; inset: auto; flex-direction: column; align-items: stretch; gap: 10px; padding: 58px 16px 14px; }
+.has-about .banner-scrim { background: linear-gradient(rgb(0 0 0 / 0.05) 15%, rgb(0 0 0 / 0.78) 78%); }
+.club-tile-about {
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  font-size: 14px; line-height: 1.4; color: rgb(255 255 255 / 0.92); text-wrap: pretty; overflow-wrap: anywhere;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 1px 8px rgb(0 0 0 / 0.4);
+}
 #settings-about { resize: vertical; min-height: 84px; font: inherit; }
 /* Remove a suggestion: your books, each with its own Remove. */
 .trim-list { list-style: none; margin: 14px 0 0; padding: 0; }

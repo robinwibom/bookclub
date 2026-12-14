@@ -380,9 +380,8 @@ function maybeAskTrim() {
   trimEl.showModal();
 }
 function renderTrim() {
-  const over = excessSuggestions();
   const most = maxSuggestions();
-  byId("trim-text").textContent = `${state.club.name} now allows ${most === 1 ? "one suggestion" : `${most} suggestions`} each, and you have ${mySuggestions().length}. Remove ${over === 1 ? "one" : over} to get back within it.`;
+  byId("trim-text").textContent = `${state.club.name} now only allows ${most} ${most === 1 ? "suggestion" : "suggestions"} each, and you currently have ${mySuggestions().length}.`;
   byId("trim-list").replaceChildren(...mySuggestions().map((book) =>
     el("li", { class: "pool-row" },
       coverNode(book.cover_url, book.title, "cover cover-sm", `trim-${book.id}`),
@@ -4726,17 +4725,21 @@ findInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTim
 
 const findSub = (c) => [memberLine(c.members || 0), c.reading?.title ? `Reading ${c.reading.title}` : null].filter(Boolean).join(" · ");
 function findTile(c) {
-  const tile = el("button", { class: "club-tile", type: "button", "data-key": `find-${c.slug}`, style: `--club: ${clubColour(c)}`,
+  return el("button", { class: "club-tile" + (c.description ? " has-about" : ""), type: "button", "data-key": `find-${c.slug}`, style: `--club: ${clubColour(c)}`,
     onclick: () => { findSheet.close(); openJoinFlow("invite", { code: c.code }); } },
     bannerArt(c, 64),
-    el("span", { class: "club-tile-text" },
-      clubBadge(c, 44, "club-badge ringed"),
-      el("span", { class: "club-tile-words" },
-        el("span", { class: "club-tile-name", text: c.name }),
-        el("span", { class: "club-tile-sub", text: c.member ? `You're in · ${findSub(c)}` : findSub(c) })),
-      chevronIcon()));
-  // The club's own words about itself sit under its tile, when it wrote any.
-  return el("div", { class: "find-item" }, tile, c.description ? el("p", { class: "find-about", text: c.description }) : null);
+    clubTileText(c, c.member ? `You're in · ${findSub(c)}` : findSub(c), chevronIcon()));
+}
+// The words on a club's banner tile: badge, name and a line under it, then the club's own description when it
+// wrote one, so what the club says about itself sits on its own banner.
+function clubTileText(c, sub, end = null, badge = 44) {
+  const row = el("span", { class: "club-tile-row" },
+    clubBadge(c, badge, "club-badge ringed"),
+    el("span", { class: "club-tile-words" },
+      el("span", { class: "club-tile-name", text: c.name }),
+      el("span", { class: "club-tile-sub", text: sub })),
+    end);
+  return el("span", { class: "club-tile-text" }, row, c.description ? el("span", { class: "club-tile-about", text: c.description }) : null);
 }
 async function searchClubs() {
   const seq = ++findSeq;
@@ -4907,17 +4910,13 @@ function renderFlow() {
     const first = !p.member && !signedIn;
     title.textContent = p.member ? p.name : first ? `Before joining ${p.name}` : "What should the members of the club call you?";
     ok.textContent = p.member ? "Open" : first ? "Continue" : "Join";
-    const tile = el("div", { class: "invite-tile", style: `--club: ${clubColour(p)}` }, bannerArt(p, 48),
-      el("span", { class: "club-tile-text" }, clubBadge(p, 40, "club-badge ringed"),
-        el("span", { class: "club-tile-words" },
-          el("span", { class: "club-tile-name", text: p.name }),
-          el("span", { class: "club-tile-sub", text: clubSub(p) }))));
-    const about = p.description ? el("p", { class: "invite-about", text: p.description }) : null;
+    const tile = el("div", { class: "invite-tile" + (p.description ? " has-about" : ""), style: `--club: ${clubColour(p)}` }, bannerArt(p, 48),
+      clubTileText(p, clubSub(p), null, 40));
     body.replaceChildren(...(first ? [
       el("p", { class: "join-lede", text: "Let's create your account" }),
       field("Username", usernameInput("join-username")),
       field("4-digit PIN", pinInput("join-pin")),
-      tile, about,
+      tile,
       // Not the point of this screen, so it stays quiet. Typing an existing username and its PIN above also works.
       el("p", { class: "join-alt" }, "Already have an account? ",
         el("button", { class: "link-underlined", type: "button", "data-key": "join-signin", onclick: () => {
@@ -4925,7 +4924,7 @@ function renderFlow() {
           renderFlow();
           joinEl.querySelector("input")?.focus();
         } }, "Sign in")),
-    ].filter(Boolean) : [tile, about, !p.member ? field("Your name", nameInput("join-name", p.my_name || "")) : null].filter(Boolean)));
+    ].filter(Boolean) : [tile, !p.member ? field("Your name", nameInput("join-name", p.my_name || "")) : null].filter(Boolean)));
 
   } else if (f.mode === "profile") {
     // Step one of starting a club: who you are. The club comes next.
@@ -6383,21 +6382,16 @@ function rulesBlock(d, redraw, sync) {
   about.addEventListener("input", () => { d.description = about.value; sync(); });
   return [
     el("h3", { class: "settings-heading", text: "Suggestions" }),
-    field("Each person can suggest", choice("max_suggestions", [1, 2, 3].map((n) => [n, String(n)])),
-      each === 1 ? "One open book at a time. They can suggest another once it is read, started or removed."
-        : `Up to ${each} open books at a time each. Anyone who has more is asked to remove some.`),
+    field("Each person can suggest", choice("max_suggestions", [1, 2, 3].map((n) => [n, String(n)]))),
     field("Who suggested a book", choice("show_suggester", [[false, "Hidden"], [true, "Shown"]]),
-      d.show_suggester ? "Each suggestion says who suggested it." : "Suggestions don't say who suggested them. Organisers can still see it in History."),
+      d.show_suggester ? null : "Organisers can still see it in History."),
     field("Everyone's picks", choice("show_top3", [[false, "Hidden"], [true, "Shown"]]),
-      d.show_top3 ? "Top candidates shows everyone who put which book where."
-        : "Organisers and moderators can still see who picked what. Everyone else sees only the scores in Top candidates."),
-    field("Picks each", choice("top_n", [[3, "Top 3"], [5, "Top 5"]]),
-      d.top_n === 5 ? "Places 1 and 2 score 10 and 8, and places 3 to 5 score 5 each." : "Places 1, 2 and 3 score 10, 8 and 5."),
+      d.show_top3 ? null : "Organisers and moderators can still see who picked what."),
+    field("Picks each", choice("top_n", [[3, "Top 3"], [5, "Top 5"]])),
     el("h3", { class: "settings-heading", text: "Finding the club" }),
     field("Who can find this club", choice("is_public", [[false, "Private"], [true, "Public"]]),
-      d.is_public ? "The club shows up when people search for a club, and anyone who finds it can join."
-        : "Only people with your invite link or code can join. The club doesn't show up in search."),
-    field("About the club", about, "Shown to people who find the club in search, and on its invite page. Optional."),
+      d.is_public ? "Anyone who finds the club can join." : "Only people with your invite link or code can join."),
+    field("About the club", about, "Shown when people find the club."),
   ];
 }
 
