@@ -4349,16 +4349,27 @@ function setFoldVar(name, value) {
   foldVars[name] = value;
   clubHead.style.setProperty(name, value);
 }
-let foldFrame = 0;
+let foldFrame = 0, foldLastY = 0, foldSlackTimer = 0;
+// The banner is cut from the top by how far the header has scrolled off (--cut). While the page
+// is moving fast, the header on screen can be a frame ahead of that number, and the cut would
+// leave a thin strip of page above the banner (it shows most when a fling reaches the top). So
+// while it moves, cut a little less, by a little more than one scroll step: the
+// banner then reaches a little above where it should, never short of the top. It is exact again
+// once the scroll rests.
 function fold() {
   if (foldFrame || clubHead.hidden) return;
   foldFrame = requestAnimationFrame(() => {
     foldFrame = 0;
     const y = Math.max(0, scrollY);
+    const slack = Math.min(FOLD_END, Math.abs(foldLastY - y) * 1.25);
+    foldLastY = y;
     setFoldVar("--out", calmAt(range(y, 8, 46)).toFixed(3));
-    setFoldVar("--t", calmAt(range(y, 20, FOLD_END)).toFixed(3));
+    const cutY = Math.max(0, y - slack);
+    setFoldVar("--t", calmAt(range(cutY, 20, FOLD_END)).toFixed(3));
     setFoldVar("--in", calmAt(range(y, 50, 84)).toFixed(3));
-    setFoldVar("--cut", `${Math.min(y, FOLD_END).toFixed(1)}px`);
+    setFoldVar("--cut", `${Math.min(cutY, FOLD_END).toFixed(1)}px`);
+    clearTimeout(foldSlackTimer);
+    if (slack) foldSlackTimer = setTimeout(() => { foldLastY = y; fold(); }, 120);
   });
 }
 addEventListener("scroll", fold, { passive: true });
@@ -4438,7 +4449,10 @@ function givePaint(px, native) {
   // The banner grows from its top edge by the whole stretch. The browser's own overscroll (older
   // iOS) has already moved everything down by `native`, and the banner takes that back; ours moves
   // nothing by itself, so the title and cards ride down by it, keeping the gap under the banner.
-  banner.style.transform = `translateY(${-native}px) scale(${1 + key / clubHead.offsetHeight})`;
+  // It also reaches up to 3 px above the screen (growing with the stretch), so a hairline of page
+  // can never show along the top edge, however the frames land.
+  const bleed = Math.min(3, key);
+  banner.style.transform = `translateY(${-native - bleed}px) scale(${1 + (key + bleed) / clubHead.offsetHeight})`;
   inner.style.transform = main.style.transform = `translateY(${px}px)`;
 }
 function giveTick(now) {
