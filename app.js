@@ -664,7 +664,7 @@ function card(book, rank, readCount) {
       }, el("span", { class: "count", text: rank ? String(rank) : "+" }))
     : null;
 
-  return el("article", { class: "book" + (readCount > 0 ? " has-readers" : ""), "data-id": book.id },
+  const node = el("article", { class: "book" + (readCount > 0 ? " has-readers" : ""), "data-id": book.id },
     openBtn,
     coverWithReaders(book, readCount, "cover", null, "card"),
     el("div", { class: "book-body" },
@@ -673,7 +673,10 @@ function card(book, rank, readCount) {
       book.description ? el("p", { class: "pitch", text: book.description }) : null,
     ),
     rankBtn,
+    swipeMark(),
   );
+  cardGestures(node, book);
+  return node;
 }
 
 const readByText = (n) => `Read by ${n} ${n === 1 ? "person" : "people"}`;
@@ -7697,10 +7700,9 @@ function addButton(book, key) {
   return b;
 }
 
-async function addToTbr(book, btn) {
-  btn.disabled = true;
-  tbrSays("");
-  const row = {
+// What add_to_tbr takes: the book, cut down to what the table allows.
+function tbrParams(book) {
+  return {
     p_title: book.title.trim().slice(0, 200),
     p_author: book.author?.trim().slice(0, 200) || null,
     p_pages: Number.isInteger(book.pages) && book.pages >= 1 && book.pages <= 20000 ? book.pages : null,
@@ -7709,17 +7711,32 @@ async function addToTbr(book, btn) {
     p_link: book.link && isHttps(book.link) && book.link.length <= 500 ? book.link : null,
     p_hc_url: book.hc_url?.startsWith("https://hardcover.app/") && book.hc_url.length <= 500 ? book.hc_url : null,
   };
+}
+
+// Put a book on your list and let everything that shows the list know.
+// Answers { id } or { message }, the words for what went wrong.
+async function saveToTbr(book) {
+  const row = tbrParams(book);
   const { data, error } = await db.rpc("add_to_tbr", row);
   if (error || !data) {
-    btn.disabled = false;
-    tbrSays(String(error?.message || "").includes("TOO_MANY") ? "Your list is full: 500 books is the most." : "Couldn't add it. Try again.", true);
-    return;
+    return { message: String(error?.message || "").includes("TOO_MANY") ? "Your list is full: 500 books is the most." : "Couldn't add it. Try again." };
   }
   state.tbr = [{ id: data, title: row.p_title, author: row.p_author, pages: row.p_pages, description: row.p_description,
     cover_url: row.p_cover_url, link: row.p_link, hc_url: row.p_hc_url, created_at: new Date().toISOString() },
     ...(state.tbr || []).filter((b) => b.id !== data)];
   tbrFresh.add(data);
   tbrChanged();
+  return { id: data };
+}
+
+async function addToTbr(book, btn) {
+  btn.disabled = true;
+  tbrSays("");
+  const res = await saveToTbr(book);
+  if (res.message) {
+    btn.disabled = false;
+    tbrSays(res.message, true);
+  }
 }
 
 // Take it off the list: two taps, since a list is slow to build. The row closes up behind it.
@@ -7932,6 +7949,308 @@ $("tbr-pick-form").addEventListener("submit", (e) => {
 $("tbr-pick").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) e.currentTarget.close("cancel");
 });
+
+/* ---------- swipe and long press on a suggestion ---------- */
+
+// Swipe a card to the right and it goes on your TBR. Press and hold (or right-click, or the menu key)
+// and a small menu offers what you can do with the book. The card follows the finger one to one and
+// can be caught again while it settles. Swiping left is left out on purpose, until it has a use.
+
+const SWIPE_COMMIT = 84;   // how far the card has to travel for letting go to count
+const HOLD_MS = 450;       // how long a press lasts before the menu opens
+const HOLD_SLOP = 8;       // how far a finger may drift and still be holding
+const SETTLE_CARD = "cubic-bezier(0.32, 0.72, 0, 1)";
+let cardGesture = null;    // the one touch being followed: { node, book, id, x0, y0, base, state, ... }
+let swallowClickUntil = 0; // the tap that ends a swipe or a hold must not also open the book
+const settling = new WeakMap(); // card -> its return animation
+
+// The bookmark that comes out from behind the card. It sits against the card's left edge and moves with it.
+function swipeMark() {
+  return el("span", { class: "swipe-mark", "aria-hidden": "true" },
+    svgIcon(SYMBOLS.bookmark, 20, 1.7, "mark-add", 24),
+    svgIcon("M5 12.5l4.5 4.5L19 7", 20, 2, "mark-have", 24));
+}
+
+function swipeOffset(node) {
+  const t = getComputedStyle(node).translate;
+  return t && t !== "none" ? parseFloat(t) || 0 : 0;
+}
+
+function cardGestures(node, book) {
+  node.addEventListener("pointerdown", (e) => cardDown(e, node, book));
+  node.addEventListener("pointermove", cardMove);
+  node.addEventListener("pointerup", cardUp);
+  node.addEventListener("pointercancel", cardCancel);
+  node.addEventListener("contextmenu", (e) => cardContext(e, node, book));
+  // Once the menu is up the finger is choosing a row, not scrolling the page behind it.
+  node.addEventListener("touchmove", (e) => { if (cardGesture?.state === "menu" && e.cancelable) e.preventDefault(); }, { passive: false });
+  node.addEventListener("click", (e) => {
+    if (performance.now() < swallowClickUntil) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+}
+
+function cardDown(e, node, book) {
+  if (cardGesture || e.pointerType === "mouse" || !e.isPrimary || e.target.closest(".rank-btn")) return;
+  // Caught while it was still settling: pick it up where it is.
+  const base = swipeOffset(node);
+  const caught = base > 1 && node.classList.contains("swiping");
+  if (caught) { settling.get(node)?.cancel(); node.style.translate = `${base}px 0`; }
+  const g = cardGesture = { node, book, id: e.pointerId, x0: e.clientX, y0: e.clientY, base: caught ? base : 0,
+    state: caught ? "swipe" : "wait", armed: false, lastX: e.clientX, lastT: e.timeStamp, vx: 0, timer: 0, raw: base };
+  if (caught) beginSwipe(g, e);
+  else {
+    g.timer = setTimeout(() => holdFired(g), HOLD_MS);
+    // A quick tap or the start of a scroll shouldn't flicker, so the card only sinks once it is a real hold.
+    g.sink = setTimeout(() => { if (cardGesture === g && g.state === "wait") node.classList.add("pressing"); }, 140);
+  }
+}
+
+function beginSwipe(g, e) {
+  const { node, book } = g;
+  g.state = "swipe";
+  clearTimeout(g.timer);
+  clearTimeout(g.sink);
+  node.classList.remove("pressing");
+  node.classList.remove("released");
+  node.classList.add("swiping");
+  node.classList.toggle("on-list", tbrHas(book));
+  try { node.setPointerCapture(e.pointerId); } catch {}
+  g.x0 = e.clientX;
+}
+
+function cardMove(e) {
+  const g = cardGesture;
+  if (!g || e.pointerId !== g.id) return;
+  const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+  if (g.state === "wait") {
+    if (Math.hypot(dx, dy) < HOLD_SLOP) return;
+    clearTimeout(g.timer);
+    clearTimeout(g.sink);
+    g.node.classList.remove("pressing");
+    // Mostly sideways and to the right: a swipe. Anything else is a scroll, or a swipe left, which does nothing yet.
+    if (state.account && dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+      g.base = 0;
+      beginSwipe(g, e); // counts from here, so the card never jumps to meet the finger
+    } else g.state = "off";
+    if (g.state !== "swipe") return;
+  }
+  if (g.state === "menu") return cardMenuHover(e);
+  if (g.state !== "swipe") return;
+  const raw = Math.max(0, g.base + e.clientX - g.x0);
+  g.raw = raw;
+  // One to one up to the point that counts, then a growing resistance.
+  const x = raw <= SWIPE_COMMIT ? raw : SWIPE_COMMIT + rubber(raw - SWIPE_COMMIT);
+  g.node.style.translate = `${x}px 0`;
+  // The bookmark grows and brightens with the pull. Set on the mark itself, so no other part of the card restyles.
+  const p = Math.min(1, x / SWIPE_COMMIT);
+  const mark = g.node.querySelector(".swipe-mark");
+  mark.style.opacity = Math.max(0, Math.min(1, p * 1.7 - 0.2)).toFixed(3);
+  mark.style.scale = (0.55 + 0.45 * p).toFixed(3);
+  const dt = e.timeStamp - g.lastT;
+  if (dt > 0) g.vx = 0.8 * g.vx + 0.2 * ((e.clientX - g.lastX) / dt);
+  g.lastX = e.clientX; g.lastT = e.timeStamp;
+  const armed = raw >= SWIPE_COMMIT;
+  if (armed !== g.armed) {
+    g.armed = armed;
+    g.node.classList.toggle("armed", armed);
+    navigator.vibrate?.(8);
+  }
+}
+
+function cardUp(e) {
+  const g = cardGesture;
+  if (!g || e.pointerId !== g.id) return;
+  clearTimeout(g.timer);
+  clearTimeout(g.sink);
+  g.node.classList.remove("pressing");
+  cardGesture = null;
+  if (g.state === "menu") {
+    swallowClickUntil = performance.now() + 400;
+    cardMenuRelease(e, g);
+  } else if (g.state === "swipe") {
+    swallowClickUntil = performance.now() + 400;
+    const x = swipeOffset(g.node);
+    const flick = g.vx > 0.8 && x > 48;
+    finishSwipe(g, g.armed || flick);
+  }
+}
+
+function cardCancel(e) {
+  const g = cardGesture;
+  if (!g || e.pointerId !== g.id) return;
+  clearTimeout(g.timer);
+  clearTimeout(g.sink);
+  g.node.classList.remove("pressing");
+  cardGesture = null;
+  if (g.state === "swipe") finishSwipe(g, false);
+  // A menu that has opened stays: the browser cancelling the touch is not the person closing it.
+}
+
+function finishSwipe(g, commit) {
+  const { node, book } = g;
+  const x = swipeOffset(node);
+  node.classList.remove("armed");
+  node.classList.add("released");
+  if (commit) {
+    navigator.vibrate?.(12);
+    node.classList.toggle("on-list", tbrHas(book));
+    tbrFromCard(book);
+  }
+  const done = () => { node.classList.remove("swiping", "released"); node.style.translate = ""; node.querySelector(".swipe-mark").removeAttribute("style"); settling.delete(node); };
+  if (reduceMotion.matches || x < 1) { done(); return; }
+  const anim = node.animate([{ translate: `${x}px 0` }, { translate: "0px 0" }], { duration: 420, easing: SETTLE_CARD });
+  settling.set(node, anim);
+  node.style.translate = "0px 0"; // the animation owns it from here
+  anim.finished.then(done, () => {}); // cancelled: someone caught it, and they take over
+}
+
+// What you did with a card: it is on your list, or it already was.
+async function tbrFromCard(book) {
+  if (tbrHas(book)) { toast("Already on your TBR"); return; }
+  const res = await saveToTbr(book);
+  if (res.message) { toast(res.message); return; }
+  toast(`Added “${book.title}” to your TBR`, { label: "Undo", run: () => undoTbr(res.id) });
+}
+
+async function undoTbr(id) {
+  const { error } = await db.rpc("remove_from_tbr", { p_id: id });
+  if (error) { toast("Couldn't undo that. Try again."); return; }
+  state.tbr = (state.tbr || []).filter((b) => b.id !== id);
+  tbrChanged();
+}
+
+/* The menu. */
+
+let cardMenu = null; // { node, menu, scrim, items, keyboard }
+
+function holdFired(g) {
+  if (cardGesture !== g || g.state !== "wait") return;
+  g.state = "menu";
+  clearTimeout(g.sink);
+  navigator.vibrate?.(10);
+  openCardMenu(g.node, g.book, { x: g.x0, y: g.y0 });
+}
+
+function cardContext(e, node, book) {
+  e.preventDefault();
+  if (cardMenu) return;
+  // A touch that held long enough has its menu already; this is the mouse or the menu key.
+  if (e.pointerType === "touch" || e.pointerType === "pen" || cardGesture) return;
+  const keyboard = e.pointerType === "";
+  const r = node.getBoundingClientRect();
+  openCardMenu(node, book, keyboard ? { x: r.left + 24, y: r.top + r.height / 2 } : { x: e.clientX, y: e.clientY }, { keyboard });
+}
+
+function cardMenuItems(book) {
+  const items = [];
+  if (state.account) {
+    const has = tbrHas(book);
+    items.push({ key: "tbr", label: has ? "On your TBR" : "Add to my TBR", icon: has ? "M5 12.5l4.5 4.5L19 7" : SYMBOLS.bookmark, off: has, run: () => tbrFromCard(book) });
+  }
+  if (state.canWrite && !isMine(book)) {
+    const rank = myRanking().indexOf(book.id) + 1;
+    items.push(rank
+      ? { key: "top3", label: `Number ${rank} in your top 3`, icon: SYMBOLS.star, run: openRankSheet }
+      : { key: "top3", label: "Add to my top 3", icon: SYMBOLS.star, run: () => addToRanking(book.id) });
+  }
+  items.push({ key: "open", label: "Open details", icon: SYMBOLS.book, run: () => openSheet(book.id) });
+  const hc = hardcoverLink(book);
+  items.push({ key: "hardcover", label: hc.text, icon: "M7 17 17 7M8 7h9v9", href: hc.href });
+  return items;
+}
+
+function openCardMenu(node, book, at, { keyboard = false } = {}) {
+  closeCardMenu({ instant: true });
+  const items = cardMenuItems(book);
+  const scrim = el("div", { class: "press-scrim" });
+  const menu = el("div", { class: "press-menu" + (keyboard ? " instant" : ""), role: "menu", "aria-label": `Options for ${book.title}` },
+    ...items.map((it) => {
+      const props = { class: "press-item" + (it.off ? " off" : ""), role: "menuitem", "data-key": `press-${it.key}`, tabindex: "-1" };
+      const inner = [svgIcon(it.icon, 18, 1.7, "", 24), el("span", { text: it.label })];
+      if (it.href) return el("a", { ...props, href: it.href, target: "_blank", rel: "noopener noreferrer", onclick: () => closeCardMenu() }, ...inner);
+      return el("button", { ...props, type: "button", "aria-disabled": it.off ? "true" : null, onclick: () => {
+        if (it.off) return;
+        closeCardMenu();
+        requestAnimationFrame(it.run);
+      } }, ...inner);
+    }));
+  document.body.append(scrim, menu);
+  node.classList.remove("pressing");
+  node.classList.add("held");
+
+  // Below the card if there is room, otherwise above it, and always on the screen.
+  const r = node.getBoundingClientRect();
+  const w = menu.offsetWidth, h = menu.offsetHeight;
+  const room = innerHeight - r.bottom - (document.body.classList.contains("has-topbar") ? 96 : 12);
+  const above = room < h + 10 && r.top > h + 18;
+  const left = Math.max(12, Math.min(innerWidth - w - 12, at.x - 36));
+  const top = Math.max(12, Math.min(innerHeight - h - 12, above ? r.top - h - 10 : r.bottom + 10));
+  Object.assign(menu.style, { left: `${left}px`, top: `${top}px`, transformOrigin: `${Math.max(16, at.x - left)}px ${above ? "100%" : "0"}` });
+
+  cardMenu = { node, menu, scrim, items, keyboard, hot: null, at };
+  scrim.addEventListener("pointerdown", (e) => { e.preventDefault(); closeCardMenu({ focus: true }); });
+  scrim.addEventListener("contextmenu", (e) => e.preventDefault());
+  menu.addEventListener("keydown", cardMenuKey);
+  menu.addEventListener("contextmenu", (e) => e.preventDefault());
+  addEventListener("scroll", cardMenuScroll, { passive: true, once: true });
+  if (keyboard) menu.querySelector(".press-item:not(.off)")?.focus({ preventScroll: true });
+}
+
+function cardMenuScroll() { closeCardMenu(); }
+
+function closeCardMenu({ instant = false, focus = false } = {}) {
+  const m = cardMenu;
+  if (!m) return;
+  cardMenu = null;
+  removeEventListener("scroll", cardMenuScroll);
+  m.node.classList.remove("held");
+  if (focus || m.keyboard) m.node.querySelector(".card-open")?.focus({ preventScroll: true });
+  const gone = () => { m.menu.remove(); m.scrim.remove(); };
+  if (instant || m.keyboard || reduceMotion.matches) { gone(); return; }
+  m.menu.classList.add("leaving");
+  m.scrim.classList.add("leaving");
+  m.menu.style.pointerEvents = "none";
+  setTimeout(gone, 130);
+}
+
+function cardMenuKey(e) {
+  const m = cardMenu;
+  if (!m) return;
+  const rows = [...m.menu.querySelectorAll(".press-item:not(.off)")];
+  const i = rows.indexOf(document.activeElement);
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeCardMenu({ focus: true }); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); rows[(i + 1) % rows.length]?.focus({ preventScroll: true }); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); rows[(i - 1 + rows.length) % rows.length]?.focus({ preventScroll: true }); }
+  else if (e.key === "Tab") { e.preventDefault(); closeCardMenu({ focus: true }); }
+}
+
+// The finger is still down after the menu opened: sliding onto a row lights it, and letting go there picks it.
+function rowUnder(e) {
+  return document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".press-item") || null;
+}
+function cardMenuHover(e) {
+  const m = cardMenu;
+  if (!m) return;
+  const row = rowUnder(e);
+  if (row === m.hot) return;
+  m.hot?.classList.remove("hot");
+  m.hot = row && !row.classList.contains("off") ? row : null;
+  m.hot?.classList.add("hot");
+  if (m.hot) navigator.vibrate?.(6);
+}
+function cardMenuRelease(e, g) {
+  const m = cardMenu;
+  if (!m) return;
+  const moved = Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > 12;
+  const row = moved ? rowUnder(e) : null;
+  m.hot?.classList.remove("hot");
+  if (row && !row.classList.contains("off")) row.click();
+}
+
+onKey("Escape", () => closeCardMenu({ focus: true }));
+
+// A redraw that takes the card away (it was suggested, started or removed) takes its menu with it.
+afterRender.push(() => { if (cardMenu && !cardMenu.node.isConnected) closeCardMenu({ instant: true }); });
 
 /* ---------- sorting the suggestions ---------- */
 
