@@ -2194,8 +2194,12 @@ function reactionBoard(m, i, list) {
     let reveal = null;
     if (hidden) {
       reveal = el("button", { class: "rx-reveal", type: "button", "aria-label": `Spoiler from ${r.mine ? "you" : r.name}. Show it`,
-        onclick: () => { reactionShown.add(r.id); li.classList.remove("is-hidden"); text.removeAttribute("aria-hidden"); reveal.remove(); } },
-        svgIcon(EYE_OFF, 16, 1.5), el("span", { text: "Spoiler" }), el("small", { text: "Tap to show" }));
+        onclick: () => {
+          reactionShown.add(r.id); li.classList.remove("is-hidden"); text.removeAttribute("aria-hidden");
+          reveal.classList.add("gone"); // fades out while the blur clears
+          setTimeout(() => reveal.remove(), reduceMotion.matches ? 0 : 200);
+        } },
+        svgIcon(EYE_OFF, 16, 1.5), el("span", { text: "Spoiler" }));
       body.append(reveal);
     }
     li.append(el("div", { class: "rx-foot" },
@@ -2285,7 +2289,7 @@ function reactionBoard(m, i, list) {
     const loading = board === undefined;
     section.setAttribute("aria-busy", String(loading));
     const open = !!board?.open && !past && i === at;
-    sub.textContent = open ? "Short thoughts on this stretch. Mark anything that gives something away as a spoiler. The real talking is at the meeting." : "";
+    sub.textContent = open ? "Write your thoughts or reactions." : "";
     sub.hidden = !open;
     form.hidden = !open;
     note.textContent = !loading && !board.list.some((r) => !r.gone) ? (open ? "Nothing yet. Be the first." : "No reactions this time.") : "";
@@ -2295,9 +2299,21 @@ function reactionBoard(m, i, list) {
       more.hidden = true; skeleton = true; return;
     }
     const items = board.list.filter((r) => !r.gone);
+    // Where each note is now, to slide it to where it lands: a new note moves every other one along, a deleted one
+    // leaves a gap, and without this they would jump.
+    const was = new Map();
+    if (!skeleton) wall.querySelectorAll("[data-id]").forEach((n) => was.set(n.dataset.id, n.getBoundingClientRect()));
     const cols = [el("div", { class: "rx-col" }), el("div", { class: "rx-col" })];
     items.slice(0, shown).forEach((r, k) => cols[k % 2].append(card(r)));
     wall.replaceChildren(...cols);
+    if (was.size && !reduceMotion.matches) {
+      wall.querySelectorAll("[data-id]").forEach((n) => {
+        const a = was.get(n.dataset.id);
+        if (!a) return;
+        const b = n.getBoundingClientRect();
+        if (a.left !== b.left || a.top !== b.top) n.animate({ transform: [`translate(${a.left - b.left}px, ${a.top - b.top}px)`, "none"] }, { duration: 260, easing: "cubic-bezier(0.77, 0, 0.175, 1)" });
+      });
+    }
     if (skeleton && items.length && !reduceMotion.matches) wall.animate({ opacity: [0, 1] }, { duration: 200, easing: MEET_SLIDE });
     skeleton = false;
     more.hidden = items.length <= shown;

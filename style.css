@@ -2015,7 +2015,8 @@ html.theme-fade::view-transition-new(root) {
   border: 0; border-radius: 8px; background: none; color: var(--m-ink); font: 600 13px var(--sans); cursor: pointer;
 }
 .rx-reveal svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
-.rx-reveal small { font: 500 12px var(--sans); color: var(--m-ink-2); }
+.rx-reveal { transition: opacity 150ms var(--ease-out), transform 160ms var(--ease-out); }
+.rx-reveal.gone { opacity: 0; pointer-events: none; }
 .rx-reveal:active { transform: scale(0.98); }
 .rx-reveal:focus-visible { outline: 2px solid var(--m-gold); outline-offset: -2px; }
 .rx-foot { display: flex; align-items: center; margin-top: 10px; padding-bottom: 8px; }
@@ -2197,7 +2198,7 @@ html.theme-fade::view-transition-new(root) {
   .mdeck-dot i { transition: none; }
   .mt-menu, .mt-menu.open { transform: none; }
   .hq-q { animation: none; }
-  .rx-note-card, .rx-dots, .rx-menu, .rx-step, .rx-input, .rx-flag svg, .rx-text { transition: none; }
+  .rx-note-card, .rx-dots, .rx-menu, .rx-step, .rx-input, .rx-flag svg, .rx-text, .rx-reveal { transition: none; }
   .rx-note-card.leaving { transform: none; }
   .rx-menu { transform: none; }
   .rx-dots:active, .rx-step:active, .rx-flag:active svg, .rx-reveal:active { transform: none; }
