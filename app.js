@@ -713,18 +713,34 @@ function bookIcon(size = 17) {
 
 /* ---------- details sheet ---------- */
 
+// Opening a sheet moves focus into it, for keyboard users. After a tap that
+// would only draw a focus ring on something the person never selected:
+// iPhone Safari treats focus from a script as keyboard focus, so the handle at
+// the top of every sheet looked selected. These two helpers move focus only
+// when the last thing the person did was press a key.
+let lastInputWasKey = false;
+addEventListener("keydown", () => { lastInputWasKey = true; }, true);
+addEventListener("pointerdown", () => { lastInputWasKey = false; }, true);
+const focusForKeyboard = (node) => { if (lastInputWasKey) node?.focus({ preventScroll: true }); };
+
 // A bottom sheet on phones and a centred panel on larger screens: the book
 // details, your top 3 and the organiser results all use it. Swipe down, tap
 // outside, press Escape or the handle to close.
 function bottomSheet(dialog, gripId, closeId, onClosed, onClosing, canClose) {
   let closeTimer;
+  dialog.tabIndex = -1; // so focus can rest on the sheet itself (see show)
   const api = {
     get open() { return dialog.open; },
     show() {
       clearTimeout(closeTimer);
       dialog.classList.remove("closing");
       dialog.style.removeProperty("transform");
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) {
+        dialog.showModal();
+        // showModal() focuses the first control, which is the handle at the top.
+        // After a tap, park focus on the sheet itself so nothing looks selected.
+        if (!lastInputWasKey) dialog.focus({ preventScroll: true });
+      }
     },
     close() {
       if (!dialog.open || dialog.classList.contains("closing")) return;
@@ -873,7 +889,7 @@ function openSheet(id, { prompt = false } = {}) {
   sheet.show();
   fitBrowseHeight();
   fitAbout();
-  sheetEl.querySelector('[data-key="sheet-rank"], [data-key="rate-stars"], [data-key="finish-hold"]')?.focus({ preventScroll: true });
+  focusForKeyboard(sheetEl.querySelector('[data-key="sheet-rank"], [data-key="rate-stars"], [data-key="finish-hold"]'));
 }
 const closeSheet = () => sheet.close();
 
@@ -3747,7 +3763,7 @@ function openRankSheet() {
   withMember(() => {
     renderRankSheet();
     rankSheet.show();
-    rankSheetEl.querySelector(".slot-handle, .pool-add")?.focus({ preventScroll: true });
+    focusForKeyboard(rankSheetEl.querySelector(".slot-handle, .pool-add"));
   });
 }
 byId("topbar-btn").addEventListener("click", openRankSheet);
@@ -4352,16 +4368,27 @@ function setFoldVar(name, value) {
   foldVars[name] = value;
   clubHead.style.setProperty(name, value);
 }
-let foldFrame = 0;
+let foldFrame = 0, foldLastY = 0, foldSlackTimer = 0;
+// The banner is cut from the top by how far the header has scrolled off (--cut). While the page
+// is moving fast, the header on screen can be a frame ahead of that number, and the cut would
+// leave a thin strip of page above the banner (it shows most when a fling reaches the top). So
+// while it moves, cut a little less, by a little more than one scroll step: the
+// banner then reaches a little above where it should, never short of the top. It is exact again
+// once the scroll rests.
 function fold() {
   if (foldFrame || clubHead.hidden) return;
   foldFrame = requestAnimationFrame(() => {
     foldFrame = 0;
     const y = Math.max(0, scrollY);
+    const slack = Math.min(FOLD_END, Math.abs(foldLastY - y) * 1.25);
+    foldLastY = y;
     setFoldVar("--out", calmAt(range(y, 8, 46)).toFixed(3));
-    setFoldVar("--t", calmAt(range(y, 20, FOLD_END)).toFixed(3));
+    const cutY = Math.max(0, y - slack);
+    setFoldVar("--t", calmAt(range(cutY, 20, FOLD_END)).toFixed(3));
     setFoldVar("--in", calmAt(range(y, 50, 84)).toFixed(3));
-    setFoldVar("--cut", `${Math.min(y, FOLD_END).toFixed(1)}px`);
+    setFoldVar("--cut", `${Math.min(cutY, FOLD_END).toFixed(1)}px`);
+    clearTimeout(foldSlackTimer);
+    if (slack) foldSlackTimer = setTimeout(() => { foldLastY = y; fold(); }, 120);
   });
 }
 addEventListener("scroll", fold, { passive: true });
@@ -4396,8 +4423,10 @@ else addEventListener("scroll", () => { clearTimeout(settleTimer); if (!glide) s
 /* A calm give at the top of a club ------------------------------------------------
    The whole page gives: the banner stretches from its top edge and the title and cards ride
    down with it. Your finger, wheel or trackpad past the top does it 1:1 with rising resistance,
-   and a fling that arrives at the top does it by itself, more the faster it was going. It never
-   overshoots: it grows and eases back, once. Reduced motion turns it off. */
+   and a fling that arrives at the top does it by itself, more the faster it was going. Only a
+   finger is 1:1; everything else (wheel notches, a fling, letting go) is one critically damped
+   spring that keeps the speed it has, so nothing starts or turns with a snap. It never overshoots
+   its goal: it grows and eases back, once. Reduced motion turns it off. */
 const GIVE = {
   max: 24,         // px the page can give at most
   hardness: 0.55,  // the rubber band's constant for a pull: lower is stiffer
@@ -4405,28 +4434,30 @@ const GIVE = {
   leak: 0.18,      // s: wheel pull relaxes this fast unless more wheel arrives
   flingFrom: 300,  // px/s: a fling arriving slower than this just stops
   flingScale: 2200,// px/s: a fling this far above flingFrom gets 63% of max
-  rise: 130,       // ms: a fling's stretch grows over this, easing out
-  fall: 520,       // ms: and eases back over this, easing in and out
-  release: 260,    // ms: letting go of a pull eases back over this, easing out
+  follow: 26,      // 1/s: how fast a wheel notch's stretch grows towards its goal (a spring's rate: about 0.15 s)
+  rise: 16,        // 1/s: how fast a fling's stretch grows (gentler than a notch; about 0.2 s to its peak)
+  hold: 140,       // ms: a fling pushes towards its peak this long, then lets go
+  push: 1.36,      // a fling pushes towards this many times its peak, so letting go lands on the peak
+  home: 14,        // 1/s: easing back after letting go of a pull (about 0.35 s)
+  fall: 11,        // 1/s: easing back after a fling's peak (a little softer)
 };
 const giveEls = [byId("club-banner"), clubHead.querySelector(".club-hero-inner"), byId("club-main")];
 let giveRaw = 0, giveLeaky = false, giveHeld = false;   // a pull in progress: input before the rubber band
-let giveShown = 0, giveFrom = 0, giveFromAt = -1;       // what is shown, px; an easing back from giveFrom since giveFromAt
+let giveShown = 0, giveVel = 0;                         // what is shown, px, and how fast it is moving, px/s
 let giveHit = 0, giveHitAt = -1;                        // a fling's stretch: its height and when it arrived
 let giveFrame = 0, giveLast = 0, giveTimer = 0, giveApplied = -1;
 // Not while a sheet or dialog is open: it holds the finger, and the page behind stays still.
 const giveOn = () => !clubHead.hidden && !reduceMotion.matches && !document.querySelector("dialog[open]");
 const giveBand = (x) => GIVE.max * (1 - 1 / (x * GIVE.hardness / GIVE.max + 1));
 const giveUnband = (p) => (GIVE.max / GIVE.hardness) * (1 / (1 - Math.min(p, GIVE.max * 0.99) / GIVE.max) - 1);
-const giveOut = (u) => 1 - (1 - u) ** 3;
 function requestGive() { if (!giveFrame) giveFrame = requestAnimationFrame(giveTick); }
 function giveLetGo(now = performance.now()) {
   if (!giveHeld) return;
-  giveHeld = false; giveRaw = 0; giveFrom = giveShown; giveFromAt = now;
+  giveHeld = false; giveRaw = 0;                        // the spring takes over with the speed it had
   clearTimeout(giveTimer); requestGive();
 }
 function giveGrab() {                                   // a hand takes over from whatever was moving
-  giveRaw = giveUnband(giveShown); giveHeld = true; giveFromAt = -1; giveHitAt = -1;
+  giveRaw = giveUnband(giveShown); giveHeld = true; giveHitAt = -1;
 }
 function givePaint(px, native) {
   const key = px + native;
@@ -4437,30 +4468,37 @@ function givePaint(px, native) {
   // The banner grows from its top edge by the whole stretch. The browser's own overscroll (older
   // iOS) has already moved everything down by `native`, and the banner takes that back; ours moves
   // nothing by itself, so the title and cards ride down by it, keeping the gap under the banner.
-  banner.style.transform = `translateY(${-native}px) scale(${1 + key / clubHead.offsetHeight})`;
+  // It also reaches up to 3 px above the screen (growing with the stretch), so a hairline of page
+  // can never show along the top edge, however the frames land.
+  const bleed = Math.min(3, key);
+  banner.style.transform = `translateY(${-native - bleed}px) scale(${1 + (key + bleed) / clubHead.offsetHeight})`;
   inner.style.transform = main.style.transform = `translateY(${px}px)`;
 }
 function giveTick(now) {
   giveFrame = 0;
   const dt = giveLast ? Math.min(0.032, (now - giveLast) / 1000) : 1 / 60;
   giveLast = now;
+  let goal = 0, rate = GIVE.home;                       // letting go: back to rest
+  if (giveHeld && (scrollY >= 1 || !giveOn())) giveLetGo(now);
   if (giveHeld) {
-    if (scrollY >= 1 || !giveOn()) giveLetGo(now);
-    else { if (giveLeaky) giveRaw *= Math.exp(-dt / GIVE.leak); giveShown = giveBand(giveRaw); }
+    if (giveLeaky) giveRaw *= Math.exp(-dt / GIVE.leak);
+    goal = giveBand(giveRaw); rate = GIVE.follow;       // a wheel gives in notches: the spring eases towards each
+    if (!giveLeaky) {                                   // a finger is 1:1; the spring only learns how fast it is going
+      giveVel += ((goal - giveShown) / dt - giveVel) * 0.5; giveShown = goal; rate = 0;
+    }
+  } else if (giveHitAt >= 0) {                          // a fling: push towards its peak for a moment, then let go
+    const pushing = now - giveHitAt < GIVE.hold;
+    goal = pushing ? giveHit * GIVE.push : 0; rate = pushing ? GIVE.rise : GIVE.fall;
+    if (!pushing && giveShown < 0.05 && Math.abs(giveVel) < 2) giveHitAt = -1;
   }
-  if (!giveHeld && giveFromAt >= 0) {                   // easing back from a pull: fast at first, then settling
-    const u = Math.min(1, (now - giveFromAt) / GIVE.release);
-    giveShown = giveFrom * (1 - giveOut(u));
-    if (u >= 1) { giveShown = 0; giveFromAt = -1; }
-  }
-  if (!giveHeld && giveHitAt >= 0) {                    // a fling's stretch: out and back, one smooth hump
-    const ms = now - giveHitAt;
-    giveShown = ms < GIVE.rise ? giveHit * giveOut(ms / GIVE.rise)
-      : giveHit * (1 + Math.cos(Math.PI * Math.min(1, (ms - GIVE.rise) / GIVE.fall))) / 2;
-    if (ms >= GIVE.rise + GIVE.fall) { giveShown = 0; giveHitAt = -1; }
+  if (rate) {                                           // one critically damped spring, exact for any frame time
+    const e = giveShown - goal, k = Math.exp(-rate * dt), c = giveVel + rate * e;
+    giveShown = goal + (e + c * dt) * k; giveVel = (giveVel - rate * c * dt) * k;
+    if (!giveHeld && giveHitAt < 0 && giveShown < 0.05 && Math.abs(giveVel) < 2) giveShown = giveVel = 0;
+    else if (giveShown < 0) giveShown = giveVel = 0;
   }
   givePaint(giveShown, scrollY < 0 ? -scrollY : 0);
-  if (giveHeld || giveFromAt >= 0 || giveHitAt >= 0 || scrollY < 0) requestGive(); else giveLast = 0;
+  if (giveHeld || giveShown > 0 || giveVel > 0 || giveHitAt >= 0 || scrollY < 0) requestGive(); else giveLast = 0;
 }
 // Wheel and trackpad: only when already at the top and heading up.
 addEventListener("wheel", (e) => {
@@ -4499,7 +4537,7 @@ addEventListener("scroll", () => {
   const smooth = dtMs > 0 && dtMs < 64 && Math.abs(dy) < 200;
   if (y < 1 && giveLastY >= 1 && giveRun >= 3 && giveSpeed > GIVE.flingFrom && !fingers && !giveHeld && !glide && giveOn()) {
     giveHit = GIVE.max * (1 - Math.exp(-(giveSpeed - GIVE.flingFrom) / GIVE.flingScale));
-    giveHitAt = now; giveFromAt = -1; requestGive();
+    giveHitAt = now; requestGive();
   }
   giveRun = dy > 0 && smooth ? giveRun + 1 : 0;
   giveSpeed = smooth && dy > 0 ? giveSpeed * 0.4 + (dy / dtMs * 1000) * 0.6 : 0;   // smoothed over a few frames
@@ -4548,7 +4586,7 @@ function clearClub() {
   state.memberCount = 0;
   meetMembers = null;
   invited = null;
-  for (const s of [sheet, rankSheet, resultsSheet, statsSheet, clubSheet]) if (s.open) s.close();
+  for (const s of [sheet, rankSheet, statsSheet, clubSheet]) if (s.open) s.close();
 }
 
 const endClubLink = () => document.documentElement.classList.remove("club-link");
@@ -5122,19 +5160,105 @@ async function introFold() {
   introLeaving = false;
 }
 
-/* ---------- results ---------- */
-
-const resultsSheet = bottomSheet(byId("results"), "results-grip", "results-close", () => byId("club-menu-btn").focus({ preventScroll: true }));
+/* ---------- top candidates: a tab beside Suggestions ---------- */
 
 const ORD = ["", "1st", "2nd", "3rd"];
 
-async function openResults() {
+// One section, two views: the club's suggestions and who is ahead. Switching swaps the panels in
+// place (no sheet to dismiss). Which view is showing is not remembered: a club opens on Suggestions.
+let candidatesView = false;
+let candidatesClub = null;
+let candidatesSeq = 0;
+let candidatesSig = "";
+let formWasOpen = false;
+
+async function refreshCandidates() {
+  const seq = ++candidatesSeq;
+  const club = clubId();
   // Members see scores only; who picked what stays with organisers.
-  const { data, error } = await db.rpc(isOrganiser() ? "organiser_results" : "club_results", { p_club: clubId() });
-  if (error) { toast("Couldn't load the top candidates."); return; }
+  const { data, error } = await db.rpc(isOrganiser() ? "organiser_results" : "club_results", { p_club: club });
+  if (seq !== candidatesSeq || club !== clubId() || !candidatesView) return;
+  if (error) {
+    toast("Couldn't load the top candidates.");
+    if (!candidatesSig) setBoardView(false, { animate: false });
+    return;
+  }
+  // Only redraw when the answer changed, so a refresh for something else never blinks the list.
+  const sig = JSON.stringify(data || {});
+  if (sig === candidatesSig) return;
+  candidatesSig = sig;
   renderLeaderboard(data || {});
-  resultsSheet.show();
 }
+
+function syncBoardTabs() {
+  const tabs = [byId("tab-suggestions"), byId("tab-candidates")];
+  const single = byId("tab-candidates").hidden;
+  byId("board").hidden = candidatesView;
+  byId("candidates").hidden = !candidatesView;
+  byId("board-tabs").toggleAttribute("data-single", single);
+  tabs.forEach((tab, i) => {
+    const on = candidatesView === (i === 1);
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on && !single ? 0 : -1;
+  });
+  if (single) byId("tab-suggestions").tabIndex = -1;
+  sortWrap.hidden = candidatesView || suggestions().length < 2;
+  if (candidatesView) closeSortMenu(false);
+}
+
+function setBoardView(on, { animate = true, focus = false } = {}) {
+  if (on === candidatesView) return;
+  candidatesView = on;
+  if (on) {
+    candidatesClub = clubId();
+    // Nothing yet for this club: hold the space with a quiet line, so the page doesn't jump.
+    if (!candidatesSig) byId("candidates").replaceChildren(el("p", { class: "rank-note", text: "Loading…" }));
+    refreshCandidates();
+  }
+  syncBoardTabs();
+  const panel = on ? byId("candidates") : byId("board");
+  // The panel eases in; the one leaving is gone at once, so a tap never waits on motion.
+  if (animate) {
+    panel.animate(
+      reduceMotion.matches ? { opacity: [0, 1] } : { opacity: [0, 1], transform: ["translateY(6px)", "none"] },
+      { duration: reduceMotion.matches ? 150 : 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+  }
+  if (focus) byId(on ? "tab-candidates" : "tab-suggestions").focus({ preventScroll: true });
+}
+
+// From the club menu: switch to the tab and bring it up under the folded banner.
+function showCandidates() {
+  setBoardView(true);
+  byId("board-tabs").scrollIntoView({ block: "start", behavior: reduceMotion.matches ? "auto" : "smooth" });
+}
+
+byId("tab-suggestions").addEventListener("click", () => setBoardView(false));
+byId("tab-candidates").addEventListener("click", () => setBoardView(true));
+byId("board-tabs").addEventListener("keydown", (e) => {
+  if (byId("tab-candidates").hidden) return;
+  const go = { ArrowLeft: false, ArrowRight: true, Home: false, End: true }[e.key];
+  if (go === undefined) return;
+  e.preventDefault();
+  setBoardView(go, { focus: true });
+});
+
+afterRender.push(() => {
+  const club = clubId();
+  if (candidatesClub !== club) {
+    candidatesClub = club;
+    candidatesSig = "";
+    byId("candidates").replaceChildren();
+    if (candidatesView) setBoardView(false, { animate: false });
+  }
+  const any = suggestions().length > 0;
+  byId("tab-candidates").hidden = !any;
+  // Nothing left to rank (a book was started), or the suggest form just opened: back to Suggestions.
+  const formOpened = state.formOpen && !formWasOpen;
+  formWasOpen = state.formOpen;
+  if (candidatesView && (!any || formOpened)) setBoardView(false, { animate: false });
+  else if (candidatesView) refreshCandidates();
+  syncBoardTabs();
+});
 
 function renderLeaderboard({ books = [], people = null }) {
   const full = Array.isArray(people);
@@ -5186,7 +5310,7 @@ function renderLeaderboard({ books = [], people = null }) {
       })),
   ));
 
-  byId("results-body").replaceChildren(...[
+  byId("candidates").replaceChildren(...[
     full ? el("h3", { class: "rank-pool-title", text: "Books" }) : null,
     books.length ? el("ol", { class: "lb-books" }, ...bookRows)
       : el("p", { class: "rank-note", text: "No suggestions yet." }),
@@ -5454,7 +5578,7 @@ function renderClubMenu() {
 
   byId("club-body").replaceChildren(...[
     el("div", { class: "club-navs" },
-      navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); openResults(); }),
+      ...(suggestions().length ? [navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); showCandidates(); })] : []),
       navRow("invite", "Invite", ICONS.link),
       navRow("members", "Members", ICONS.person),
       ...(isOrganiser() ? [navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
@@ -6504,7 +6628,8 @@ function membersList() {
         personAvatar(m),
         el("span", { class: "lb-main" }, el("span", { class: "slot-title", text: m.me ? `${m.name} (you)` : m.name })),
         m.locked ? el("span", { class: "role-tag locked", text: "Locked" }) : null,
-        m.role !== "reader" ? el("span", { class: "role-tag " + m.role, text: ROLE_NAMES[m.role] }) : null,
+        m.founder ? el("span", { class: "role-tag organiser", text: "Founder" })
+          : m.role !== "reader" ? el("span", { class: "role-tag " + m.role, text: ROLE_NAMES[m.role] }) : null,
         m.me || !isOrganiser() ? null : chevronIcon(),
       )))));
 }
@@ -6518,6 +6643,12 @@ function openMember(m) {
   memberArmed = false;
   byId("member-title").textContent = m.name;
   syncMemberRole();
+  // The person who started the club can't be demoted or removed by anyone else.
+  byId("member-role").inert = !!m.founder;
+  byId("member-role").classList.toggle("locked", !!m.founder);
+  byId("member-founder").hidden = !m.founder;
+  byId("member-founder").textContent = `${m.name} started this club, so only they can step down or leave. Nobody else can change their role or remove them.`;
+  byId("member-remove").hidden = !!m.founder;
   byId("member-msg").textContent = "";
   byId("member-msg").classList.remove("error");
   syncMemberRemove();
@@ -6550,7 +6681,7 @@ byId("member-role").addEventListener("click", async (e) => {
     m.role = was;
     if (memberOpen === m) syncMemberRole();
     renderMembers();
-    memberMessage("Couldn't change that. Try again.", true);
+    memberMessage(String(error.message).includes("FOUNDER_PROTECTED") ? `${m.name} started this club, so only they can change that.` : "Couldn't change that. Try again.", true);
     return;
   }
   if (memberOpen === m) memberMessage("");
@@ -6560,7 +6691,12 @@ byId("member-remove").addEventListener("click", async () => {
   if (!m) return;
   if (!memberArmed) { memberArmed = true; syncMemberRemove(); return; }
   const { error } = await db.rpc("remove_member", { p_club: clubId(), p_member: m.id });
-  if (error) { memberArmed = false; syncMemberRemove(); memberMessage("Couldn't remove them. Try again.", true); return; }
+  if (error) {
+    memberArmed = false;
+    syncMemberRemove();
+    memberMessage(String(error.message).includes("FOUNDER_PROTECTED") ? `${m.name} started this club, so only they can leave it.` : "Couldn't remove them. Try again.", true);
+    return;
+  }
   memberEl.close();
   clubMembers = clubMembers.filter((x) => x.id !== m.id);
   renderMembers();
@@ -8144,7 +8280,9 @@ const sortLabel = el("span", { class: "sort-label" });
 const sortBtn = el("button", {
   class: "btn btn-quiet btn-sm sort-btn", type: "button", "aria-haspopup": "menu", "aria-expanded": "false",
   onclick: () => (sortMenu.classList.contains("open") ? closeSortMenu() : openSortMenu()),
-}, sortLabel, el("span", { class: "sort-caret", "aria-hidden": "true" }));
+}, sortLabel, el("span", { class: "sort-caret", "aria-hidden": "true" }),
+  // On a phone the label gives way to an icon, so the tabs beside it have room.
+  svgIcon("M3 4.5h10M5 8h6M7 11.5h2", 18, 1.4, "sort-icon"));
 const sortMenu = el("div", { class: "sort-menu", role: "menu", "aria-label": "Sort suggestions" },
   ...SORTS.map((s) => el("button", {
     class: "sort-item", type: "button", role: "menuitemradio", "data-sort": s.key, tabindex: "-1",
@@ -8192,7 +8330,6 @@ sortMenu.addEventListener("keydown", (e) => {
 document.addEventListener("pointerdown", (e) => { if (!sortWrap.contains(e.target)) closeSortMenu(false); });
 onKey("Escape", () => closeSortMenu());
 // Sorting one book is no sorting at all.
-afterRender.push(() => { sortWrap.hidden = suggestions().length < 2; });
 
 /* ---------- start ---------- */
 
