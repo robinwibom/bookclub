@@ -507,6 +507,26 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .section-head .section-title { margin: 0; }
 .section-tools { display: flex; align-items: center; gap: 8px; }
 .section-tools:empty, .intro-slot:empty { display: none; }
+/* Suggestions | Top candidates: the section title, as two tabs. With nothing to rank it is just the title. */
+.board-tabs { display: flex; align-items: flex-end; gap: 18px; min-width: 0; scroll-margin-top: 96px; }
+.board-tab {
+  position: relative; padding: 4px 0 6px; border: 0; background: none; cursor: pointer; white-space: nowrap;
+  font-family: var(--sans); font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--ink-3); transition: color 150ms ease;
+}
+.board-tab::before { content: ""; position: absolute; inset: -10px -6px -6px; } /* a 44 px target around 25 px of text */
+.board-tab::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 1px;
+  background: var(--ink); opacity: 0; transition: opacity 150ms ease;
+}
+.board-tab[aria-selected="true"] { color: var(--ink); }
+.board-tab[aria-selected="true"]::after { opacity: 1; }
+.board-tab:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; border-radius: 3px; }
+@media (hover: hover) and (pointer: fine) { .board-tab:hover { color: var(--ink); } }
+.board-tabs[data-single] .board-tab { pointer-events: none; color: var(--ink-3); }
+.board-tabs[data-single] .board-tab::after { display: none; }
+.board[hidden], .candidates[hidden] { display: none; }
+.candidates > .rank-pool-title:first-child { margin-top: 0; }
 .top-slot { display: contents; }
 
 /* Reading now: one wide card */
@@ -661,6 +681,78 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .rank-btn.ranked { border: 1.5px solid var(--star); background: var(--star); color: var(--on-star); box-shadow: var(--shadow-xs); }
 @media (hover: hover) and (pointer: fine) {
   .rank-btn:not(.ranked):hover { color: var(--star); border-color: var(--star); }
+}
+
+/* ---------- swipe and long press on a card ---------- */
+
+/* Up and down still scroll; sideways goes to the script. A long press selects and calls out nothing. */
+.board > .book:not(.skeleton) { touch-action: pan-y; -webkit-touch-callout: none; }
+@media (pointer: coarse) { .board > .book:not(.skeleton) { -webkit-user-select: none; user-select: none; } }
+/* The bookmark sits outside the card, so the card must not clip to itself while it moves. */
+.board > .book.swiping, .board > .book.held { content-visibility: visible; }
+.board > .book.swiping { will-change: translate; }
+main { overflow-x: clip; } /* a card pulled to the right is never a sideways scrollbar */
+
+.swipe-mark {
+  position: absolute; top: 50%; right: calc(100% + 10px); z-index: 2;
+  width: 40px; height: 40px; margin-top: -20px; border-radius: 50%;
+  display: grid; place-items: center; pointer-events: none; visibility: hidden;
+  background: color-mix(in srgb, var(--star) 16%, var(--surface)); color: var(--star);
+  /* It grows and brightens with the pull, so you see it coming before it counts. */
+  opacity: 0; scale: 0.55; /* set by the script while the card is pulled */
+  transition: background-color 160ms ease, color 160ms ease;
+}
+.swipe-mark svg { grid-area: 1 / 1; }
+.swipe-mark .mark-have { display: none; }
+.book.on-list .swipe-mark .mark-add { display: none; }
+.book.on-list .swipe-mark .mark-have { display: block; }
+.book.swiping .swipe-mark { visibility: visible; }
+/* Past the line: a solid colour says letting go will do it. */
+.book.armed .swipe-mark { background: var(--star); color: var(--on-star); animation: mark-pop 260ms var(--ease-out); }
+.book.armed.on-list .swipe-mark { background: var(--ink-3); color: var(--bg); }
+@keyframes mark-pop { 0% { transform: scale(0.88); } 55% { transform: scale(1.1); } 100% { transform: none; } }
+/* Let go: it fades while the card settles. */
+.book.released .swipe-mark { opacity: 0 !important; transition: opacity 200ms ease, background-color 160ms ease, color 160ms ease; }
+
+/* A hold: the card sinks as it waits, then lifts when the menu opens. */
+.board > .book.pressing { transform: scale(0.965); transition: transform 320ms var(--ease-out); }
+.board > .book.held, .board > .book.held:has(.card-open:active) {
+  position: relative; z-index: 20; transform: scale(1.025); box-shadow: var(--shadow-md);
+  transition: transform 240ms var(--ease-out), box-shadow 240ms ease;
+}
+[data-theme="editorial"] .board > .book.held { background: var(--surface); border-width: 1px; border-radius: 14px; padding: 18px 16px; }
+.press-scrim {
+  position: fixed; inset: 0; z-index: 19; touch-action: none;
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+  animation: press-scrim-in 200ms ease;
+}
+.press-scrim.leaving { opacity: 0; transition: opacity 120ms ease; }
+@keyframes press-scrim-in { from { opacity: 0; } }
+.press-menu {
+  position: fixed; z-index: 21; width: min(248px, calc(100vw - 24px)); padding: 6px;
+  display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-md);
+  animation: press-menu-in 200ms var(--ease-out);
+}
+.press-menu.instant, .press-menu.instant ~ .press-scrim, .press-scrim:has(+ .press-menu.instant) { animation: none; }
+.press-menu.leaving { opacity: 0; scale: 0.96; transition: opacity 110ms ease, scale 110ms ease; }
+@keyframes press-menu-in { from { opacity: 0; scale: 0.9; } }
+.press-item {
+  display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 12px; border-radius: 9px;
+  font: inherit; font-size: 15.5px; color: var(--ink); text-align: left; text-decoration: none;
+  background: transparent; border: 0; cursor: pointer; -webkit-user-select: none; user-select: none;
+  transition: background-color 120ms ease, scale 120ms var(--ease-out);
+}
+.press-item svg { flex: none; color: var(--ink-3); }
+.press-item:active, .press-item.hot { background: var(--line); }
+.press-item.hot { scale: 0.98; }
+.press-item.off { color: var(--ink-3); cursor: default; }
+.press-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { .press-item:not(.off):hover { background: var(--line); } }
+@media (prefers-reduced-motion: reduce) {
+  .board > .book.pressing, .board > .book.held { transition: none; }
+  .book.armed .swipe-mark { animation: none; }
+  .press-menu, .press-scrim { animation: press-scrim-in 150ms ease; }
 }
 
 /* ---------- top-3 bar ---------- */
@@ -919,6 +1011,8 @@ input.flag { outline: 2px solid var(--flag-base); outline-offset: 0; animation: 
   @starting-style { transform: translateY(100%); }
 }
 .sheet:not([open]) { display: none; }
+/* After a tap, focus rests on the sheet itself; it needs no ring. */
+.sheet:focus, .sheet:focus-visible { outline: none; }
 .sheet.closing { transform: translateY(100%); transition-duration: 220ms; transition-timing-function: var(--ease-out); }
 .sheet.dragging { transition: none; }
 .sheet::backdrop {
@@ -1489,6 +1583,12 @@ html.theme-fade::view-transition-new(root) {
   border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
   transform: rotate(45deg); transition: transform 240ms cubic-bezier(0.33, 0, 0.2, 1), margin 240ms cubic-bezier(0.33, 0, 0.2, 1);
 }
+.sort-icon { display: none; }
+@media (max-width: 519px) {
+  .sort-btn { justify-content: center; width: 34px; padding: 4px 0; margin-right: -4px; }
+  .sort-label, .sort-caret { display: none; }
+  .sort-icon { display: block; }
+}
 .sort-btn[aria-expanded="true"] { color: var(--ink); background: var(--line); }
 .sort-btn[aria-expanded="true"] .sort-caret { transform: rotate(225deg); margin-top: 3px; }
 
@@ -1688,6 +1788,9 @@ html.theme-fade::view-transition-new(root) {
 .member-dialog h2 { margin-bottom: 18px; }
 .member-dialog .member-msg { min-height: 20px; margin: -8px 0 0; }
 .member-actions { justify-content: space-between; margin-top: 14px; }
+#member-remove[hidden] + .btn { margin-left: auto; }
+.member-founder { margin: -4px 0 14px; font-size: 14px; line-height: 1.4; color: var(--ink-2); text-wrap: pretty; }
+#member-role.locked { opacity: 0.5; }
 .member-actions .sheet-remove { margin-left: -8px; }
 .member-pin .btn:disabled { opacity: 0.4; cursor: default; box-shadow: none; }
 
