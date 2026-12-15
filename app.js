@@ -1,6 +1,6 @@
 import { createClient } from "./vendor/supabase.js?v=2.120.0";
 import { CONFIG } from "./config.js";
-import { meetFrom, meetRange as meetRangeText, meetingEvent, icsFile } from "./ics.js?v=20261215-1015";
+import { meetFrom, meetRange as meetRangeText, meetingEvent, icsFile } from "./ics.js?v=20261215-1115";
 
 // How many places a list has, and the other settings a club's organisers choose (Club settings).
 // Clubs saved before the settings existed have none: they read as the old fixed rules.
@@ -9692,12 +9692,9 @@ function tbrChanged() {
 
 // The row on Your clubs.
 function tbrTile() {
-  const n = state.tbr?.length;
   return el("button", { class: "tbr-row", type: "button", "data-key": "tbr-open", "aria-haspopup": "dialog", onclick: openTbr },
     el("span", { class: "tbr-row-icon" }, svgIcon(SYMBOLS.bookmark, 18, 1.6, "", 24)),
-    el("span", { class: "tbr-row-text" },
-      el("b", { text: "To be read" }),
-      el("span", { text: n == null ? "Books you want to read" : n ? tbrCount(n) : "Books you want to read" })),
+    el("span", { class: "tbr-row-text" }, el("b", { text: "Your TBR" })),
     chevronIcon());
 }
 
@@ -10428,12 +10425,9 @@ function readChanged() {
 
 // The row on Your clubs, under the TBR.
 function readListTile() {
-  const n = state.readList?.length;
   return el("button", { class: "tbr-row", type: "button", "data-key": "read-open", "aria-haspopup": "dialog", onclick: openRead },
     el("span", { class: "tbr-row-icon" }, svgIcon(ICONS.check, 18, 1.8)),
-    el("span", { class: "tbr-row-text" },
-      el("b", { text: "Read" }),
-      el("span", { text: n ? tbrCount(n) : "Books you've read" })),
+    el("span", { class: "tbr-row-text" }, el("b", { text: "Books you've read" })),
     chevronIcon());
 }
 

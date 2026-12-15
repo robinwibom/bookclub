@@ -2692,8 +2692,7 @@ button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .tbr-row:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .tbr-row-icon { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--star-soft); color: var(--star); }
 .tbr-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.tbr-row-text b { font-size: 15px; font-weight: 600; }
-.tbr-row-text span { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.tbr-row-text b { font-size: 16px; font-weight: 600; }
 .tbr-row .card-chev { position: static; translate: none; flex: none; width: 16px; height: 16px; stroke: var(--ink-3); transition: translate 160ms var(--ease-out); }
 @media (hover: hover) and (pointer: fine) { .tbr-row:hover .card-chev { translate: 3px 0; stroke: var(--ink-2); } }
 
