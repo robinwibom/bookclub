@@ -339,30 +339,6 @@
       margin-right: 6px;
     }
 
-    /* ---------- on the way ---------- */
-
-    .soon-list { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 10px; }
-    .soon-list li {
-      padding: 13px 16px 13px 44px;
-      border: 1.5px dashed var(--line);
-      border-radius: 12px;
-      position: relative;
-      font-size: 15px;
-      line-height: 1.55;
-      color: var(--ink-2);
-    }
-    .soon-list li::before {
-      content: "";
-      position: absolute;
-      left: 16px; top: 17px;
-      width: 14px; height: 14px;
-      background: var(--gold);
-      clip-path: polygon(50% 0, 62% 36%, 100% 38%, 70% 60%, 80% 100%, 50% 76%, 20% 100%, 30% 60%, 0 38%, 38% 36%);
-      opacity: 0.8;
-    }
-    .soon-list b { font: 600 16px/1.35 var(--serif); color: var(--ink); display: block; margin-bottom: 1px; }
-    .note { font: italic 500 14.5px/1.55 var(--serif); color: var(--ink-3); margin: 18px 0 0; }
-
     /* ---------- colophon ---------- */
 
     .colophon { text-align: center; color: var(--ink-3); font-size: 13.5px; line-height: 1.7; }
@@ -393,7 +369,7 @@
       <header class="title-page">
         <p class="eyebrow">Next Read</p>
         <h1>What's new</h1>
-        <p class="tagline">A running log of what we've been writing into the app, newest page first. Come back often, there's always something new to try.</p>
+        <p class="tagline">A running log of what we've been writing into the app, newest page first. Come back often, there is always something new to try.</p>
         <div class="actions">
           <a class="btn primary" href="./">Open Next Read</a>
           <a class="btn" href="https://github.com/robinwibom/bookclub">See the source</a>
@@ -405,19 +381,175 @@
       <nav class="contents" aria-labelledby="contents-title">
         <h2 id="contents-title">Contents</h2>
         <ol>
+          <li><a href="#ch-3"><span class="num">III</span><span class="title">Shared notes and wider shelves</span><span class="dots"></span><span class="when">15 Dec</span></a></li>
           <li><a href="#ch-2"><span class="num">II</span><span class="title">Your own shelf</span><span class="dots"></span><span class="when">14 Dec</span></a></li>
           <li><a href="#ch-1"><span class="num">I</span><span class="title">Meetings find their feet</span><span class="dots"></span><span class="when">13 Dec</span></a></li>
           <li><a href="#prologue"><span class="num">&#9733;</span><span class="title">Prologue: what Next Read is</span><span class="dots"></span><span class="when">The basics</span></a></li>
-          <li><a href="#on-the-way"><span class="num">Soon</span><span class="title">On the way</span><span class="dots"></span><span class="when">Next up</span></a></li>
         </ol>
       </nav>
+
+      <div class="fleuron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1l3.1 7.6 8.2.7-6.2 5.4 1.9 8L12 18.4 5 22.7l1.9-8L.7 9.3l8.2-.7z"/></svg></div>
+
+      <!-- Chapter III -->
+      <article class="chapter" id="ch-3" aria-labelledby="ch-3-title">
+        <div class="chapter-head">
+          <div class="kicker"><span>Chapter III</span><span class="latest">Latest</span></div>
+          <h2 class="title" id="ch-3-title">Shared notes and wider shelves</h2>
+          <div class="date"><time datetime="2026-12-15">Tuesday 15 December 2026</time></div>
+        </div>
+        <p class="lead">The biggest update yet. Clubs get settings of their own and can be found by name, people get profile pages, and a meeting gets a wall for reactions. Books are quicker to save for later, and calendars now keep up when a meeting moves.</p>
+
+        <h3 class="group">Clubs and people</h3>
+        <ul class="entries">
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Club settings</h3>
+              <p>Organisers choose how their club works: how many books each person can suggest (one to three), whether to show who suggested what, whether everyone can see each other’s picks, and whether the club ranks a top three or a top five. You can also write a short About the club.</p>
+              <div class="try"><b>Try it</b>Open Club settings from a club you organise.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Find a club</h3>
+              <p>Make a club public and people can find it by name, read its About and join. Private clubs never show up. It sits in Start or join, and in Join with a code.</p>
+              <div class="try"><b>Try it</b>Open Start or join and choose Find a club.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Profile pages</h3>
+              <p>Tap a name in Members to see their profile: photo, when they joined, a short About line, up to three favourite books with a few words on why, and links to Hardcover and Goodreads. Add your own on your Profile. Your username, PIN and reading stats stay private.</p>
+              <div class="try"><b>Try it</b>Open Profile and add an About line and your three favourites.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>A Read list, next to your TBR</h3>
+              <p>Keep a list of books you have already read. Add them by search, a pasted link, or from what your clubs have finished. When a club suggests a book on your list, it is marked “You’ve read it” for you. Other members can see your list on your profile.</p>
+              <div class="try"><b>Try it</b>Open the Read row under To be read on Your clubs.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag better">Better</span>
+            <div>
+              <h3>The person who started a club is protected</h3>
+              <p>Nobody can remove them or change their role. They’re marked Founder in Members, and they can still leave whenever they like.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag better">Better</span>
+            <div>
+              <h3>Delete account tucked away</h3>
+              <p>It now lives in a ⋯ menu at the top of Profile, so it’s much harder to tap by accident.</p>
+            </div>
+          </li>
+        </ul>
+
+        <h3 class="group">Books and suggestions</h3>
+        <ul class="entries">
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Swipe a suggestion to save it</h3>
+              <p>Swipe a suggestion to the right and it goes on your TBR, with an Undo if you slip. Press and hold for a menu: add to your TBR, add to your top 3, open details or view it on Hardcover.</p>
+              <div class="try"><b>Try it</b>Swipe a suggestion card to the right on your phone, then try holding one.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Top candidates is a tab</h3>
+              <p>Suggestions and Top candidates now sit side by side as tabs, so the club’s ranking is one tap away instead of hidden in the menu.</p>
+              <div class="try"><b>Try it</b>Open a club that has suggestions and tap Top candidates.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Every book opens its book card</h3>
+              <p>Tap any book, on your TBR, in search results, in your top 3 or in your top rated, to see its card and add it to your TBR. Long titles now shrink to fit instead of being cut off.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Past suggestions and pitch notes</h3>
+              <p>When a book is started, the other suggestions wait in a Past suggestions list, and anyone can bring one back. You can add a short pitch to your suggestion, and “Yes, this is the one” now suggests the book straight away.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Series, genres and cover choice</h3>
+              <p>See “Book 2 of 10” and the series name, and the book’s main genres. Tap the cover in the book form to swipe between covers and choose the one you like. A book with no cover gets a few drawn ones to pick from.</p>
+            </div>
+          </li>
+        </ul>
+
+        <h3 class="group">Meetings</h3>
+        <ul class="entries">
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Reactions board</h3>
+              <p>Each stretch of the book gets a wall of short notes for the pages that lead up to a meeting. Mark a note as a spoiler and it stays blurred until someone taps it. Swipe between meetings to read older boards.</p>
+              <div class="try"><b>Try it</b>Open a meeting and leave a note about the pages you just read.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Subscribe to all your meetings</h3>
+              <p>Put every meeting from every club into your calendar app, and when a meeting moves, the calendar follows. Apple Calendar is one tap, Google Calendar and Outlook take a pasted link.</p>
+              <div class="try"><b>Try it</b>Add a meeting to your calendar and look for the Subscribe prompt.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag better">Better</span>
+            <div>
+              <h3>“Can you come?” gets calmer</h3>
+              <p>Going is now on the right, where your thumb is. The counts stay hidden until you have answered, then your answer folds into “You’re going” with a row of faces.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Several tasks per meeting, and Finish book</h3>
+              <p>A meeting can have a quote and several tasks, each for one person or for everyone. A Finish book switch fills in the last page for you. Finishing a book with meetings still planned asks if you want to cancel them.</p>
+            </div>
+          </li>
+        </ul>
+
+        <h3 class="group">How it feels</h3>
+        <ul class="entries">
+          <li class="entry">
+            <span class="tag better">Better</span>
+            <div>
+              <h3>A smoother banner stretch</h3>
+              <p>Pulling the club banner down now starts and settles without any snap, whether you use a finger, a trackpad or a mouse wheel.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag fixed">Fixed</span>
+            <div>
+              <h3>No more blue ring on iPhone drawers</h3>
+              <p>The top of a drawer no longer looks selected the moment it opens.</p>
+            </div>
+          </li>
+        </ul>
+
+      </article>
 
       <div class="fleuron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1l3.1 7.6 8.2.7-6.2 5.4 1.9 8L12 18.4 5 22.7l1.9-8L.7 9.3l8.2-.7z"/></svg></div>
 
       <!-- Chapter II -->
       <article class="chapter" id="ch-2" aria-labelledby="ch-2-title">
         <div class="chapter-head">
-          <div class="kicker"><span>Chapter II</span><span class="latest">Latest</span></div>
+          <div class="kicker"><span>Chapter II</span></div>
           <h2 class="title" id="ch-2-title">Your own shelf</h2>
           <div class="date"><time datetime="2026-12-14">Monday 14 December 2026</time></div>
         </div>
@@ -675,29 +807,6 @@
           <h2 class="title" id="prologue-title">Prologue: what Next Read is</h2>
         </div>
         <p class="lead">Next Read helps a book club decide what to read next. Anyone can suggest a book, everyone ranks their top three, and the most popular picks rise to the top. Once a book is chosen, it helps you split it into meetings, each with a date and how far to read. Belong to more than one club? Keep them all in one place, each with its own name and look.</p>
-      </section>
-
-      <div class="fleuron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1l3.1 7.6 8.2.7-6.2 5.4 1.9 8L12 18.4 5 22.7l1.9-8L.7 9.3l8.2-.7z"/></svg></div>
-
-      <!-- On the way -->
-      <section class="chapter" id="on-the-way" aria-labelledby="otw-title">
-        <div class="chapter-head">
-          <div class="kicker">Pencilled in the margin</div>
-          <h2 class="title" id="otw-title">On the way</h2>
-        </div>
-        <p class="lead">These are being written right now. They aren't in the app yet, and the details may change before they are.</p>
-        <ul class="soon-list">
-          <li><b>Club settings and Find a club</b>Change how your club looks and works in one place, and look up a club to join.</li>
-          <li><b>Top candidates</b>A tab beside Suggestions that shows which books the club is leaning towards.</li>
-          <li><b>A reactions board for each reading stretch</b>React to how far you've read, so the group can share the moment as it happens.</li>
-          <li><b>Series, genres and cover choice</b>See which series a book belongs to, pick the cover you like best, and add pages to a meeting.</li>
-          <li><b>Smarter meetings</b>Several tasks in one meeting, a Going list on the right, and a Finish book option.</li>
-          <li><b>Swipe to add to your TBR</b>Swipe a suggestion to the right to save it for later, or hold it for a menu.</li>
-          <li><b>Your own Read list</b>Mark books you've already read, and see them marked as read inside your clubs.</li>
-          <li><b>Calendars that stay in sync</b>When a meeting moves, the event in your calendar follows.</li>
-          <li><b>Profile pages</b>Links to people's profiles, with Delete account tucked away in a menu.</li>
-          <li><b>A softer banner stretch</b>Pulling the club banner down feels smoother still.</li>
-        </ul>
       </section>
 
       <div class="fleuron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1l3.1 7.6 8.2.7-6.2 5.4 1.9 8L12 18.4 5 22.7l1.9-8L.7 9.3l8.2-.7z"/></svg></div>
