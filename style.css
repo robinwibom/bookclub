@@ -1707,6 +1707,17 @@ html.theme-fade::view-transition-new(root) {
 /* pages-nowrap: "304 pages" stays together; the line breaks at the " · " instead. */
 .author .pages { white-space: nowrap; }
 
+/* Outside the club's target page count (Club settings, Rules): only the number is coloured. */
+:root { --pg-near: #a8650a; --pg-far: #b3261e; }
+[data-theme="midnight"] { --pg-near: #e8a64a; --pg-far: #f08a82; }
+@media (prefers-color-scheme: dark) { [data-theme="paper"] { --pg-near: #e8a64a; --pg-far: #f08a82; } }
+.pg-near { color: var(--pg-near) !important; }
+.pg-far { color: var(--pg-far) !important; }
+
+.pages-range-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pages-range label > span { font-size: 14px; font-weight: 500; color: var(--ink-2); }
+.pages-range .field-error { margin: 6px 0 0; }
+
 /* ---------- profile, members and history ---------- */
 
 .club-head { display: flex; align-items: center; gap: 6px; margin-bottom: 14px; }
