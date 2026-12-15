@@ -805,9 +805,6 @@ function bookText(book, { pitch = true } = {}) {
     el("h3", { text: book.title }),
     authorLine(book),
     pitch && book.description ? el("p", { class: "pitch", text: book.description }) : null,
-    book.link && isHttps(book.link)
-      ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
-      : null,
   ];
 }
 
@@ -1186,9 +1183,6 @@ function renderBookCard(book) {
         book.author ? el("p", { class: "author" }, authorLink(book.author)) : null,
         pages ? el("p", { class: "pages-line" + pageFitClass(book.pages), text: pages }) : null,
         extra(hardcoverNode(book, "more")),
-        extra(book.link && isHttps(book.link)
-          ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
-          : null),
       ),
     ),
     aboutBook(book, { lines: 4 }),
@@ -1275,9 +1269,6 @@ function renderSheet() {
         extra(genreTags(book)),
         extra(suggesterLine(book)),
         extra(hardcoverNode(book, "more")),
-        extra(book.link && isHttps(book.link)
-          ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
-          : null),
       ),
     ),
     book.pitch && book.status === "suggested"
@@ -2456,9 +2447,7 @@ function renderBookScreen() {
       el("h2", { class: "mt-label", id: "bk-about-label", text: "About the book" }),
       el("p", { text: book.description }), toggle);
   }
-  const link = book.link && isHttps(book.link)
-    ? el("a", { class: "bk-link", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" }) : null;
-  const links = el("div", { class: "bk-links" }, hardcoverNode(book, "bk-link"), link);
+  const links = el("div", { class: "bk-links" }, hardcoverNode(book, "bk-link"));
 
   // The next meeting, one row; it opens the meeting screen.
   const list = state.meetings;
