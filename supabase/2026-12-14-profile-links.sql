@@ -1,7 +1,7 @@
 -- A person can add links to their own Hardcover and Goodreads profiles, and Profile shows them.
--- Only the account itself can read them (members has row level security and no client grants;
--- my_clubs returns them as part of your own profile). Deleting the account removes them with the row.
--- The app leaves the Links section out until my_clubs returns `links`, so the order of rollout doesn't matter.
+-- members has row level security and no client grants, so nothing reads them directly. The account reads its own
+-- through my_profile() and the people in its clubs through member_profile() (both in 2026-12-14-profile-pages.sql).
+-- Deleting the account removes them with the row.
 
 alter table public.members add column if not exists hardcover_url text;
 alter table public.members add column if not exists goodreads_url text;
@@ -36,21 +36,3 @@ $function$;
 
 revoke all on function public.set_profile_links(text, text) from public, anon, authenticated, service_role;
 grant execute on function public.set_profile_links(text, text) to authenticated;
-
-create or replace function public.my_clubs()
- returns json
- language sql
- stable security definer
- set search_path to ''
-as $function$
-  select json_build_object('account', public.current_member(),
-    'profile', (select json_build_object('colour', m.avatar_colour, 'photo', m.avatar_url,
-                  'links', json_build_object('hardcover', m.hardcover_url, 'goodreads', m.goodreads_url))
-                from public.members m where m.id = public.current_member()),
-    'clubs', coalesce((select json_agg(
-        (public.club_json(c)::jsonb || jsonb_build_object('name_here', m.display_name, 'role', m.role,
-                                                          'suspended', c.suspended_at is not null))::json
-        order by m.joined_at)
-      from public.club_members m join public.clubs c on c.id = m.club_id
-      where m.member_id = public.current_member()), '[]'::json));
-$function$;

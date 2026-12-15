@@ -1604,6 +1604,72 @@ html.theme-fade::view-transition-new(root) {
 @media (hover: hover) and (pointer: fine) { .profile-link:hover { background: var(--line); } }
 .link-field { display: flex; flex-direction: column; gap: 4px; }
 .link-label { font-size: 14px; font-weight: 500; color: var(--ink-2); }
+
+/* About, favourite books and the profile a club sees. Cards are quiet; the cover does the talking. */
+.profile-visible { margin: -8px 0 20px; font-size: 13px; line-height: 19px; color: var(--ink-3); text-align: center; }
+.about-input { resize: none; min-height: 0; line-height: 1.45; }
+.about-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; margin-top: -2px; }
+.about-foot .btn-sm { padding: 5px 14px; }
+.about-foot .btn { margin-left: auto; transition: transform 160ms var(--ease-out), opacity 180ms ease, background-color 150ms ease; }
+.about-foot .btn.is-idle { opacity: 0; pointer-events: none; }
+.about-count { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink-3); }
+
+.fav-list { display: flex; flex-direction: column; gap: 10px; }
+.fav-card {
+  display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px; text-align: left;
+  font: inherit; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-xs);
+}
+button.fav-card { cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease; }
+button.fav-card:active { transform: scale(0.98); }
+.fav-card.is-static { box-shadow: none; align-items: flex-start; }
+.fav-card .cover { flex: none; }
+.fav-card .card-chev { position: static; translate: none; flex: none; }
+.fav-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fav-title { font-family: var(--serif); font-size: 17px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.fav-author { font-size: 14px; line-height: 19px; color: var(--ink-2); overflow-wrap: anywhere; }
+.fav-note {
+  margin-top: 6px; font-size: 14px; line-height: 20px; font-style: italic; color: var(--ink-2); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+.is-static .fav-note { -webkit-line-clamp: 5; }
+.fav-empty { min-height: 66px; background: transparent; border-style: dashed; box-shadow: none; color: var(--ink-3); }
+.fav-empty .fav-title { font-family: inherit; font-size: 15px; font-weight: 500; color: var(--ink-2); }
+.fav-plus { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 50%; background: var(--line); color: var(--ink-2); }
+.fav-plus svg { fill: none; stroke: currentColor; stroke-linecap: round; }
+.fav-help { margin: 0 0 12px; font-size: 14px; line-height: 20px; color: var(--ink-2); }
+.fav-results { margin-top: 8px; min-height: 120px; transition: opacity 180ms ease; }
+.fav-results.busy { opacity: 0.55; }
+.fav-hit {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 8px; margin: 0 -8px; text-align: left;
+  font: inherit; color: var(--ink); background: transparent; border: 0; border-radius: 12px; cursor: pointer;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease;
+}
+.fav-hit:active { background: var(--line); transform: scale(0.99); }
+.fav-hit .cover { flex: none; }
+.fav-chosen { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; }
+.fav-chosen .fav-card { flex: 1; min-width: 0; }
+.fav-actions { justify-content: space-between; }
+.fav-actions .btn-primary { margin-left: auto; }
+
+.avatar-xl { --ring: 3px; width: 76px; height: 76px; font-size: 30px; flex: none; }
+.person-hero { display: flex; align-items: center; gap: 16px; margin: 2px 0 20px; }
+.person-id { min-width: 0; }
+.person-name-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.person-name { margin: 0; font-family: var(--serif); font-size: 24px; font-weight: 600; line-height: 1.2; color: var(--ink); overflow-wrap: anywhere; }
+.person-since { margin: 2px 0 0; font-size: 13px; line-height: 19px; color: var(--ink-3); }
+.person-bio { margin: 0 0 22px; font-size: 17px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+.person-empty { margin: 8px 0 0; font-size: 15px; line-height: 22px; color: var(--ink-2); }
+.person-note { margin-top: 18px; }
+.person-manage { margin-top: 24px; }
+@media (hover: hover) and (pointer: fine) {
+  button.fav-card:hover, .fav-hit:hover { background: var(--line); }
+  button.fav-card:hover .card-chev { translate: 3px 0; stroke: var(--ink-2); }
+}
+button.fav-card:focus-visible, .fav-hit:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  button.fav-card:active, .fav-hit:active { transform: none; }
+}
 .club-navs { display: flex; flex-direction: column; margin: 6px 0 0; border-top: 1px solid var(--line); }
 .club-nav {
   display: flex; align-items: center; justify-content: space-between; width: 100%;
