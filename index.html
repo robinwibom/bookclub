@@ -18,14 +18,14 @@
     // the code has asked the database which club it is, so the page doesn't start blank.
     if (/[?&]club=/.test(location.search)) document.documentElement.classList.add("club-link");
   </script>
-  <link rel="modulepreload" href="app.js?v=20261215-0930">
-  <link rel="modulepreload" href="ics.js?v=20261215-0930">
+  <link rel="modulepreload" href="app.js?v=20261215-1015">
+  <link rel="modulepreload" href="ics.js?v=20261215-1015">
   <link rel="modulepreload" href="vendor/supabase.js?v=2.120.0">
   <link rel="modulepreload" href="config.js">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261215-0930">
+  <link rel="stylesheet" href="style.css?v=20261215-1015">
 </head>
 <body>
   <!-- Your clubs: every club you're in, then a way to start or join one. -->
@@ -219,6 +219,11 @@
   <!-- Subscribe to all meetings: how to put every meeting in a calendar app that keeps itself up to date. Opens from the meeting screen, the club menu and Profile. -->
   <dialog id="subscribe" class="meeting subscribe" aria-labelledby="subscribe-title">
     <div id="subscribe-body" class="meeting-body"></div>
+  </dialog>
+
+  <!-- Send feedback: a note and up to three screenshots for the admin. Opens from Profile and the club menu. -->
+  <dialog id="feedback" class="meeting feedback" aria-labelledby="feedback-title">
+    <div id="feedback-body" class="meeting-body"></div>
   </dialog>
 
   <!-- Your TBR: books you want to read, kept on your account. Opens from Your clubs. -->
@@ -448,6 +453,6 @@
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261215-0930"></script>
+  <script type="module" src="app.js?v=20261215-1015"></script>
 </body>
 </html>

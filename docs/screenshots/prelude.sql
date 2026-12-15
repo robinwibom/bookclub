@@ -13,7 +13,7 @@ create function vault.create_secret(s text, n text) returns void language sql as
 create schema cron;
 create function cron.schedule(a text, b text, c text) returns int language sql as $$ select 1 $$;
 create schema storage;
-create table storage.buckets(id text primary key, name text, public boolean);
+create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
 create table storage.objects(id uuid default gen_random_uuid() primary key, bucket_id text, name text, owner uuid, metadata jsonb);
 create function storage.foldername(n text) returns text[] language sql as $$ select string_to_array(n,'/') $$;
 create schema supabase_vault;
