@@ -2404,7 +2404,16 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .symbol-pick[aria-checked="true"] { border-color: var(--club); background: var(--club); color: #f3ead6; }
 .swatch:active, .symbol-pick:active { transform: scale(0.92); }
 .invite-link { width: 100%; font-size: 14px; color: var(--ink-2); }
-.invite-actions { display: flex; gap: 8px; }
+.field-with-icons { position: relative; }
+.field-with-icons .invite-link { padding-right: 52px; }
+.field-with-icons:has(.field-icons button + button) .invite-link { padding-right: 92px; }
+.field-icons { position: absolute; inset: 0 4px 0 auto; display: flex; align-items: center; }
+.field-icon { appearance: none; background: none; border: 0; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px;
+  color: var(--ink-2); cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease; }
+.field-icon svg { width: 18px; height: 18px; }
+.field-icon:active { transform: scale(0.94); }
+.field-icon:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+@media (hover: hover) and (pointer: fine) { .field-icon:hover { background: var(--line); color: var(--ink); } }
 .invite-code { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: 0.12em; font-variant-numeric: tabular-nums; }
 .sheet-remove.armed { color: #b3261e; }
 

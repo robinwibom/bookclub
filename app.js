@@ -4179,6 +4179,8 @@ const ICONS = {
   trophy: "M5 2.5h6v3.5a3 3 0 01-6 0zM5 4H3a2 2 0 002 2.5M11 4h2a2 2 0 01-2 2.5M8 9v2.5M5.5 13.5h5",
   brush: "M10.5 2.5l3 3-6 6H4.5v-3zM2.5 13.5h4",
   pen: "M10.5 3l2.5 2.5L6 12.5H3.5V10z",
+  copy: "M6 6h7v7.5H6zM3 10.5V2.5h7",
+  share: "M8 10V2.5M5 5l3-3 3 3M3.5 8v5.5h9V8",
 };
 
 const PHOTO_ICONS = {
@@ -6177,12 +6179,20 @@ function inviteBlock() {
   if (!inviteCode) return [];
   const url = `${location.origin}${location.pathname}?join=${inviteCode}`;
   const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
-  const copy = el("button", { class: "btn btn-primary", type: "button", "data-key": "invite-copy", onclick: async () => {
-    try { await navigator.clipboard.writeText(url); say(msg, "Copied"); } catch { say(msg, "Couldn't copy. Select the link and copy it.", true); }
-  } }, "Copy link");
-  const share = navigator.share ? el("button", { class: "btn", type: "button", "data-key": "invite-share", onclick: () => {
+  // Copy and Share are icons inside the link field. Copy turns into a check for a moment.
+  let copied = 0;
+  const copy = el("button", { class: "field-icon", type: "button", "data-key": "invite-copy", "aria-label": "Copy link", onclick: async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      copy.replaceChildren(checkIcon());
+      copy.setAttribute("aria-label", "Copied");
+      clearTimeout(copied);
+      copied = setTimeout(() => { copy.replaceChildren(svgIcon(ICONS.copy, 18, 1.5)); copy.setAttribute("aria-label", "Copy link"); }, 1500);
+    } catch { say(msg, "Couldn't copy. Select the link and copy it.", true); }
+  } }, svgIcon(ICONS.copy, 18, 1.5));
+  const share = navigator.share ? el("button", { class: "field-icon", type: "button", "data-key": "invite-share", "aria-label": "Share link", onclick: () => {
     navigator.share({ title: state.club.name, url }).catch(() => {});
-  } }, "Share") : null;
+  } }, svgIcon(ICONS.share, 18, 1.5)) : null;
   const renew = isOrganiser() ? el("button", { class: "btn btn-quiet btn-sm" + (inviteArmed ? " sheet-remove armed" : ""), type: "button", "data-key": "invite-renew", onclick: async () => {
     if (!inviteArmed) { inviteArmed = true; renderMembers(); return; }
     inviteArmed = false;
@@ -6197,8 +6207,10 @@ function inviteBlock() {
   return [
     el("div", { class: "member-field" },
       el("label", { class: "member-label", for: "invite-link", text: "Invite link" }),
-      el("input", { id: "invite-link", class: "invite-link", readonly: true, value: url, onfocus: (e) => e.target.select() }),
-      el("div", { class: "invite-actions" }, copy, share), msg),
+      el("div", { class: "field-with-icons" },
+        el("input", { id: "invite-link", class: "invite-link", readonly: true, value: url, onfocus: (e) => e.target.select() }),
+        el("div", { class: "field-icons" }, copy, share)),
+      msg),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "Code" }),
       el("div", { class: "invite-code-row" }, el("p", { class: "invite-code", text: inviteCode }), renew)),
