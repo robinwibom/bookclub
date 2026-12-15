@@ -18,13 +18,14 @@
     // the code has asked the database which club it is, so the page doesn't start blank.
     if (/[?&]club=/.test(location.search)) document.documentElement.classList.add("club-link");
   </script>
-  <link rel="modulepreload" href="app.js?v=20261214-0800">
+  <link rel="modulepreload" href="app.js?v=20261215-0700">
+  <link rel="modulepreload" href="ics.js?v=20261215-0700">
   <link rel="modulepreload" href="vendor/supabase.js?v=2.120.0">
   <link rel="modulepreload" href="config.js">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261214-0800">
+  <link rel="stylesheet" href="style.css?v=20261215-0100">
 </head>
 <body>
   <!-- Your clubs: every club you're in, then a way to start or join one. -->
@@ -117,6 +118,9 @@
             </div>
           </div>
         </div>
+        <label id="pitch-field" class="pitch-field"><span>Pitch <span class="optional">(optional)</span></span>
+          <textarea id="f-pitch" name="pitch" maxlength="300" rows="2" placeholder="Why should the club read this next?"></textarea>
+        </label>
         <div class="form-actions">
           <button id="cancel-form" class="btn btn-quiet" type="button">Cancel</button>
           <button id="save-form" class="btn btn-primary" type="submit" disabled>Suggest</button>
@@ -144,12 +148,16 @@
       </div>
     </section>
 
-    <section class="section" aria-labelledby="board-title">
+    <section class="section" aria-label="Suggestions and top candidates">
       <div class="section-head">
-        <h2 id="board-title" class="section-title">Suggestions</h2>
+        <div id="board-tabs" class="board-tabs" role="tablist" data-single>
+          <button id="tab-suggestions" class="board-tab" type="button" role="tab" aria-selected="true" aria-controls="board">Suggestions</button>
+          <button id="tab-candidates" class="board-tab" type="button" role="tab" aria-selected="false" aria-controls="candidates" tabindex="-1" hidden>Top candidates</button>
+        </div>
         <div id="board-tools" class="section-tools"></div>
       </div>
-      <div id="board" class="board" aria-busy="true">
+      <div id="candidates" class="candidates" role="tabpanel" aria-labelledby="tab-candidates" hidden></div>
+      <div id="board" class="board" role="tabpanel" aria-labelledby="tab-suggestions" aria-busy="true">
         <article class="book skeleton" data-id="skeleton-1" aria-hidden="true">
           <div class="cover-wrap"><div class="cover"></div></div>
           <div class="book-body">
@@ -177,6 +185,17 @@
       </div>
     </section>
 
+    <section id="past-section" class="section past-section" aria-labelledby="past-title" hidden>
+      <div class="section-head">
+        <h2 id="past-title" class="section-title">Past suggestions <span id="past-count" class="section-count">0</span></h2>
+        <div class="section-tools"><button id="past-toggle" class="btn btn-quiet btn-sm" type="button" aria-expanded="false" aria-controls="past">Show</button></div>
+      </div>
+      <div id="past" class="past-list" hidden>
+        <p id="past-note" class="past-note">Suggestions from earlier rounds.</p>
+        <div id="past-grid" class="past-grid"></div>
+      </div>
+    </section>
+
     <section id="shelf-section" class="section" aria-labelledby="shelf-title" hidden>
       <div class="section-head">
         <h2 id="shelf-title" class="section-title">Read <span id="shelf-count" class="section-count">0</span></h2>
@@ -196,9 +215,19 @@
     <div id="bookscreen-body" class="meeting-body"></div>
   </dialog>
 
+  <!-- Subscribe to all meetings: how to put every meeting in a calendar app that keeps itself up to date. Opens from the meeting screen, the club menu and Profile. -->
+  <dialog id="subscribe" class="meeting subscribe" aria-labelledby="subscribe-title">
+    <div id="subscribe-body" class="meeting-body"></div>
+  </dialog>
+
   <!-- Your TBR: books you want to read, kept on your account. Opens from Your clubs. -->
   <dialog id="tbr" class="meeting tbr" aria-labelledby="tbr-title">
     <div id="tbr-body" class="meeting-body"></div>
+  </dialog>
+
+  <!-- Your Read list: books you've read, kept on your account. Opens from Your clubs. -->
+  <dialog id="readlist" class="meeting tbr readlist" aria-labelledby="readlist-title">
+    <div id="readlist-body" class="meeting-body"></div>
   </dialog>
 
   <dialog id="sheet" class="sheet" aria-labelledby="sheet-title">
@@ -226,16 +255,6 @@
       <p id="rank-live" class="sr-only" aria-live="polite"></p>
       <h3 class="rank-pool-title">Suggestions</h3>
       <ul id="rank-pool" class="rank-pool"></ul>
-    </div>
-  </dialog>
-
-  <dialog id="results" class="sheet results-sheet" aria-labelledby="results-title">
-    <div id="results-grip" class="sheet-grip">
-      <button id="results-close" class="sheet-handle" type="button" aria-label="Close top candidates"><span></span></button>
-    </div>
-    <div class="sheet-body">
-      <h2 id="results-title" class="rank-title">Top candidates</h2>
-      <div id="results-body"></div>
     </div>
   </dialog>
 
@@ -287,6 +306,7 @@
           <button type="button" data-role="organiser" aria-pressed="false">Organiser</button>
         </div>
       </div>
+      <p id="member-founder" class="member-founder" hidden></p>
       <p id="member-msg" class="join-msg member-msg" aria-live="polite"></p>
       <div class="confirm-actions member-actions">
         <button id="member-remove" class="btn btn-quiet sheet-remove" type="button"><span id="member-remove-text">Remove from club</span></button>
@@ -351,6 +371,7 @@
       <h2 id="picker-title">Choose the next book</h2>
       <div id="picker-list" class="picker-list" role="radiogroup" aria-labelledby="picker-title"></div>
       <span id="picker-error" class="field-error" hidden>Pick a book first.</span>
+      <p class="picker-note">The other suggestions move to Past suggestions, where anyone can bring one back. Everyone’s top 3 is cleared.</p>
       <div class="confirm-actions">
         <button value="cancel" class="btn btn-quiet" type="submit" formnovalidate>Cancel</button>
         <button id="picker-ok" value="ok" class="btn btn-primary" type="submit">Start reading</button>
@@ -385,6 +406,6 @@
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261214-0800"></script>
+  <script type="module" src="app.js?v=20261215-0100"></script>
 </body>
 </html>

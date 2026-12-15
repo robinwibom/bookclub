@@ -397,6 +397,9 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .book-body { min-width: 0; flex: 1; display: flex; flex-direction: column; padding-right: 44px; pointer-events: none; }
 .book-body a, .book-body button { pointer-events: auto; }
 .book h3 { font-size: var(--title-size); font-weight: var(--title-weight); line-height: 1.2; overflow-wrap: anywhere; }
+/* A title shrinks to fit its lines before it is cut (fitTitles in app.js); the ellipsis is the last resort. */
+.fit-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--title-lines, 2); overflow: hidden; }
+.sheet-meta h2.fit-title { --title-lines: 3; padding-bottom: 0.1em; margin-bottom: -0.1em; }
 .author { margin: 2px 0 0; color: var(--ink-2); font-size: 14px; overflow-wrap: anywhere; }
 .pitch {
   margin: 10px 0 0; font-size: 14px; color: var(--ink); overflow-wrap: anywhere;
@@ -507,6 +510,26 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .section-head .section-title { margin: 0; }
 .section-tools { display: flex; align-items: center; gap: 8px; }
 .section-tools:empty, .intro-slot:empty { display: none; }
+/* Suggestions | Top candidates: the section title, as two tabs. With nothing to rank it is just the title. */
+.board-tabs { display: flex; align-items: flex-end; gap: 18px; min-width: 0; scroll-margin-top: 96px; }
+.board-tab {
+  position: relative; padding: 4px 0 6px; border: 0; background: none; cursor: pointer; white-space: nowrap;
+  font-family: var(--sans); font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--ink-3); transition: color 150ms ease;
+}
+.board-tab::before { content: ""; position: absolute; inset: -10px -6px -6px; } /* a 44 px target around 25 px of text */
+.board-tab::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 1px;
+  background: var(--ink); opacity: 0; transition: opacity 150ms ease;
+}
+.board-tab[aria-selected="true"] { color: var(--ink); }
+.board-tab[aria-selected="true"]::after { opacity: 1; }
+.board-tab:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; border-radius: 3px; }
+@media (hover: hover) and (pointer: fine) { .board-tab:hover { color: var(--ink); } }
+.board-tabs[data-single] .board-tab { pointer-events: none; color: var(--ink-3); }
+.board-tabs[data-single] .board-tab::after { display: none; }
+.board[hidden], .candidates[hidden] { display: none; }
+.candidates > .rank-pool-title:first-child { margin-top: 0; }
 .top-slot { display: contents; }
 
 /* Reading now: one wide card */
@@ -663,6 +686,78 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
   .rank-btn:not(.ranked):hover { color: var(--star); border-color: var(--star); }
 }
 
+/* ---------- swipe and long press on a card ---------- */
+
+/* Up and down still scroll; sideways goes to the script. A long press selects and calls out nothing. */
+.board > .book:not(.skeleton) { touch-action: pan-y; -webkit-touch-callout: none; }
+@media (pointer: coarse) { .board > .book:not(.skeleton) { -webkit-user-select: none; user-select: none; } }
+/* The bookmark sits outside the card, so the card must not clip to itself while it moves. */
+.board > .book.swiping, .board > .book.held { content-visibility: visible; }
+.board > .book.swiping { will-change: translate; }
+main { overflow-x: clip; } /* a card pulled to the right is never a sideways scrollbar */
+
+.swipe-mark {
+  position: absolute; top: 50%; right: calc(100% + 10px); z-index: 2;
+  width: 40px; height: 40px; margin-top: -20px; border-radius: 50%;
+  display: grid; place-items: center; pointer-events: none; visibility: hidden;
+  background: color-mix(in srgb, var(--star) 16%, var(--surface)); color: var(--star);
+  /* It grows and brightens with the pull, so you see it coming before it counts. */
+  opacity: 0; scale: 0.55; /* set by the script while the card is pulled */
+  transition: background-color 160ms ease, color 160ms ease;
+}
+.swipe-mark svg { grid-area: 1 / 1; }
+.swipe-mark .mark-have { display: none; }
+.book.on-list .swipe-mark .mark-add { display: none; }
+.book.on-list .swipe-mark .mark-have { display: block; }
+.book.swiping .swipe-mark { visibility: visible; }
+/* Past the line: a solid colour says letting go will do it. */
+.book.armed .swipe-mark { background: var(--star); color: var(--on-star); animation: mark-pop 260ms var(--ease-out); }
+.book.armed.on-list .swipe-mark { background: var(--ink-3); color: var(--bg); }
+@keyframes mark-pop { 0% { transform: scale(0.88); } 55% { transform: scale(1.1); } 100% { transform: none; } }
+/* Let go: it fades while the card settles. */
+.book.released .swipe-mark { opacity: 0 !important; transition: opacity 200ms ease, background-color 160ms ease, color 160ms ease; }
+
+/* A hold: the card sinks as it waits, then lifts when the menu opens. */
+.board > .book.pressing { transform: scale(0.965); transition: transform 320ms var(--ease-out); }
+.board > .book.held, .board > .book.held:has(.card-open:active) {
+  position: relative; z-index: 20; transform: scale(1.025); box-shadow: var(--shadow-md);
+  transition: transform 240ms var(--ease-out), box-shadow 240ms ease;
+}
+[data-theme="editorial"] .board > .book.held { background: var(--surface); border-width: 1px; border-radius: 14px; padding: 18px 16px; }
+.press-scrim {
+  position: fixed; inset: 0; z-index: 19; touch-action: none;
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+  animation: press-scrim-in 200ms ease;
+}
+.press-scrim.leaving { opacity: 0; transition: opacity 120ms ease; }
+@keyframes press-scrim-in { from { opacity: 0; } }
+.press-menu {
+  position: fixed; z-index: 21; width: min(248px, calc(100vw - 24px)); padding: 6px;
+  display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-md);
+  animation: press-menu-in 200ms var(--ease-out);
+}
+.press-menu.instant, .press-menu.instant ~ .press-scrim, .press-scrim:has(+ .press-menu.instant) { animation: none; }
+.press-menu.leaving { opacity: 0; scale: 0.96; transition: opacity 110ms ease, scale 110ms ease; }
+@keyframes press-menu-in { from { opacity: 0; scale: 0.9; } }
+.press-item {
+  display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 12px; border-radius: 9px;
+  font: inherit; font-size: 15.5px; color: var(--ink); text-align: left; text-decoration: none;
+  background: transparent; border: 0; cursor: pointer; -webkit-user-select: none; user-select: none;
+  transition: background-color 120ms ease, scale 120ms var(--ease-out);
+}
+.press-item svg { flex: none; color: var(--ink-3); }
+.press-item:active, .press-item.hot { background: var(--line); }
+.press-item.hot { scale: 0.98; }
+.press-item.off { color: var(--ink-3); cursor: default; }
+.press-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { .press-item:not(.off):hover { background: var(--line); } }
+@media (prefers-reduced-motion: reduce) {
+  .board > .book.pressing, .board > .book.held { transition: none; }
+  .book.armed .swipe-mark { animation: none; }
+  .press-menu, .press-scrim { animation: press-scrim-in 150ms ease; }
+}
+
 /* ---------- top-3 bar ---------- */
 
 body.has-topbar { padding-bottom: 96px; }
@@ -748,6 +843,17 @@ body.has-topbar { padding-bottom: 96px; }
 .pool-row, .result-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .pool-row:last-child, .result-row:last-child { border-bottom: 0; }
 .pool-add { min-width: 64px; }
+/* A row that opens the book's card is one button underneath; the controls on the row sit above it. */
+.row-open {
+  position: absolute; inset: 0; z-index: 1; padding: 0; border: 0; background: transparent;
+  border-radius: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: background-color 150ms ease;
+}
+.row-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.slot-remove, .slot-handle, .pool-add { position: relative; z-index: 2; }
+.pool-row, .tbr-item { position: relative; }
+.pool-row .row-open, .tbr-item .row-open { inset: 0 -8px; border-radius: 10px; }
+.row-open:active { background: color-mix(in srgb, var(--ink) 5%, transparent); }
 /* Pressed, Add sinks a little further than other buttons and darkens, so the tap reads before the row moves. */
 .pool-add:active { transform: scale(0.94); background: color-mix(in srgb, var(--ink) 12%, var(--surface)); }
 .pool-empty { font-size: 14px; color: var(--ink-3); padding: 8px 0; }
@@ -919,6 +1025,8 @@ input.flag { outline: 2px solid var(--flag-base); outline-offset: 0; animation: 
   @starting-style { transform: translateY(100%); }
 }
 .sheet:not([open]) { display: none; }
+/* After a tap, focus rests on the sheet itself; it needs no ring. */
+.sheet:focus, .sheet:focus-visible { outline: none; }
 .sheet.closing { transform: translateY(100%); transition-duration: 220ms; transition-timing-function: var(--ease-out); }
 .sheet.dragging { transition: none; }
 .sheet::backdrop {
@@ -976,6 +1084,8 @@ input.flag { outline: 2px solid var(--flag-base); outline-offset: 0; animation: 
 .sheet-star.on .check-icon { color: color-mix(in srgb, var(--star) 80%, var(--ink)); }
 /* Your #N opens the Top 3 screen: a quiet chevron says it leads somewhere. */
 .sheet-star .card-chev { position: static; translate: none; width: 14px; height: 14px; margin-left: -2px; opacity: 0.55; stroke: currentColor; }
+.sheet-tbr { grid-column: 1 / -1; }
+.sheet-tbr[aria-pressed="true"] { background: color-mix(in srgb, var(--ink) 7%, transparent); border-color: color-mix(in srgb, var(--ink-3) 70%, transparent); }
 .sheet-read[aria-pressed="true"] { background: var(--read-soft); border-color: color-mix(in srgb, var(--read-ink) 30%, transparent); color: var(--read-ink); }
 .sheet-remove { color: #a3392b; }
 @media (prefers-color-scheme: dark) { [data-theme="paper"] .sheet-remove { color: #f0907e; } [data-theme="paper"] .sheet-remove.armed { background: #4a2620; } }
@@ -1489,6 +1599,12 @@ html.theme-fade::view-transition-new(root) {
   border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
   transform: rotate(45deg); transition: transform 240ms cubic-bezier(0.33, 0, 0.2, 1), margin 240ms cubic-bezier(0.33, 0, 0.2, 1);
 }
+.sort-icon { display: none; }
+@media (max-width: 519px) {
+  .sort-btn { justify-content: center; width: 34px; padding: 4px 0; margin-right: -4px; }
+  .sort-label, .sort-caret { display: none; }
+  .sort-icon { display: block; }
+}
 .sort-btn[aria-expanded="true"] { color: var(--ink); background: var(--line); }
 .sort-btn[aria-expanded="true"] .sort-caret { transform: rotate(225deg); margin-top: 3px; }
 
@@ -1584,6 +1700,125 @@ html.theme-fade::view-transition-new(root) {
 .profile-msg:empty { display: none; }
 .profile-username { font-size: 17px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; min-height: 1.4em; }
 .profile-note { margin: 0; min-height: 0; }
+/* Profile's corner menu: the ⋯ sits at the right end of the sheet's heading, the menu opens under it. */
+.club-more { position: relative; margin: -4px -8px -4px auto; } /* 44px tall, but takes no more room than the heading, so Profile and Admin keep the same height */
+.club-more[hidden] { display: none; }
+.club-more .sheet-menu { z-index: 3; }
+.club-more .sheet-menu-item { white-space: nowrap; }
+/* Links to Hardcover and Goodreads: small and quiet, up under the name, so they're seen first without shouting. */
+.profile-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.links-top { justify-content: center; margin: -10px 0 18px; }
+.person-links { margin-top: 8px; }
+.profile-link {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 10px;
+  font-size: 13px; font-weight: 500; color: var(--ink-2); text-decoration: none;
+  background: transparent; border: 1px solid var(--line); border-radius: 999px;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease;
+}
+.profile-link:active { transform: scale(0.97); }
+.profile-link:focus-visible, .link-edit:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.profile-link-icon { flex: none; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; color: var(--ink-3); }
+.link-edit {
+  min-height: 28px; padding: 0 8px; font: inherit; font-size: 13px; color: var(--ink-3); background: transparent; border: 0; border-radius: 8px; cursor: pointer;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+@media (hover: hover) and (pointer: fine) { .profile-link:hover { background: var(--line); color: var(--ink); } .link-edit:hover { color: var(--ink); background: var(--line); } }
+.link-field { display: flex; flex-direction: column; gap: 4px; }
+.link-label { font-size: 14px; font-weight: 500; color: var(--ink-2); }
+
+/* About, favourite books and the profile a club sees. Cards are quiet; the cover does the talking. */
+.profile-visible { margin: -8px 0 20px; font-size: 13px; line-height: 19px; color: var(--ink-3); text-align: center; }
+.about-input { resize: none; min-height: 0; line-height: 1.45; }
+.about-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; margin-top: -2px; }
+.about-foot .btn-sm { padding: 5px 14px; }
+/* About: Save sits inside the field's bottom corner and fades in once the text changes, so nothing below moves. */
+.about-wrap { position: relative; }
+.about-wrap .about-input { padding-bottom: 40px; }
+.about-foot.is-inside { position: absolute; left: 12px; right: 8px; bottom: 6px; min-height: 0; margin: 0; pointer-events: none; }
+.about-foot.is-inside .btn { pointer-events: auto; }
+.about-foot.is-inside .btn.is-idle { pointer-events: none; }
+.about-foot .btn { margin-left: auto; transition: transform 160ms var(--ease-out), opacity 180ms ease, background-color 150ms ease; }
+.about-foot .btn.is-idle { opacity: 0; pointer-events: none; }
+.about-count { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink-3); }
+
+/* Favourites: one row of three covers, nothing else. */
+.fav-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.fav-cover {
+  display: block; width: 100%; padding: 0; border: 0; background: transparent; border-radius: 4px 8px 8px 4px; cursor: pointer;
+  transition: transform 160ms var(--ease-out), box-shadow 160ms ease;
+}
+.fav-cover:active { transform: scale(0.97); }
+.fav-cover .cover-fav { width: 100%; height: auto; aspect-ratio: 2 / 3; }
+.fav-cover[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink-3); }
+.fav-cover:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.fav-empty {
+  display: grid; place-items: center; aspect-ratio: 2 / 3; color: var(--ink-3);
+  border: 1px dashed var(--line); border-radius: 6px; background: transparent;
+}
+.fav-hint { margin: 2px 0 0; font-size: 13px; line-height: 19px; color: var(--ink-3); }
+/* Someone's note opens under the row: the height eases from 0 so what's below moves with it. */
+.fav-caption { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 220ms var(--ease-out); }
+.fav-caption.open { grid-template-rows: 1fr; }
+.fav-caption-in { overflow: hidden; min-height: 0; display: flex; flex-direction: column; gap: 2px; }
+.fav-caption.open .fav-caption-in { padding-top: 6px; }
+.fav-card {
+  display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px; text-align: left;
+  font: inherit; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-xs);
+}
+button.fav-card { cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease; }
+button.fav-card:active { transform: scale(0.98); }
+.fav-card.is-static { box-shadow: none; align-items: flex-start; }
+.fav-card .cover { flex: none; }
+.fav-card .card-chev { position: static; translate: none; flex: none; }
+.fav-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fav-title { font-family: var(--serif); font-size: 17px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.fav-author { font-size: 14px; line-height: 19px; color: var(--ink-2); overflow-wrap: anywhere; }
+.fav-note {
+  margin-top: 6px; font-size: 14px; line-height: 20px; font-style: italic; color: var(--ink-2); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+.is-static .fav-note { -webkit-line-clamp: 5; }
+.fav-empty { min-height: 66px; background: transparent; border-style: dashed; box-shadow: none; color: var(--ink-3); }
+.fav-empty .fav-title { font-family: inherit; font-size: 15px; font-weight: 500; color: var(--ink-2); }
+.fav-plus { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 50%; background: var(--line); color: var(--ink-2); }
+.fav-plus svg { fill: none; stroke: currentColor; stroke-linecap: round; }
+.fav-help { margin: 0 0 12px; font-size: 14px; line-height: 20px; color: var(--ink-2); }
+.fav-results { margin-top: 8px; min-height: 120px; transition: opacity 180ms ease; }
+.fav-results.busy { opacity: 0.55; }
+.fav-hit {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 8px; margin: 0 -8px; text-align: left;
+  font: inherit; color: var(--ink); background: transparent; border: 0; border-radius: 12px; cursor: pointer;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease;
+}
+.fav-hit:active { background: var(--line); transform: scale(0.99); }
+.fav-hit .cover { flex: none; }
+.fav-chosen { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; }
+.fav-chosen .fav-card { flex: 1; min-width: 0; }
+.fav-actions { justify-content: space-between; }
+.fav-actions .btn-primary { margin-left: auto; }
+
+.avatar-xl { --ring: 3px; width: 76px; height: 76px; font-size: 30px; flex: none; }
+.person-hero { display: flex; align-items: center; gap: 16px; margin: 2px 0 20px; }
+.person-id { min-width: 0; }
+.person-name-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.person-name { margin: 0; font-family: var(--serif); font-size: 24px; font-weight: 600; line-height: 1.2; color: var(--ink); overflow-wrap: anywhere; }
+.person-since { margin: 2px 0 0; font-size: 13px; line-height: 19px; color: var(--ink-3); }
+.person-bio { margin: 0 0 22px; font-size: 17px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+.person-empty { margin: 8px 0 0; font-size: 15px; line-height: 22px; color: var(--ink-2); }
+.person-note { margin-top: 18px; }
+.person-manage { margin-top: 24px; }
+@media (hover: hover) and (pointer: fine) {
+  .fav-cover:hover { transform: translateY(-2px); }
+  button.fav-card:hover, .fav-hit:hover { background: var(--line); }
+  button.fav-card:hover .card-chev { translate: 3px 0; stroke: var(--ink-2); }
+}
+button.fav-card:focus-visible, .fav-hit:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  button.fav-card:active, .fav-hit:active, .fav-cover:active { transform: none; }
+  .fav-cover:hover { transform: none; }
+  .fav-caption { transition: none; }
+}
 .club-navs { display: flex; flex-direction: column; margin: 6px 0 0; border-top: 1px solid var(--line); }
 .club-nav {
   display: flex; align-items: center; justify-content: space-between; width: 100%;
@@ -1657,6 +1892,16 @@ html.theme-fade::view-transition-new(root) {
   display: flex; align-items: center; gap: 14px; padding: 12px 14px;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--card-radius);
 }
+button.stat-top {
+  width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer;
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+  transition: transform 160ms var(--ease-out), border-color 150ms ease;
+}
+button.stat-top:active { transform: scale(0.985); }
+button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { button.stat-top:hover { border-color: color-mix(in srgb, var(--ink-3) 55%, var(--line)); } }
+.stat-top .card-chev { position: static; translate: none; flex: none; width: 14px; height: 14px; margin-left: auto; stroke: currentColor; opacity: 0.5; }
+@media (prefers-reduced-motion: reduce) { button.stat-top:active { transform: none; } }
 .cover-stat { width: 44px; height: 66px; font-size: 7px; padding: 3px; border-radius: 2px 4px 4px 2px; }
 .cover-stat > span { -webkit-line-clamp: 6; }
 .stat-top-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -1688,6 +1933,9 @@ html.theme-fade::view-transition-new(root) {
 .member-dialog h2 { margin-bottom: 18px; }
 .member-dialog .member-msg { min-height: 20px; margin: -8px 0 0; }
 .member-actions { justify-content: space-between; margin-top: 14px; }
+#member-remove[hidden] + .btn { margin-left: auto; }
+.member-founder { margin: -4px 0 14px; font-size: 14px; line-height: 1.4; color: var(--ink-2); text-wrap: pretty; }
+#member-role.locked { opacity: 0.5; }
 .member-actions .sheet-remove { margin-left: -8px; }
 .member-pin .btn:disabled { opacity: 0.4; cursor: default; box-shadow: none; }
 
@@ -1721,7 +1969,7 @@ html.theme-fade::view-transition-new(root) {
 .seg-3 button[aria-pressed="true"], .seg-slide button[aria-pressed="true"] { background: transparent; box-shadow: none; }
 .seg-3 button, .seg-slide button { transition: color 200ms ease; }
 @media (prefers-reduced-motion: reduce) {
-  .club-nav:active, .club-person:active, .club-back:active { transform: none; }
+  .club-nav:active, .club-person:active, .club-back:active, .profile-link:active { transform: none; }
   .settle-in { transform: none; @starting-style { opacity: 0; transform: none; } }
   .seg-3 .seg-thumb, .seg-slide .seg-thumb { transition: none; }
 }
@@ -2339,6 +2587,7 @@ html.theme-fade::view-transition-new(root) {
 .tbr-hero { padding: 20px 20px 0; }
 .tbr-title { margin: 10px 0 0; font-family: var(--serif); font-size: 36px; font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; color: var(--m-head); }
 .tbr-sub { min-height: 1.5em; margin: 8px 0 0; font-size: 16px; color: var(--m-ink-2); font-variant-numeric: tabular-nums; }
+.tbr-note { margin: 4px 0 0; font-size: 14px; line-height: 20px; color: var(--m-ink-3); }
 .tbr-search { margin: 14px 20px 0; }
 .tbr-input {
   display: block; width: 100%; min-height: 48px; padding: 0 14px; border-radius: 12px;
@@ -2360,8 +2609,45 @@ html.theme-fade::view-transition-new(root) {
 .tbr-club { margin-top: 16px; }
 .tbr-club-name { margin: 0 0 2px; font-family: var(--serif); font-size: 17px; font-weight: 600; color: var(--m-head); }
 .tbr-empty { margin: 12px 0 0; font-size: 15px; line-height: 1.5; color: var(--m-ink-2); text-wrap: pretty; }
+/* Subscribe to all meetings: a page of its own, on the meeting screen's look. */
+/* The prompt after adding a meeting to the calendar: eases in under the button, and goes when answered. */
+.mt-subnudge {
+  margin-top: 14px; padding: 16px; border-radius: 14px; background: var(--m-card); box-shadow: var(--shadow-xs);
+  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
+  @starting-style { opacity: 0; transform: translateY(6px); }
+}
+.mt-subnudge p { margin: 0 0 12px; font-size: 15px; line-height: 1.45; color: var(--m-ink-2); text-wrap: pretty; }
+.mt-subnudge-btns { display: grid; grid-template-columns: auto 1fr; gap: 8px; }
+.mt-subnudge-btns .mt-btn { padding: 0 12px; line-height: 1.2; text-align: center; }
+.mt-subnudge-btns .mt-btn.pri { padding: 0 14px; }
+@media (prefers-reduced-motion: reduce) { .mt-subnudge { transition: opacity 150ms ease; @starting-style { opacity: 0; transform: none; } } }
+.sub-lead { margin: 10px 0 0; font-size: 17px; line-height: 1.5; color: var(--m-ink-2); text-wrap: pretty; }
+.sub-section { margin: 28px 20px 0; padding-top: 20px; border-top: 1px solid var(--m-line); }
+.sub-h { margin: 0 0 8px; font-family: var(--serif); font-size: 20px; font-weight: 600; color: var(--m-head); }
+.sub-text { margin: 0 0 14px; font-size: 16px; line-height: 1.5; color: var(--m-ink-2); text-wrap: pretty; }
+.sub-go { width: 100%; text-decoration: none; }
+.sub-go:disabled { opacity: 0.5; cursor: default; }
+.sub-steps { margin: 0 0 16px; padding-left: 22px; font-size: 16px; line-height: 1.5; color: var(--m-ink-2); }
+.sub-steps li { margin-top: 6px; padding-left: 4px; text-wrap: pretty; }
+.sub-steps li::marker { color: var(--m-gold); font-weight: 600; }
+.sub-copy { display: flex; gap: 8px; }
+.sub-link {
+  flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--m-edge); background: var(--m-card);
+  color: var(--m-ink-2); font: 14px var(--sans); text-overflow: ellipsis;
+}
+.sub-link:focus { outline: none; border-color: var(--m-gold); }
+.sub-link:focus-visible { box-shadow: 0 0 0 3px var(--m-gold-faint); }
+.sub-copy .mt-btn:disabled { opacity: 0.5; cursor: default; }
+.sub-note { margin: 20px 20px 0; font-size: 14px; line-height: 1.5; color: var(--m-ink-3); text-wrap: pretty; }
+.sub-error { color: #c0392b; }
+.sub-private .sub-text { margin-bottom: 6px; }
+.sub-reset { width: 100%; transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease; }
+.sub-reset.armed { color: #b3261e; border-color: color-mix(in srgb, #b3261e 40%, transparent); background: color-mix(in srgb, #b3261e 10%, transparent); }
+.sub-reset:disabled { opacity: 0.5; cursor: default; }
 .tbr-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--m-line); }
 .tbr-items > .tbr-item:last-child { border-bottom: 0; }
+.tbr-item .row-open:active { background: var(--m-soft); }
+.tbr-act, .tbr-added { position: relative; z-index: 2; }
 .tbr-item.fresh { animation: tbr-in 260ms var(--ease-out); }
 @keyframes tbr-in { from { opacity: 0; transform: translateY(6px); } }
 .tbr-item .cover-sm { flex: none; }
@@ -2373,6 +2659,14 @@ html.theme-fade::view-transition-new(root) {
 .tbr-added { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 6px; font-size: 14px; font-weight: 600; color: var(--m-ink-3); }
 .tbr-added .check-icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (prefers-reduced-motion: reduce) { .tbr-item.fresh { animation: none; } }
+
+.read-rows { display: flex; flex-direction: column; }
+.read-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.read-row:last-child { border-bottom: 0; }
+.read-row:focus { outline: none; }
+.read-row .cover { flex: none; }
+.read-row .fav-title { font-size: 16px; }
+.read-more { margin-left: -10px; }
 
 /* What the app is, for someone who has just arrived: a headline and a line. */
 .hello { grid-column: 1 / -1; max-width: 520px; margin: 4px 0 18px; }
@@ -2738,3 +3032,45 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .admin-card .pin-request-actions { flex-wrap: wrap; justify-content: flex-start; }
 .admin-card .pin-request-actions .btn { white-space: nowrap; }
 .club-suspended .member-field { margin: 0; padding: 0; }
+
+/* ---------- pitch note and past suggestions ---------- */
+
+/* The suggester's reason to pick the book. It stands in for the blurb on a suggestion's card. */
+.pitch-note {
+  margin: 10px 0 0; padding-left: 10px; font-size: 14px; line-height: 1.4; color: var(--ink);
+  border-left: 2px solid color-mix(in srgb, var(--ink-3) 55%, transparent); overflow-wrap: anywhere;
+}
+.pitch-text {
+  margin: 0; font-style: italic;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+.pitch-label {
+  display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--ink-3); margin-bottom: 1px;
+}
+.sheet-pitch { margin-top: 18px; padding-left: 12px; border-left: 2px solid color-mix(in srgb, var(--ink-3) 55%, transparent); }
+.sheet-pitch h3 { font-size: 13px; font-weight: 600; color: var(--ink-3); margin: 0 0 4px; }
+.sheet-pitch p { margin: 0; font-size: 15px; line-height: 1.5; font-style: italic; white-space: pre-line; overflow-wrap: anywhere; color: var(--ink); }
+.pitch-field textarea { min-height: 0; }
+
+.picker-note { margin: 12px 0 0; font-size: 13px; line-height: 1.4; color: var(--ink-3); text-wrap: balance; }
+
+.past-section .section-title { margin: 0; }
+.past-note { margin: 0 0 12px; font-size: 13px; color: var(--ink-3); }
+.past-grid { display: flex; flex-wrap: wrap; gap: 12px; }
+/* A cover you can tap: it presses in, and the picked one lifts out of the rest with a ring. */
+.past-cover {
+  position: relative; padding: 0; border: 0; background: none; border-radius: 6px; cursor: pointer; line-height: 0;
+  transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out);
+}
+.past-cover .cover { transition: box-shadow 160ms var(--ease-out); }
+.past-cover:active { transform: scale(0.96); }
+.past-cover:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.pitch-field { margin-top: 16px; }
+
+/* Past suggestions: the sheet's two buttons stack, and a note about a taken suggestion sits above them. */
+.past-sheet-actions { grid-template-columns: 1fr; }
+.past-taken { margin: 0; font-size: 13px; color: var(--ink-3); }
+.sheet-bring { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+.sheet-bring:disabled { opacity: 0.4; cursor: default; }
+.sheet-remove-past { color: var(--ink-3); }
