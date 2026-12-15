@@ -3532,3 +3532,7 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .sheet-extras .genres, .sheet-extras .suggester, .sheet-extras .more { margin: 0; }
 .sheet-extras .suggester { flex-basis: 100%; }
 .sheet-head.tight .series-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+
+/* The series name in a series line opens the author's page at that series: underline only, no chevron. */
+.se-lnk svg { display: none; }
+.se[data-series] { scroll-margin-top: 16px; }

@@ -760,7 +760,14 @@ function seriesText(book) {
 }
 const seriesLine = (book, cls = "series-line") => {
   const text = seriesText(book);
-  return text ? el("p", { class: cls, text }) : null;
+  if (!text) return null;
+  // The series name opens the author's page at that series; the rest ("Book 2 of 10 · ") stays plain.
+  const at = book.author ? text.indexOf(book.series_name) : -1;
+  if (at < 0) return el("p", { class: cls, text });
+  const link = el("button", { class: "au-lnk se-lnk", type: "button", "aria-haspopup": "dialog", "aria-label": `${book.series_name}: the series on ${book.author}'s page` },
+    el("span", { text: book.series_name }));
+  link.addEventListener("click", (e) => { e.stopPropagation(); openAuthorNamed(book.author, book.series_name); });
+  return el("p", { class: cls }, text.slice(0, at), link, text.slice(at + book.series_name.length));
 };
 // The two genres most people tag the book with, as quiet tags.
 function genreTags(book, cls = "genres") {
@@ -1178,10 +1185,10 @@ function renderBookCard(book) {
         el("h2", { id: "sheet-title", class: "fit-title", text: book.title }),
         book.author ? el("p", { class: "author" }, authorLink(book.author)) : null,
         pages ? el("p", { class: "pages-line" + pageFitClass(book.pages), text: pages }) : null,
+        extra(hardcoverNode(book, "more")),
         extra(book.link && isHttps(book.link)
           ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
           : null),
-        extra(hardcoverNode(book, "more")),
       ),
     ),
     aboutBook(book, { lines: 4 }),
@@ -1267,10 +1274,10 @@ function renderSheet() {
         seriesLine(book),
         extra(genreTags(book)),
         extra(suggesterLine(book)),
+        extra(hardcoverNode(book, "more")),
         extra(book.link && isHttps(book.link)
           ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
           : null),
-        extra(hardcoverNode(book, "more")),
       ),
     ),
     book.pitch && book.status === "suggested"
@@ -2451,7 +2458,7 @@ function renderBookScreen() {
   }
   const link = book.link && isHttps(book.link)
     ? el("a", { class: "bk-link", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" }) : null;
-  const links = el("div", { class: "bk-links" }, link, hardcoverNode(book, "bk-link"));
+  const links = el("div", { class: "bk-links" }, hardcoverNode(book, "bk-link"), link);
 
   // The next meeting, one row; it opens the meeting screen.
   const list = state.meetings;
@@ -10442,10 +10449,11 @@ function openAuthor(card) {
 
 // From a book's author name: Hardcover is asked who that is. Only an author whose name is exactly it counts, so a
 // common name never opens the wrong person.
-async function openAuthorNamed(name) {
+async function openAuthorNamed(name, series = null) {
   const known = authorSlugs.get(plainTitle(name));
-  if (known) return openAuthor(known);
+  if (known) { authorSeriesTarget = series; return openAuthor(known); }
   showAuthor({ name, slug: null, image: null, books_count: null, top_books: [] }, "loading");
+  authorSeriesTarget = series;
   const v = authorView;
   const found = await findCatalog(name);
   if (authorView !== v) return;
@@ -10534,8 +10542,10 @@ function shelfItem(book, key) {
       book.rating != null ? el("span", { class: "shelf-rating" }, `${oneDecimal(book.rating)} `, starSvg(11)) : null));
 }
 
+// Set when the page is opened from a series name: the page scrolls to that series once its books are in.
+let authorSeriesTarget = null;
 function seriesSection(s, n) {
-  return el("section", { class: "se" },
+  return el("section", { class: "se", "data-series": plainTitle(s.name) },
     el("div", { class: "se-head" }, el("h3", { text: s.name }), el("span", { class: "se-count", text: tbrCount(s.books.length) })),
     el("div", { class: "shelf" }, ...s.books.map((b, i) => shelfItem(b, `series-${n}-add-${i}`))));
 }
@@ -10576,6 +10586,11 @@ function paintAuthor() {
           sub ? el("p", { class: "au-count", text: sub }) : null)),
       body));
   fitRichSoon(authorBody);
+  if (v.state === "ready" && authorSeriesTarget) {
+    const sec = authorBody.querySelector(`.se[data-series="${CSS.escape(plainTitle(authorSeriesTarget))}"]`);
+    authorSeriesTarget = null;
+    if (sec) requestAnimationFrame(() => { authorBody.scrollTop = Math.max(0, sec.offsetTop - authorBody.offsetTop - 16); });
+  }
 }
 
 /* Suggesting from your list: the button under the title field opens your TBR, and the book
