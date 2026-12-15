@@ -321,7 +321,12 @@
     .tag.fixed { background: var(--fixed-soft); color: var(--fixed-ink); }
     .entry h3 { font: 600 17px/1.35 var(--serif); margin: 0; letter-spacing: -0.005em; text-wrap: balance; }
     .entry p { margin: 4px 0 0; color: var(--ink-2); font-size: 15px; line-height: 1.6; text-wrap: pretty; }
+    .entry > div { display: flow-root; }
+    /* A phone picture sits to the right of its entry on a wide page, and under it on a phone. */
+    .shots { float: right; width: 190px; margin: 2px -6px 10px 22px; }
+    .shots img { display: block; width: 100%; height: auto; }
     .try {
+      display: flow-root;
       margin-top: 10px;
       padding: 8px 12px;
       border-left: 3px solid var(--gold);
@@ -355,6 +360,8 @@
       .sheet::after { left: 22px; }
       .ribbon { right: 24px; width: 22px; height: 68px; }
       .entry { grid-template-columns: 1fr; row-gap: 8px; }
+      .entry > div { display: flex; flex-direction: column; }
+      .shots { float: none; order: 99; width: 220px; max-width: 80%; margin: 12px 0 0 -10px; }
       .tag { margin-top: 0; }
       .lead { font-size: 17px; }
       .contents .when { font-size: 12.5px; }
@@ -404,6 +411,7 @@
           <li class="entry">
             <span class="tag new">New</span>
             <div>
+              <figure class="shots"><img src="docs/changelog/club-settings.webp" width="438" height="808" alt="Club settings, Rules tab: how many suggestions each person can make, whether names and picks are shown, and top 3 or top 5" loading="lazy" decoding="async"></figure>
               <h3>Club settings</h3>
               <p>Organisers choose how their club works: how many books each person can suggest (one to three), whether to show who suggested what, whether everyone can see each other’s picks, and whether the club ranks a top three or a top five. You can also write a short About the club.</p>
               <div class="try"><b>Try it</b>Open Club settings from a club you organise.</div>
@@ -412,6 +420,7 @@
           <li class="entry">
             <span class="tag new">New</span>
             <div>
+              <figure class="shots"><img src="docs/changelog/find-a-club.webp" width="438" height="748" alt="Find a club: a search box and a list of public clubs with their About text" loading="lazy" decoding="async"></figure>
               <h3>Find a club</h3>
               <p>Make a club public and people can find it by name, read its About and join. Private clubs never show up. It sits in Start or join, and in Join with a code.</p>
               <div class="try"><b>Try it</b>Open Start or join and choose Find a club.</div>
@@ -420,6 +429,7 @@
           <li class="entry">
             <span class="tag new">New</span>
             <div>
+              <figure class="shots"><img src="docs/changelog/profile-page.webp" width="438" height="892" alt="A member profile with their About line, three favourite books and Read list" loading="lazy" decoding="async"></figure>
               <h3>Profile pages</h3>
               <p>Tap a name in Members to see their profile: photo, when they joined, a short About line, up to three favourite books with a few words on why, and links to Hardcover and Goodreads. Add your own on your Profile. Your username, PIN and reading stats stay private.</p>
               <div class="try"><b>Try it</b>Open Profile and add an About line and your three favourites.</div>
@@ -428,6 +438,7 @@
           <li class="entry">
             <span class="tag new">New</span>
             <div>
+              <figure class="shots"><img src="docs/changelog/read-list.webp" width="438" height="808" alt="The Read list page, with a search box and the books on the list" loading="lazy" decoding="async"></figure>
               <h3>A Read list, next to your TBR</h3>
               <p>Keep a list of books you have already read. Add them by search, a pasted link, or from what your clubs have finished. When a club suggests a book on your list, it is marked “You’ve read it” for you. Other members can see your list on your profile.</p>
               <div class="try"><b>Try it</b>Open the Read row under To be read on Your clubs.</div>
@@ -454,6 +465,7 @@
           <li class="entry">
             <span class="tag new">New</span>
             <div>
+              <figure class="shots"><img src="docs/changelog/hold-menu.webp" width="438" height="892" alt="A suggestion held down, with a menu: Add to my TBR, Add to my top 3, Open details, View on Hardcover" loading="lazy" decoding="async"></figure>
               <h3>Swipe a suggestion to save it</h3>
               <p>Swipe a suggestion to the right and it goes on your TBR, with an Undo if you slip. Press and hold for a menu: add to your TBR, add to your top 3, open details or view it on Hardcover.</p>
               <div class="try"><b>Try it</b>Swipe a suggestion card to the right on your phone, then try holding one.</div>
@@ -462,6 +474,7 @@
           <li class="entry">
             <span class="tag new">New</span>
             <div>
+              <figure class="shots"><img src="docs/changelog/top-candidates.webp" width="438" height="668" alt="The Suggestions and Top candidates tabs, with Top candidates open and Piranesi in first place" loading="lazy" decoding="async"></figure>
               <h3>Top candidates is a tab</h3>
               <p>Suggestions and Top candidates now sit side by side as tabs, so the club’s ranking is one tap away instead of hidden in the menu.</p>
               <div class="try"><b>Try it</b>Open a club that has suggestions and tap Top candidates.</div>
@@ -477,6 +490,7 @@
           <li class="entry">
             <span class="tag new">New</span>
             <div>
+              <figure class="shots"><img src="docs/changelog/suggest-form.webp" width="438" height="808" alt="The Suggest a book form with an optional pitch field" loading="lazy" decoding="async"></figure>
               <h3>Past suggestions and pitch notes</h3>
               <p>When a book is started, the other suggestions wait in a Past suggestions list, and anyone can bring one back. You can add a short pitch to your suggestion, and “Yes, this is the one” now suggests the book straight away.</p>
             </div>
@@ -484,6 +498,7 @@
           <li class="entry">
             <span class="tag new">New</span>
             <div>
+              <figure class="shots"><img src="docs/changelog/book-series.webp" width="438" height="892" alt="A book card showing Book 2 of 5 in a series, genre tags, a pitch and the About text" loading="lazy" decoding="async"></figure>
               <h3>Series, genres and cover choice</h3>
               <p>See “Book 2 of 10” and the series name, and the book’s main genres. Tap the cover in the book form to swipe between covers and choose the one you like. A book with no cover gets a few drawn ones to pick from.</p>
             </div>
@@ -495,6 +510,7 @@
           <li class="entry">
             <span class="tag new">New</span>
             <div>
+              <figure class="shots"><img src="docs/changelog/reactions.webp" width="438" height="892" alt="The reactions board: a wall of short notes, one of them blurred as a spoiler" loading="lazy" decoding="async"></figure>
               <h3>Reactions board</h3>
               <p>Each stretch of the book gets a wall of short notes for the pages that lead up to a meeting. Mark a note as a spoiler and it stays blurred until someone taps it. Swipe between meetings to read older boards.</p>
               <div class="try"><b>Try it</b>Open a meeting and leave a note about the pages you just read.</div>
@@ -503,6 +519,7 @@
           <li class="entry">
             <span class="tag new">New</span>
             <div>
+              <figure class="shots"><img src="docs/changelog/subscribe.webp" width="438" height="892" alt="The Subscribe to all meetings page, with a Subscribe button and steps for Google Calendar" loading="lazy" decoding="async"></figure>
               <h3>Subscribe to all your meetings</h3>
               <p>Put every meeting from every club into your calendar app, and when a meeting moves, the calendar follows. Apple Calendar is one tap, Google Calendar and Outlook take a pasted link.</p>
               <div class="try"><b>Try it</b>Add a meeting to your calendar and look for the Subscribe prompt.</div>
@@ -511,6 +528,7 @@
           <li class="entry">
             <span class="tag better">Better</span>
             <div>
+              <figure class="shots"><img src="docs/changelog/meeting-rsvp.webp" width="438" height="688" alt="A meeting with two tasks, a You’re going answer with a row of faces, and the reactions board starting" loading="lazy" decoding="async"></figure>
               <h3>“Can you come?” gets calmer</h3>
               <p>Going is now on the right, where your thumb is. The counts stay hidden until you have answered, then your answer folds into “You’re going” with a row of faces.</p>
             </div>
@@ -560,6 +578,7 @@
           <li class="entry">
             <span class="tag new">New</span>
             <div>
+              <figure class="shots"><img src="docs/changelog/to-be-read.webp" width="438" height="808" alt="The To be read page, with a search box and a list of books" loading="lazy" decoding="async"></figure>
               <h3>A personal To be read list</h3>
               <p>Keep a private list of books you'd like to read some day. Add a book by searching for it, pasting a Goodreads or Hardcover link, or picking one from what your clubs are suggesting. Only you can see it.</p>
               <div class="try"><b>Try it</b>Open the To be read row on Your clubs and add your first book.</div>
@@ -568,6 +587,7 @@
           <li class="entry">
             <span class="tag new">New</span>
             <div>
+              <figure class="shots"><img src="docs/changelog/profile-reading.webp" width="438" height="808" alt="Your reading on Profile: books read, pages read, average stars and top rated book" loading="lazy" decoding="async"></figure>
               <h3>Your reading, on your Profile</h3>
               <p>See books read, pages read, your average stars, how many of your suggestions your clubs went on to read, and your top rated book. In more than one club? You'll get a count for each. The numbers are only shown to you.</p>
               <div class="try"><b>Try it</b>Open Profile and look for Your reading under your photo.</div>
@@ -587,6 +607,7 @@
           <li class="entry">
             <span class="tag new">New</span>
             <div>
+              <figure class="shots"><img src="docs/changelog/already-suggested.webp" width="438" height="688" alt="Typing Piranesi in the Suggest form, with a note that the book is already suggested" loading="lazy" decoding="async"></figure>
               <h3>"Already suggested" while you type</h3>
               <p>If someone in the club has already put forward the book you're typing, Next Read tells you straight away, before you've filled in anything else.</p>
               <div class="try"><b>Try it</b>Start typing the title of a book your club has already suggested.</div>
@@ -651,6 +672,7 @@
           <li class="entry">
             <span class="tag new">New</span>
             <div>
+              <figure class="shots"><img src="docs/changelog/meeting.webp" width="438" height="892" alt="The meeting screen: date tabs, the day and time, pages to read, a quote and tasks" loading="lazy" decoding="async"></figure>
               <h3>A screen for each meeting</h3>
               <p>One calm page per meeting, with a row of date tabs along the top. It shows the day and time, which pages to read and how far into the book that takes you, and what to bring. On the day, a gold Tonight's meeting button opens the evening itself, with the quotes or the task, and who is there.</p>
               <div class="try"><b>Try it</b>Open the Reading now card on a club's page and tap a meeting.</div>
@@ -691,7 +713,8 @@
           <li class="entry">
             <span class="tag new">New</span>
             <div>
-              <h3>A book screen for the book you're reading</h3>
+              <figure class="shots"><img src="docs/changelog/book-screen.webp" width="438" height="892" alt="The book screen for the book being read, with the next meeting and a Finished it button" loading="lazy" decoding="async"></figure>
+              <h3>A book screen for the book you’re reading</h3>
               <p>A page just for the current book: cover, details, and the way through it. Editing starts straight in the form. A moderator can also move the book back to the suggestions if the club changes its mind.</p>
             </div>
           </li>
