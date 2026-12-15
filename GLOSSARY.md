@@ -18,6 +18,7 @@
 - **Banner**: the club's header. Tinted covers (read, then reading, then suggested), the plain colour, or a photo.
 - **Your clubs**: the first screen, listing your clubs.
 - **TBR** (to be read, `tbr_books`): a person's own list of books they want to read. It belongs to the account, not a club, and only its owner can see it. Books come from a search, a pasted Goodreads or Hardcover link, or a club's suggestions. When suggesting a book, Pick from my TBR fills in the Suggest form.
+- **Read list** (`read_list_books`): a person's own list of books they have read. It belongs to the account, not a club. Books come the same ways as the TBR, or from the books a club has read. A book on it that one of the person's clubs suggests (or is reading) shows as read for them, and club-mates see the list when they open that person from Members.
 - **Invite link**: `?join=code`. It opens the club's invite page.
 - **Next meeting**: a session; what to read before the next meeting (PR 20).
 - **Meeting screen**: the full-screen page behind the date strip on the Reading now card, in the app's theme. Every meeting of the book is a date tab along the top (a moderator's + plans another); below, one meeting at a time (the next one first) with its date and time, pages and how far into the book they reach, Add to calendar, the quote or task, and "Can you come?".
