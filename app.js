@@ -5711,7 +5711,7 @@ function favCard(f, { onclick, key } = {}) {
     : el("div", { class: "fav-card is-static" }, ...inner);
 }
 // The three favourites as one row of covers. On your Profile a cover opens its editor, an empty one a picker.
-// On someone else's, tapping a cover shows its title and why they love it under the row.
+// On someone else's, the left cover is selected and shows its title and why they love it under the row; tapping another swaps to it.
 function favCover(f, { onclick, key, pressed } = {}) {
   return el("button", { class: "fav-cover", type: "button", "data-key": key, onclick,
     "aria-label": `${f.title}${f.author ? `, ${f.author}` : ""}`, ...(pressed === undefined ? {} : { "aria-pressed": String(pressed) }) },
@@ -5731,29 +5731,27 @@ function favouritesSection() {
     favs.length ? null : el("p", { class: "fav-hint", text: "Pick up to three books you love. They show as covers on your profile." }));
 }
 function personFavourites(favs) {
-  let open = null;
-  const hint = favs.some((f) => f.note) ? el("p", { class: "fav-hint", text: "Tap a cover to see why." }) : null;
-  const caption = el("div", { class: "fav-caption" }, el("div", { class: "fav-caption-in" }));
+  // The leftmost cover is always selected, so its note shows without a tap; tapping another swaps to it.
+  let open = favs[0];
+  const caption = el("div", { class: "fav-caption open" }, el("div", { class: "fav-caption-in" }));
   const inner = caption.firstChild;
-  const buttons = favs.map((f) => favCover(f, { key: `person-fav-${f.slot}`, pressed: false, onclick: () => pick(f) }));
+  const buttons = favs.map((f) => favCover(f, { key: `person-fav-${f.slot}`, pressed: f === open, onclick: () => pick(f) }));
+  const fill = (f) => inner.replaceChildren(
+    el("span", { class: "fav-title", text: f.title }),
+    f.author ? el("span", { class: "fav-author", text: f.author }) : null,
+    f.note ? el("span", { class: "fav-note", text: f.note }) : null);
+  fill(open);
   function pick(f) {
-    const same = open === f;
-    open = same ? null : f;
-    hint?.remove();
+    if (f === open) return;
+    open = f;
     favs.forEach((x, i) => buttons[i].setAttribute("aria-pressed", String(x === open)));
-    caption.classList.toggle("open", !!open);
-    if (!open) return;
-    inner.replaceChildren(
-      el("span", { class: "fav-title", text: f.title }),
-      f.author ? el("span", { class: "fav-author", text: f.author }) : null,
-      f.note ? el("span", { class: "fav-note", text: f.note }) : el("span", { class: "fav-author", text: "No note." }));
+    fill(f);
     if (!reduceMotion.matches) inner.animate({ opacity: [0, 1] }, { duration: 160, easing: "ease-out" });
   }
   return el("div", { class: "member-field" },
     el("span", { class: "member-label", text: "Favourite books" }),
     el("div", { class: "fav-row" }, ...buttons),
-    caption,
-    hint);
+    caption);
 }
 
 let favDraft = null; // { slot, book, note, existing }
