@@ -2151,6 +2151,17 @@ function calendarFile(items) {
   const book = current()?.title || "Book club";
   return icsFile(items.map(({ m, i }) => meetingEvent(m, i, state.meetings, { book, club: club.name, url })));
 }
+// Whether this person's calendar app is following the subscription (the database notes each time the feed
+// is asked for). Asked each time the meeting screen opens; until it is answered the button stays as it was.
+let calSubscribed = false;
+async function loadCalSubscribed() {
+  if (!state.account) return;
+  const { data, error } = await db.rpc("calendar_subscribed");
+  const now = !error && data === true;   // before the SQL file has run, the rpc is missing: Add to calendar stays
+  if (now === calSubscribed) return;
+  calSubscribed = now;
+  renderMeeting();
+}
 let calBusy = false;
 function saveCalendar(btn, say, items, name) {
   if (calBusy) return;
@@ -2211,6 +2222,7 @@ function openMeeting(fromRect = coverRect()) {
   meetingEl.classList.remove("closing", "leaving");
   if (!meetingEl.open) meetingEl.showModal();
   renderMeeting();
+  loadCalSubscribed();
   meetingBody.scrollTop = 0;
   const cover = meetingBody.querySelector(".mt-cover");
   if (cover) flyCover(meetingEl, cover, fromRect, cover.getBoundingClientRect(), FLY_IN);
@@ -2561,6 +2573,14 @@ function placeLine(m) {
 }
 function calendarButton(m, sel, list, book) {
   if (daysUntil(m.meets_at) < 0) return null;
+  // Someone whose calendar already follows every meeting has nothing to add by hand: say so instead,
+  // and let the row open the page where the link and its settings live.
+  if (calSubscribed) {
+    return el("div", { class: "mt-cal" },
+      el("button", { class: "mt-calbtn is-subscribed", type: "button", "data-key": "cal-subscribed", "aria-haspopup": "dialog",
+        "aria-label": "Subscribed to all meetings. Open the calendar link", onclick: (e) => openSubscribe(e.currentTarget) },
+      checkIcon(), "Subscribed to all meetings"));
+  }
   const when = new Date(m.meets_at);
   const coming = list.map((x, n) => ({ m: x, i: n })).filter((x) => daysUntil(x.m.meets_at) >= 0);
   const say = el("span", { class: "sr-only", role: "status" });
@@ -2974,7 +2994,7 @@ function renderMeeting() {
       pagesLine,
       placeLine(m),
       calendarButton(m, sel, list, book),
-      subNudge && !subNudgeDone() && daysUntil(m.meets_at) >= 0 ? subscribeNudge() : null),
+      subNudge && !calSubscribed && !subNudgeDone() && daysUntil(m.meets_at) >= 0 ? subscribeNudge() : null),
     ...(today ? [liveEntry(m)] : askBlocks(m, today, past, plan)),
     sel === at ? rsvpRow(m) : null,
     reactionBoard(m, sel, list),

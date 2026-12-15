@@ -2240,6 +2240,7 @@ button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .mt-calbtn:active { transform: scale(0.97); }
 @media (hover: hover) and (pointer: fine) { .mt-calbtn:hover { background: var(--m-faint); } }
 .mt-calbtn svg { color: var(--m-ink-2); }
+.mt-calbtn.is-subscribed { color: var(--m-ink); }
 .mt-calbtn .check-icon { width: 18px; height: 18px; fill: none; stroke: var(--m-gold); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .mt-menu {
   position: absolute; left: -6px; top: calc(100% + 4px); z-index: 5; min-width: 240px; padding: 6px; display: flex; flex-direction: column;
