@@ -397,6 +397,9 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .book-body { min-width: 0; flex: 1; display: flex; flex-direction: column; padding-right: 44px; pointer-events: none; }
 .book-body a, .book-body button { pointer-events: auto; }
 .book h3 { font-size: var(--title-size); font-weight: var(--title-weight); line-height: 1.2; overflow-wrap: anywhere; }
+/* A title shrinks to fit its lines before it is cut (fitTitles in app.js); the ellipsis is the last resort. */
+.fit-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--title-lines, 2); overflow: hidden; }
+.sheet-meta h2.fit-title { --title-lines: 3; padding-bottom: 0.1em; margin-bottom: -0.1em; }
 .author { margin: 2px 0 0; color: var(--ink-2); font-size: 14px; overflow-wrap: anywhere; }
 .pitch {
   margin: 10px 0 0; font-size: 14px; color: var(--ink); overflow-wrap: anywhere;
@@ -683,6 +686,78 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
   .rank-btn:not(.ranked):hover { color: var(--star); border-color: var(--star); }
 }
 
+/* ---------- swipe and long press on a card ---------- */
+
+/* Up and down still scroll; sideways goes to the script. A long press selects and calls out nothing. */
+.board > .book:not(.skeleton) { touch-action: pan-y; -webkit-touch-callout: none; }
+@media (pointer: coarse) { .board > .book:not(.skeleton) { -webkit-user-select: none; user-select: none; } }
+/* The bookmark sits outside the card, so the card must not clip to itself while it moves. */
+.board > .book.swiping, .board > .book.held { content-visibility: visible; }
+.board > .book.swiping { will-change: translate; }
+main { overflow-x: clip; } /* a card pulled to the right is never a sideways scrollbar */
+
+.swipe-mark {
+  position: absolute; top: 50%; right: calc(100% + 10px); z-index: 2;
+  width: 40px; height: 40px; margin-top: -20px; border-radius: 50%;
+  display: grid; place-items: center; pointer-events: none; visibility: hidden;
+  background: color-mix(in srgb, var(--star) 16%, var(--surface)); color: var(--star);
+  /* It grows and brightens with the pull, so you see it coming before it counts. */
+  opacity: 0; scale: 0.55; /* set by the script while the card is pulled */
+  transition: background-color 160ms ease, color 160ms ease;
+}
+.swipe-mark svg { grid-area: 1 / 1; }
+.swipe-mark .mark-have { display: none; }
+.book.on-list .swipe-mark .mark-add { display: none; }
+.book.on-list .swipe-mark .mark-have { display: block; }
+.book.swiping .swipe-mark { visibility: visible; }
+/* Past the line: a solid colour says letting go will do it. */
+.book.armed .swipe-mark { background: var(--star); color: var(--on-star); animation: mark-pop 260ms var(--ease-out); }
+.book.armed.on-list .swipe-mark { background: var(--ink-3); color: var(--bg); }
+@keyframes mark-pop { 0% { transform: scale(0.88); } 55% { transform: scale(1.1); } 100% { transform: none; } }
+/* Let go: it fades while the card settles. */
+.book.released .swipe-mark { opacity: 0 !important; transition: opacity 200ms ease, background-color 160ms ease, color 160ms ease; }
+
+/* A hold: the card sinks as it waits, then lifts when the menu opens. */
+.board > .book.pressing { transform: scale(0.965); transition: transform 320ms var(--ease-out); }
+.board > .book.held, .board > .book.held:has(.card-open:active) {
+  position: relative; z-index: 20; transform: scale(1.025); box-shadow: var(--shadow-md);
+  transition: transform 240ms var(--ease-out), box-shadow 240ms ease;
+}
+[data-theme="editorial"] .board > .book.held { background: var(--surface); border-width: 1px; border-radius: 14px; padding: 18px 16px; }
+.press-scrim {
+  position: fixed; inset: 0; z-index: 19; touch-action: none;
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+  animation: press-scrim-in 200ms ease;
+}
+.press-scrim.leaving { opacity: 0; transition: opacity 120ms ease; }
+@keyframes press-scrim-in { from { opacity: 0; } }
+.press-menu {
+  position: fixed; z-index: 21; width: min(248px, calc(100vw - 24px)); padding: 6px;
+  display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-md);
+  animation: press-menu-in 200ms var(--ease-out);
+}
+.press-menu.instant, .press-menu.instant ~ .press-scrim, .press-scrim:has(+ .press-menu.instant) { animation: none; }
+.press-menu.leaving { opacity: 0; scale: 0.96; transition: opacity 110ms ease, scale 110ms ease; }
+@keyframes press-menu-in { from { opacity: 0; scale: 0.9; } }
+.press-item {
+  display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 12px; border-radius: 9px;
+  font: inherit; font-size: 15.5px; color: var(--ink); text-align: left; text-decoration: none;
+  background: transparent; border: 0; cursor: pointer; -webkit-user-select: none; user-select: none;
+  transition: background-color 120ms ease, scale 120ms var(--ease-out);
+}
+.press-item svg { flex: none; color: var(--ink-3); }
+.press-item:active, .press-item.hot { background: var(--line); }
+.press-item.hot { scale: 0.98; }
+.press-item.off { color: var(--ink-3); cursor: default; }
+.press-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { .press-item:not(.off):hover { background: var(--line); } }
+@media (prefers-reduced-motion: reduce) {
+  .board > .book.pressing, .board > .book.held { transition: none; }
+  .book.armed .swipe-mark { animation: none; }
+  .press-menu, .press-scrim { animation: press-scrim-in 150ms ease; }
+}
+
 /* ---------- top-3 bar ---------- */
 
 body.has-topbar { padding-bottom: 96px; }
@@ -768,6 +843,17 @@ body.has-topbar { padding-bottom: 96px; }
 .pool-row, .result-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .pool-row:last-child, .result-row:last-child { border-bottom: 0; }
 .pool-add { min-width: 64px; }
+/* A row that opens the book's card is one button underneath; the controls on the row sit above it. */
+.row-open {
+  position: absolute; inset: 0; z-index: 1; padding: 0; border: 0; background: transparent;
+  border-radius: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: background-color 150ms ease;
+}
+.row-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.slot-remove, .slot-handle, .pool-add { position: relative; z-index: 2; }
+.pool-row, .tbr-item { position: relative; }
+.pool-row .row-open, .tbr-item .row-open { inset: 0 -8px; border-radius: 10px; }
+.row-open:active { background: color-mix(in srgb, var(--ink) 5%, transparent); }
 /* Pressed, Add sinks a little further than other buttons and darkens, so the tap reads before the row moves. */
 .pool-add:active { transform: scale(0.94); background: color-mix(in srgb, var(--ink) 12%, var(--surface)); }
 .pool-empty { font-size: 14px; color: var(--ink-3); padding: 8px 0; }
@@ -998,6 +1084,8 @@ input.flag { outline: 2px solid var(--flag-base); outline-offset: 0; animation: 
 .sheet-star.on .check-icon { color: color-mix(in srgb, var(--star) 80%, var(--ink)); }
 /* Your #N opens the Top 3 screen: a quiet chevron says it leads somewhere. */
 .sheet-star .card-chev { position: static; translate: none; width: 14px; height: 14px; margin-left: -2px; opacity: 0.55; stroke: currentColor; }
+.sheet-tbr { grid-column: 1 / -1; }
+.sheet-tbr[aria-pressed="true"] { background: color-mix(in srgb, var(--ink) 7%, transparent); border-color: color-mix(in srgb, var(--ink-3) 70%, transparent); }
 .sheet-read[aria-pressed="true"] { background: var(--read-soft); border-color: color-mix(in srgb, var(--read-ink) 30%, transparent); color: var(--read-ink); }
 .sheet-remove { color: #a3392b; }
 @media (prefers-color-scheme: dark) { [data-theme="paper"] .sheet-remove { color: #f0907e; } [data-theme="paper"] .sheet-remove.armed { background: #4a2620; } }
@@ -1685,6 +1773,16 @@ html.theme-fade::view-transition-new(root) {
   display: flex; align-items: center; gap: 14px; padding: 12px 14px;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--card-radius);
 }
+button.stat-top {
+  width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer;
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
+  transition: transform 160ms var(--ease-out), border-color 150ms ease;
+}
+button.stat-top:active { transform: scale(0.985); }
+button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { button.stat-top:hover { border-color: color-mix(in srgb, var(--ink-3) 55%, var(--line)); } }
+.stat-top .card-chev { position: static; translate: none; flex: none; width: 14px; height: 14px; margin-left: auto; stroke: currentColor; opacity: 0.5; }
+@media (prefers-reduced-motion: reduce) { button.stat-top:active { transform: none; } }
 .cover-stat { width: 44px; height: 66px; font-size: 7px; padding: 3px; border-radius: 2px 4px 4px 2px; }
 .cover-stat > span { -webkit-line-clamp: 6; }
 .stat-top-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -2278,6 +2376,8 @@ html.theme-fade::view-transition-new(root) {
 .tbr-empty { margin: 12px 0 0; font-size: 15px; line-height: 1.5; color: var(--m-ink-2); text-wrap: pretty; }
 .tbr-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--m-line); }
 .tbr-items > .tbr-item:last-child { border-bottom: 0; }
+.tbr-item .row-open:active { background: var(--m-soft); }
+.tbr-act, .tbr-added { position: relative; z-index: 2; }
 .tbr-item.fresh { animation: tbr-in 260ms var(--ease-out); }
 @keyframes tbr-in { from { opacity: 0; transform: translateY(6px); } }
 .tbr-item .cover-sm { flex: none; }
