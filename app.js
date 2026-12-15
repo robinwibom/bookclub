@@ -6517,7 +6517,8 @@ function membersList() {
         personAvatar(m),
         el("span", { class: "lb-main" }, el("span", { class: "slot-title", text: m.me ? `${m.name} (you)` : m.name })),
         m.locked ? el("span", { class: "role-tag locked", text: "Locked" }) : null,
-        m.role !== "reader" ? el("span", { class: "role-tag " + m.role, text: ROLE_NAMES[m.role] }) : null,
+        m.founder ? el("span", { class: "role-tag organiser", text: "Founder" })
+          : m.role !== "reader" ? el("span", { class: "role-tag " + m.role, text: ROLE_NAMES[m.role] }) : null,
         m.me || !isOrganiser() ? null : chevronIcon(),
       )))));
 }
@@ -6531,6 +6532,12 @@ function openMember(m) {
   memberArmed = false;
   byId("member-title").textContent = m.name;
   syncMemberRole();
+  // The person who started the club can't be demoted or removed by anyone else.
+  byId("member-role").inert = !!m.founder;
+  byId("member-role").classList.toggle("locked", !!m.founder);
+  byId("member-founder").hidden = !m.founder;
+  byId("member-founder").textContent = `${m.name} started this club, so only they can step down or leave. Nobody else can change their role or remove them.`;
+  byId("member-remove").hidden = !!m.founder;
   byId("member-msg").textContent = "";
   byId("member-msg").classList.remove("error");
   syncMemberRemove();
@@ -6563,7 +6570,7 @@ byId("member-role").addEventListener("click", async (e) => {
     m.role = was;
     if (memberOpen === m) syncMemberRole();
     renderMembers();
-    memberMessage("Couldn't change that. Try again.", true);
+    memberMessage(String(error.message).includes("FOUNDER_PROTECTED") ? `${m.name} started this club, so only they can change that.` : "Couldn't change that. Try again.", true);
     return;
   }
   if (memberOpen === m) memberMessage("");
@@ -6573,7 +6580,12 @@ byId("member-remove").addEventListener("click", async () => {
   if (!m) return;
   if (!memberArmed) { memberArmed = true; syncMemberRemove(); return; }
   const { error } = await db.rpc("remove_member", { p_club: clubId(), p_member: m.id });
-  if (error) { memberArmed = false; syncMemberRemove(); memberMessage("Couldn't remove them. Try again.", true); return; }
+  if (error) {
+    memberArmed = false;
+    syncMemberRemove();
+    memberMessage(String(error.message).includes("FOUNDER_PROTECTED") ? `${m.name} started this club, so only they can leave it.` : "Couldn't remove them. Try again.", true);
+    return;
+  }
   memberEl.close();
   clubMembers = clubMembers.filter((x) => x.id !== m.id);
   renderMembers();
