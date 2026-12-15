@@ -4545,7 +4545,7 @@ function clearClub() {
   state.memberCount = 0;
   meetMembers = null;
   invited = null;
-  for (const s of [sheet, rankSheet, resultsSheet, statsSheet, clubSheet]) if (s.open) s.close();
+  for (const s of [sheet, rankSheet, statsSheet, clubSheet]) if (s.open) s.close();
 }
 
 const endClubLink = () => document.documentElement.classList.remove("club-link");
@@ -5119,25 +5119,105 @@ async function introFold() {
   introLeaving = false;
 }
 
-/* ---------- results ---------- */
-
-// Focus goes back to whatever opened it: the shortcut by Suggestions, or ··· when it came from the menu.
-let resultsOpener = null;
-const resultsSheet = bottomSheet(byId("results"), "results-grip", "results-close", () => {
-  const back = resultsOpener?.isConnected && !resultsOpener.closest("[hidden]") ? resultsOpener : byId("club-menu-btn");
-  resultsOpener = null;
-  back.focus({ preventScroll: true });
-});
+/* ---------- top candidates: a tab beside Suggestions ---------- */
 
 const ORD = ["", "1st", "2nd", "3rd"];
 
-async function openResults() {
+// One section, two views: the club's suggestions and who is ahead. Switching swaps the panels in
+// place (no sheet to dismiss). Which view is showing is not remembered: a club opens on Suggestions.
+let candidatesView = false;
+let candidatesClub = null;
+let candidatesSeq = 0;
+let candidatesSig = "";
+let formWasOpen = false;
+
+async function refreshCandidates() {
+  const seq = ++candidatesSeq;
+  const club = clubId();
   // Members see scores only; who picked what stays with organisers.
-  const { data, error } = await db.rpc(isOrganiser() ? "organiser_results" : "club_results", { p_club: clubId() });
-  if (error) { toast("Couldn't load the top candidates."); return; }
+  const { data, error } = await db.rpc(isOrganiser() ? "organiser_results" : "club_results", { p_club: club });
+  if (seq !== candidatesSeq || club !== clubId() || !candidatesView) return;
+  if (error) {
+    toast("Couldn't load the top candidates.");
+    if (!candidatesSig) setBoardView(false, { animate: false });
+    return;
+  }
+  // Only redraw when the answer changed, so a refresh for something else never blinks the list.
+  const sig = JSON.stringify(data || {});
+  if (sig === candidatesSig) return;
+  candidatesSig = sig;
   renderLeaderboard(data || {});
-  resultsSheet.show();
 }
+
+function syncBoardTabs() {
+  const tabs = [byId("tab-suggestions"), byId("tab-candidates")];
+  const single = byId("tab-candidates").hidden;
+  byId("board").hidden = candidatesView;
+  byId("candidates").hidden = !candidatesView;
+  byId("board-tabs").toggleAttribute("data-single", single);
+  tabs.forEach((tab, i) => {
+    const on = candidatesView === (i === 1);
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on && !single ? 0 : -1;
+  });
+  if (single) byId("tab-suggestions").tabIndex = -1;
+  sortWrap.hidden = candidatesView || suggestions().length < 2;
+  if (candidatesView) closeSortMenu(false);
+}
+
+function setBoardView(on, { animate = true, focus = false } = {}) {
+  if (on === candidatesView) return;
+  candidatesView = on;
+  if (on) {
+    candidatesClub = clubId();
+    // Nothing yet for this club: hold the space with a quiet line, so the page doesn't jump.
+    if (!candidatesSig) byId("candidates").replaceChildren(el("p", { class: "rank-note", text: "Loading…" }));
+    refreshCandidates();
+  }
+  syncBoardTabs();
+  const panel = on ? byId("candidates") : byId("board");
+  // The panel eases in; the one leaving is gone at once, so a tap never waits on motion.
+  if (animate) {
+    panel.animate(
+      reduceMotion.matches ? { opacity: [0, 1] } : { opacity: [0, 1], transform: ["translateY(6px)", "none"] },
+      { duration: reduceMotion.matches ? 150 : 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+  }
+  if (focus) byId(on ? "tab-candidates" : "tab-suggestions").focus({ preventScroll: true });
+}
+
+// From the club menu: switch to the tab and bring it up under the folded banner.
+function showCandidates() {
+  setBoardView(true);
+  byId("board-tabs").scrollIntoView({ block: "start", behavior: reduceMotion.matches ? "auto" : "smooth" });
+}
+
+byId("tab-suggestions").addEventListener("click", () => setBoardView(false));
+byId("tab-candidates").addEventListener("click", () => setBoardView(true));
+byId("board-tabs").addEventListener("keydown", (e) => {
+  if (byId("tab-candidates").hidden) return;
+  const go = { ArrowLeft: false, ArrowRight: true, Home: false, End: true }[e.key];
+  if (go === undefined) return;
+  e.preventDefault();
+  setBoardView(go, { focus: true });
+});
+
+afterRender.push(() => {
+  const club = clubId();
+  if (candidatesClub !== club) {
+    candidatesClub = club;
+    candidatesSig = "";
+    byId("candidates").replaceChildren();
+    if (candidatesView) setBoardView(false, { animate: false });
+  }
+  const any = suggestions().length > 0;
+  byId("tab-candidates").hidden = !any;
+  // Nothing left to rank (a book was started), or the suggest form just opened: back to Suggestions.
+  const formOpened = state.formOpen && !formWasOpen;
+  formWasOpen = state.formOpen;
+  if (candidatesView && (!any || formOpened)) setBoardView(false, { animate: false });
+  else if (candidatesView) refreshCandidates();
+  syncBoardTabs();
+});
 
 function renderLeaderboard({ books = [], people = null }) {
   const full = Array.isArray(people);
@@ -5189,7 +5269,7 @@ function renderLeaderboard({ books = [], people = null }) {
       })),
   ));
 
-  byId("results-body").replaceChildren(...[
+  byId("candidates").replaceChildren(...[
     full ? el("h3", { class: "rank-pool-title", text: "Books" }) : null,
     books.length ? el("ol", { class: "lb-books" }, ...bookRows)
       : el("p", { class: "rank-note", text: "No suggestions yet." }),
@@ -5457,7 +5537,7 @@ function renderClubMenu() {
 
   byId("club-body").replaceChildren(...[
     el("div", { class: "club-navs" },
-      navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); openResults(); }),
+      ...(suggestions().length ? [navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); showCandidates(); })] : []),
       navRow("invite", "Invite", ICONS.link),
       navRow("members", "Members", ICONS.person),
       ...(isOrganiser() ? [navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
@@ -7831,21 +7911,16 @@ const sortLabel = el("span", { class: "sort-label" });
 const sortBtn = el("button", {
   class: "btn btn-quiet btn-sm sort-btn", type: "button", "aria-haspopup": "menu", "aria-expanded": "false",
   onclick: () => (sortMenu.classList.contains("open") ? closeSortMenu() : openSortMenu()),
-}, sortLabel, el("span", { class: "sort-caret", "aria-hidden": "true" }));
+}, sortLabel, el("span", { class: "sort-caret", "aria-hidden": "true" }),
+  // On a phone the label gives way to an icon, so the tabs beside it have room.
+  svgIcon("M3 4.5h10M5 8h6M7 11.5h2", 18, 1.4, "sort-icon"));
 const sortMenu = el("div", { class: "sort-menu", role: "menu", "aria-label": "Sort suggestions" },
   ...SORTS.map((s) => el("button", {
     class: "sort-item", type: "button", role: "menuitemradio", "data-sort": s.key, tabindex: "-1",
     onclick: () => chooseSort(s.key),
   }, el("span", { text: s.label }), checkIcon())));
 const sortWrap = el("div", { class: "sort", hidden: true }, sortBtn, sortMenu);
-// A way to Top candidates without going through the menu: a trophy beside Sort, where the
-// suggestions it ranks are. Shown once there is something to rank.
-const candidatesBtn = el("button", {
-  class: "btn btn-quiet btn-sm candidates-btn", type: "button", hidden: true,
-  "aria-haspopup": "dialog", "aria-label": "Top candidates", title: "Top candidates",
-  onclick: () => { resultsOpener = candidatesBtn; openResults(); },
-}, svgIcon(ICONS.trophy, 18, 1.4));
-byId("board-tools").append(candidatesBtn, sortWrap);
+byId("board-tools").append(sortWrap);
 
 function syncSort() {
   const current = SORTS.find((s) => s.key === sortBy);
@@ -7886,7 +7961,6 @@ sortMenu.addEventListener("keydown", (e) => {
 document.addEventListener("pointerdown", (e) => { if (!sortWrap.contains(e.target)) closeSortMenu(false); });
 onKey("Escape", () => closeSortMenu());
 // Sorting one book is no sorting at all.
-afterRender.push(() => { sortWrap.hidden = suggestions().length < 2; candidatesBtn.hidden = suggestions().length < 1; });
 
 /* ---------- start ---------- */
 
