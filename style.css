@@ -992,6 +992,23 @@ input.flag { outline: 2px solid var(--flag-base); outline-offset: 0; animation: 
   .add-card:not(.add-card-used):hover { color: var(--ink); border-color: var(--ink-3); background: var(--surface); }
 }
 
+/* ---------- on-screen keyboard ---------- */
+
+/* app.js sets --vvt and --kb while a text field has focus and the keyboard covers
+   part of the screen: --vvt is where the visible part starts, --kb how much of the
+   bottom is covered. Each kind of dialog fits itself into what is left, so the
+   field being typed in is never under the keys. Percentages, not dvh, because
+   viewport units ignore the keyboard on iPhone. */
+:root { --vvt: 0px; --kb: 0px; }
+.kb-open .sheet,
+.kb-open .meeting,
+.kb-open .confirm { inset-block: var(--vvt) var(--kb); }
+.kb-open .sheet { max-height: min(88dvh, calc(100% - var(--vvt) - var(--kb) - 8px)); }
+.kb-open .meeting { height: calc(100% - var(--vvt) - var(--kb)); }
+.kb-open .confirm { max-height: calc(100% - var(--vvt) - var(--kb) - 16px); overflow-y: auto; overscroll-behavior: contain; }
+/* A little air so the field isn't pressed against the keyboard or a sticky bar. */
+input, textarea { scroll-margin-block: 24px; }
+
 /* ---------- loading ---------- */
 
 .loading { color: var(--ink-3); padding: 48px 0; text-align: center; }
