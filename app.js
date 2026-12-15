@@ -8744,6 +8744,7 @@ function syncForm() {
   if (form.coverStyle && !form.cover) showCover($("cover-status").textContent);
   else showCoverChoices();
   refreshStatus();
+  renderPicked();
 }
 
 const isLinkText = (t) => /^https?:\/\//i.test(t);
@@ -8907,7 +8908,88 @@ function showCoverChoices() {
   const hint = $("cover-hint");
   hint.hidden = !options.length;
   hint.textContent = options.length ? `Tap the cover to choose another. ${options[0].url ? `${options.length} covers on Hardcover.` : `${options.length} drawn covers.`}` : "";
+  renderPicked();
 }
+
+/* The picked book. Once a book is picked the title box and its links give way to the book itself: its covers
+   side by side (the ones beside the middle one peek out, so it reads as swipeable), then title, author and
+   pages, with Edit details for anything the search got wrong. The middle cover is the one that is kept. */
+const pickedOn = () => !state.editingId && !!form.pickedBy && !form.detailsOpen && !!form.title.value.trim();
+const picked = { key: "", index: 0, frame: 0, timer: 0 };
+function renderPicked() {
+  const on = pickedOn();
+  $("book-form").classList.toggle("picked-book", on);
+  $("picked").hidden = !on;
+  if (!on) { picked.key = ""; return; }
+  const title = form.title.value.trim();
+  const author = form.author.value.trim();
+  const { value: pages, bad } = parsePages();
+  $("picked-title").textContent = title;
+  $("picked-sub").textContent = [author, pages && !bad ? `${pages} pages` : null].filter(Boolean).join(" · ");
+  const options = coverOptions();
+  const items = options.length ? options : [isCoverUrl(form.cover) ? { url: form.cover } : form.coverStyle ? { style: form.coverStyle } : {}];
+  const key = JSON.stringify([items, title, author]);
+  if (key === picked.key) return;
+  picked.key = key;
+  picked.items = items;
+  const track = $("picked-track");
+  track.replaceChildren(...items.map((it, i) => el("div", { class: "pk-slide", role: "group", "aria-roledescription": "slide", "aria-label": `Cover ${i + 1} of ${items.length}` },
+    it.url ? el("div", { class: "cover pk-cover has-img" }, el("img", { src: it.url, alt: "", decoding: "async", draggable: "false" }))
+      : it.style ? drawnCover({ title, author, cover_style: it.style }, "cover pk-cover")
+      : coverNode(null, "No cover", "cover pk-cover"))));
+  const dots = $("picked-dots");
+  dots.replaceChildren(...(items.length > 1 ? items.map(() => el("i")) : []));
+  track.classList.toggle("single", items.length < 2);
+  // Start on the cover that is in use; a book with only drawn covers starts on the first and keeps it.
+  const at = Math.max(0, items.findIndex((it) => (it.url ? it.url === form.cover : !form.cover && it.style === form.coverStyle)));
+  track.style.scrollBehavior = "auto";
+  track.scrollLeft = track.children[at].offsetLeft + track.children[at].offsetWidth / 2 - track.clientWidth / 2;
+  track.style.scrollBehavior = "";
+  markPicked();
+  settlePicked();
+}
+function markPicked() {
+  const track = $("picked-track");
+  const mid = track.scrollLeft + track.clientWidth / 2;
+  let best = 0, gap = Infinity;
+  for (const [i, slide] of [...track.children].entries()) {
+    const d = Math.abs(slide.offsetLeft + slide.offsetWidth / 2 - mid);
+    if (d < gap) { gap = d; best = i; }
+  }
+  picked.index = best;
+  [...track.children].forEach((slide, i) => slide.classList.toggle("on", i === best));
+  [...$("picked-dots").children].forEach((dot, i) => dot.classList.toggle("on", i === best));
+}
+// Whatever cover rests in the middle becomes the book's cover.
+function settlePicked() {
+  const it = picked.items?.[picked.index];
+  if (!it) return;
+  if (it.url) { if (form.cover !== it.url) chooseCover(it.url); }
+  else if (it.style && (form.cover || form.coverStyle !== it.style)) chooseStyle(it.style);
+}
+function stepPicked(by) {
+  const slide = $("picked-track").children[Math.min(Math.max(picked.index + by, 0), $("picked-track").children.length - 1)];
+  slide?.scrollIntoView({ inline: "center", block: "nearest", behavior: reduceMotion.matches ? "instant" : "smooth" });
+}
+$("picked-track").addEventListener("scroll", () => {
+  cancelAnimationFrame(picked.frame);
+  picked.frame = requestAnimationFrame(markPicked);
+  clearTimeout(picked.timer);
+  picked.timer = setTimeout(settlePicked, 140);
+}, { passive: true });
+$("picked-track").addEventListener("click", (e) => {
+  const slide = e.target.closest(".pk-slide");
+  if (slide && !slide.classList.contains("on")) slide.scrollIntoView({ inline: "center", block: "nearest", behavior: reduceMotion.matches ? "instant" : "smooth" });
+});
+$("picked-track").addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  e.preventDefault();
+  stepPicked(e.key === "ArrowRight" ? 1 : -1);
+});
+$("picked-edit").addEventListener("click", () => {
+  setDetails(true);
+  form.author.focus({ preventScroll: true });
+});
 
 // The cover viewer: a window with the covers side by side to swipe through; Use this cover keeps the one in the middle.
 const viewer = { items: [], index: 0, frame: 0 };
@@ -9067,8 +9149,7 @@ function showMatch() {
   $("cover-match-info").textContent = m.author ? `by ${m.author}` : "";
   const yes = $("cover-match-yes");
   yes.disabled = false;
-  // For a new book a yes is the whole confirmation: it goes straight into the suggestions.
-  yes.textContent = state.editingId ? "Yes, use it" : "Yes, suggest it";
+  yes.textContent = "Yes, use it";
 }
 
 function clearFilled() {
@@ -9143,15 +9224,24 @@ async function useMatch() {
   syncForm();
   loadExtras();
   if (state.editingId) return;
-  // "Yes" is the confirmation, so there's no second Suggest to press. Only a missing page count
-  // stops it: the details open on the Pages field instead.
-  if (canSubmit()) {
-    $("cover-match-yes").textContent = "Suggesting…";
-    $("book-form").requestSubmit();
-  } else if (parsePages().missing) {
+  // A yes fills the book in but doesn't suggest it yet: the pitch comes next, and Suggest saves with
+  // or without one. A missing page count opens the details on the Pages field first.
+  if (!canSubmit() && parsePages().missing) {
     setDetails(true);
     form.pages.focus({ preventScroll: true });
-  }
+  } else offerPitch();
+}
+
+// Brings the pitch box and Suggest into view, ready to type. On a touch screen the keyboard stays down
+// until the box is tapped, so Suggest isn't pushed off the screen.
+function offerPitch() {
+  const field = $("pitch-field");
+  if (field.hidden) return;
+  requestAnimationFrame(() => {
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    $("save-form").scrollIntoView({ block: "end", behavior: reduce ? "auto" : "smooth" });
+    if (!matchMedia("(pointer: coarse)").matches) form.pitch.focus({ preventScroll: true });
+  });
 }
 
 // Search once the typing has settled: a pause, or leaving the field.
@@ -9451,11 +9541,6 @@ async function saveForm(event) {
     return;
   }
   if (state.editingId) toast("Changes saved");
-  // Without a pitch the toast offers one, since Yes suggests the book before there is a chance to write it.
-  else if (!row.pitch) toast(`Suggested “${title}”`, { label: "Add a pitch", run: () => {
-    const mine = state.books.find((b) => b.status === "suggested" && isMine(b) && sameBook(b, { title, author: row.author }));
-    if (mine) openForm(mine);
-  } });
   else toast(`Suggested “${title}”`);
   closeForm();
   scheduleReload();

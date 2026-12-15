@@ -280,7 +280,7 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; letter-spacing: -0.01em; }
 /* ---------- form ---------- */
 
 .form-card {
-  grid-column: 1 / -1;
+  grid-column: 1 / -1; min-width: 0; position: relative;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--card-radius);
   padding: 20px; box-shadow: var(--shadow-sm);
   transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
@@ -3382,6 +3382,8 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .past-cover:active { transform: scale(0.96); }
 .past-cover:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .pitch-field { margin-top: 16px; }
+/* Suggest scrolls into view clear of the fixed bar at the bottom. */
+#save-form { scroll-margin-bottom: 104px; }
 
 /* Past suggestions: the sheet's two buttons stack, and a note about a taken suggestion sits above them. */
 .past-sheet-actions { grid-template-columns: 1fr; }
@@ -3389,6 +3391,30 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .sheet-bring { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
 .sheet-bring:disabled { opacity: 0.4; cursor: default; }
 .sheet-remove-past { color: var(--ink-3); }
+
+/* ---------- the picked book in the Suggest form ---------- */
+.book-form.picked-book .form-grid { display: none; }
+.picked { width: 100%; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; animation: haze-in 380ms ease both; }
+.picked[hidden] { display: none; }
+/* The covers sit side by side and snap to the middle; the neighbours peek out at the sides, smaller and dimmer. */
+.pk-track {
+  display: flex; align-items: center; gap: 14px; width: 100%; max-width: 100%; min-width: 0; padding: 10px calc(50% - 60px) 6px; box-sizing: border-box;
+  overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y; outline: none;
+}
+.pk-track::-webkit-scrollbar { display: none; }
+.pk-track:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 12px; }
+.pk-slide { flex: none; scroll-snap-align: center; scroll-snap-stop: always; cursor: pointer; }
+.pk-cover { width: 120px; height: 180px; font-size: 14px; transform: scale(0.8); opacity: 0.55; transition: transform 220ms var(--ease-out), opacity 220ms var(--ease-out); }
+.pk-slide.on .pk-cover, .pk-track.single .pk-cover { transform: none; opacity: 1; }
+.pk-slide.on { cursor: default; }
+.pk-dots { display: flex; gap: 6px; min-height: 6px; margin-top: 4px; }
+.pk-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--line); transition: background 160ms var(--ease-out), transform 160ms var(--ease-out); }
+.pk-dots i.on { background: var(--ink); transform: scale(1.25); }
+.pk-title { margin: 12px 0 0; font-family: var(--serif); font-size: 21px; line-height: 1.2; overflow-wrap: anywhere; text-wrap: balance; }
+.pk-sub { margin: 4px 0 0; font-size: 14px; color: var(--ink-3); }
+.pk-edit { position: absolute; top: 20px; right: 12px; padding: 8px; border: 0; background: none; font: inherit; font-size: 14px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .pk-cover { transition: none; } }
 
 /* Where the meeting is: a link under the pages that opens it in a map. */
 .mt-place {
