@@ -1178,13 +1178,12 @@ function renderBookCard(book) {
         el("h2", { id: "sheet-title", class: "fit-title", text: book.title }),
         book.author ? el("p", { class: "author" }, authorLink(book.author)) : null,
         pages ? el("p", { class: "pages-line" + pageFitClass(book.pages), text: pages }) : null,
+        extra(book.link && isHttps(book.link)
+          ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
+          : null),
+        extra(hardcoverNode(book, "more")),
       ),
     ),
-    sheetExtras(
-      book.link && isHttps(book.link)
-        ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
-        : null,
-      hardcoverNode(book, "more")),
     aboutBook(book, { lines: 4 }),
     state.account ? el("div", { class: "sheet-actions" }, tbrButton(book)) : null,
   ].filter(Boolean));
@@ -1266,15 +1265,14 @@ function renderSheet() {
         book.author ? el("p", { class: "author" }, authorLink(book.author)) : null,
         pages ? el("p", { class: "pages-line" + pageFitClass(book.pages), text: pages }) : null,
         seriesLine(book),
+        extra(genreTags(book)),
+        extra(suggesterLine(book)),
+        extra(book.link && isHttps(book.link)
+          ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
+          : null),
+        extra(hardcoverNode(book, "more")),
       ),
     ),
-    sheetExtras(
-      genreTags(book),
-      suggesterLine(book),
-      book.link && isHttps(book.link)
-        ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
-        : null,
-      hardcoverNode(book, "more")),
     book.pitch && book.status === "suggested"
       ? el("section", { class: "sheet-pitch", "aria-label": "Pitch" }, el("h3", { text: "Pitch" }), el("p", { text: book.pitch }))
       : null,
@@ -1450,20 +1448,27 @@ let titleResize = 0;
 addEventListener("resize", () => { cancelAnimationFrame(titleResize); titleResize = requestAnimationFrame(() => fitTitles()); });
 document.fonts?.ready.then(() => fitTitles());
 
-// What doesn't fit beside the cover (genres, who suggested it, links) sits under it: the text next to a cover never
-// runs past the cover's bottom edge.
-function sheetExtras(...parts) {
-  const list = parts.filter(Boolean);
-  return list.length ? el("div", { class: "sheet-extras" }, ...list) : null;
-}
+// Beside the cover go the title, author, pages and series, then genres, who suggested it and the links. The text next
+// to a cover never runs past the cover's bottom edge: when those last parts (marked with `extra`) make it taller than
+// the cover, they move to a row under it. If the lines that stay are still too tall (a long title and a long series
+// name), the series name gives up its second line.
+const extra = (node) => { if (node) node.dataset.extra = "1"; return node; };
 
-// If even the lines that stay beside the cover are taller than it (a long title and a long series name), the series
-// name gives up its second line.
 function fitSheetMeta() {
+  const over = (head) => {
+    const cover = head.querySelector(".sheet-cover"), meta = head.querySelector(".sheet-meta");
+    return !!cover && !!meta && meta.getBoundingClientRect().height > cover.getBoundingClientRect().height + 1;
+  };
   for (const head of sheetEl.querySelectorAll(".sheet-head")) {
     head.classList.remove("tight");
-    const cover = head.querySelector(".sheet-cover"), meta = head.querySelector(".sheet-meta");
-    if (cover && meta && meta.getBoundingClientRect().height > cover.getBoundingClientRect().height + 1) head.classList.add("tight");
+    if (!over(head)) continue;
+    const parts = [...head.querySelectorAll(".sheet-meta > [data-extra]")];
+    if (parts.length) {
+      const row = el("div", { class: "sheet-extras" });
+      row.append(...parts);
+      head.after(row);
+    }
+    if (over(head)) head.classList.add("tight");
   }
 }
 
@@ -4285,10 +4290,10 @@ function renderReadSheet(book) {
         authorLine(book),
         seriesLine(book),
         finishedLine,
+        // Once the rating is in, its Hardcover number below links there; the same link twice is noise.
+        extra(step === "result" && book.hc_url && isHttps(book.hc_url) ? null : hardcoverNode(book, "more")),
       ),
     ),
-    // Once the rating is in, its Hardcover number below links there; the same link twice is noise.
-    sheetExtras(step === "result" && book.hc_url && isHttps(book.hc_url) ? null : hardcoverNode(book, "more")),
     rate,
     actions,
     prompt ? null : readAbout(book),
