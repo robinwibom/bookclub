@@ -2654,3 +2654,5 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .trim-remove { flex: none; margin-left: auto; }
 .trim-actions { align-items: center; }
 .trim-more { margin: 0 auto 0 0; font-size: 14px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.pane-seg { margin-bottom: 18px; }
+.pane-seg + .settings-heading { margin-top: 4px; }
