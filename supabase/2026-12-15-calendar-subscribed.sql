@@ -4,6 +4,9 @@
 -- last 3 days (Apple asks every hour, Google about once a day), so the meeting screen can say
 -- "Subscribed" instead of offering the one-off Add to calendar file. A new link starts over: the
 -- old calendar no longer follows, so the answer is false until the new link is asked for.
+--
+-- Run after 2026-12-15-meeting-place.sql: calendar_feed here carries each meeting's place too, so running this
+-- file never takes the place out of the feed.
 
 alter table private.calendar_links add column if not exists last_fetched_at timestamp with time zone;
 
@@ -27,7 +30,7 @@ begin
     select json_agg(json_build_object(
         'id', s.id, 'book_id', b.id, 'book', b.title, 'club', c.name, 'slug', c.slug,
         'meets_at', s.meets_at, 'unit', s.unit, 'from_n', s.from_n, 'to_n', s.to_n,
-        'ask', s.ask,
+        'ask', s.ask, 'place', s.place,
         'tasks', coalesce((select json_agg(json_build_object('text', t.text) order by t.position, t.created_at)
                              from public.session_tasks t where t.session_id = s.id and t.text is not null), '[]'::json),
         'updated_at', s.updated_at)
