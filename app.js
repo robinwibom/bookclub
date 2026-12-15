@@ -1325,6 +1325,49 @@ function fitTitles(root = document) {
   for (const h of root.querySelectorAll(".fit-title")) {
     if (!fitTitle(h)) titleSeen.observe(h);
   }
+  for (const n of root.querySelectorAll(".board > .book .author-name")) fitAuthor(n);
+  for (const g of root.querySelectorAll(".board > .book .card-genres")) fitGenres(g);
+}
+
+/* An author's name on a card stays on one line, so the card keeps its height: its text shrinks, down to
+   11px, until the whole name shows, and only a name longer than that ends in an ellipsis. The page count
+   beside it keeps its size. The full name is always on the book's own screen. */
+function fitAuthor(n) {
+  const row = n.parentNode;
+  if (!row.clientWidth) return;
+  const key = `${row.clientWidth}|${n.textContent}`;
+  if (n.dataset.fit === key) return;
+  n.style.removeProperty("font-size");
+  // Measured with the name at its full width (no flex shrinking, plus 1px for rounding): it fits when the row doesn't overflow.
+  n.style.flex = "none";
+  n.style.paddingRight = "1px";
+  const fits = () => row.scrollWidth <= row.clientWidth;
+  const max = parseFloat(getComputedStyle(n).fontSize);
+  const floor = Math.min(max, 10);
+  if (!fits()) {
+    let a = floor, b = max; // a is the smallest allowed, b doesn't fit
+    n.style.fontSize = `${a}px`;
+    if (fits()) {
+      for (let i = 0; i < 5; i++) {
+        const mid = (a + b) / 2;
+        n.style.fontSize = `${mid}px`;
+        if (fits()) a = mid; else b = mid;
+      }
+      n.style.fontSize = `${Math.floor(a * 4) / 4}px`;
+    }
+  }
+  n.style.removeProperty("flex"); // back to shrinking, so a name past the floor ends in an ellipsis
+  n.dataset.fit = key;
+}
+
+/* The row of genres on a card is one line: the second one shows when both fit whole beside each other,
+   and a single genre that is too long ends in an ellipsis. */
+function fitGenres(ul) {
+  if (!ul.clientWidth) return;
+  const items = [...ul.children];
+  if (items.length < 2) return;
+  items[1].hidden = false;
+  items[1].hidden = ul.scrollWidth > ul.clientWidth;
 }
 afterRender.push(() => fitTitles($("board")));
 // A narrower or wider card changes what fits; the title font arriving changes it too.
