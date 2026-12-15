@@ -720,6 +720,21 @@ function coverNode(url, title, cls = "cover", scope = null, book = null) {
 
 // "Author · 320 pages", or whichever of the two the book has.
 const pagesText = (n) => (n ? `${n.toLocaleString("en-US")} ${n === 1 ? "page" : "pages"}` : null);
+// The club's target page count (Club settings, Rules): pages_min and pages_max, either may be empty. A book outside
+// it gets its page count coloured: "near" up to PAGES_FAR pages off, "far" beyond that. It never blocks anything.
+const PAGES_FAR = 150;
+function pageFit(pages, club = state.club) {
+  const n = Number(pages), lo = club?.pages_min ?? null, hi = club?.pages_max ?? null;
+  if (!(n > 0) || (lo == null && hi == null)) return null;
+  const under = lo != null && n < lo, over = hi != null && n > hi;
+  const off = under ? lo - n : over ? n - hi : 0;
+  return { side: under ? "under" : over ? "over" : "within", level: !off ? null : off > PAGES_FAR ? "far" : "near" };
+}
+const pageFitClass = (pages) => { const f = pageFit(pages); return f?.level ? ` pg-${f.level}` : ""; };
+const pageRangeText = (club = state.club) => {
+  const lo = club?.pages_min, hi = club?.pages_max;
+  return lo != null && hi != null ? `${lo} to ${hi}` : hi != null ? `${hi} maximum` : lo != null ? `${lo} minimum` : "";
+};
 // The page count is one unit: a narrow line breaks at the " · ", never inside "304 pages".
 function authorLine(book) {
   const pages = pagesText(book.pages);
@@ -729,7 +744,7 @@ function authorLine(book) {
     book.author && pages ? " " : null,
     book.author && pages ? el("span", { class: "sep", text: "·" }) : null,
     book.author && pages ? " " : null,
-    pages ? el("span", { class: "pages", text: pages }) : null);
+    pages ? el("span", { class: "pages" + pageFitClass(book.pages), text: pages }) : null);
 }
 
 // "Book 2 of 10 · The Stormlight Archive": which series the book is in, and how many books it has. Hardcover
@@ -796,7 +811,7 @@ function bookText(book, { pitch = true } = {}) {
 // on its own, so it is updated in place.
 const cardCache = new Map();
 function cardFor(book, rank, readCount) {
-  const sig = JSON.stringify([book, readCount, state.canWrite, isMine(book), state.suggesters.get(book.id) || null, topN()]);
+  const sig = JSON.stringify([book, readCount, state.canWrite, isMine(book), state.suggesters.get(book.id) || null, topN(), state.club?.pages_min ?? null, state.club?.pages_max ?? null]);
   const hit = cardCache.get(book.id);
   if (hit?.sig === sig) {
     syncRank(hit.node, book, rank);
@@ -1160,7 +1175,7 @@ function renderBookCard(book) {
       el("div", { class: "sheet-meta" },
         el("h2", { id: "sheet-title", class: "fit-title", text: book.title }),
         book.author ? el("p", { class: "author", text: book.author }) : null,
-        pages ? el("p", { class: "pages-line", text: pages }) : null,
+        pages ? el("p", { class: "pages-line" + pageFitClass(book.pages), text: pages }) : null,
         book.link && isHttps(book.link)
           ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
           : null,
@@ -1246,7 +1261,7 @@ function renderSheet() {
       el("div", { class: "sheet-meta" },
         el("h2", { id: "sheet-title", class: "fit-title", text: book.title }),
         book.author ? el("p", { class: "author", text: book.author }) : null,
-        pages ? el("p", { class: "pages-line", text: pages }) : null,
+        pages ? el("p", { class: "pages-line" + pageFitClass(book.pages), text: pages }) : null,
         seriesLine(book),
         genreTags(book),
         suggesterLine(book),
@@ -7835,8 +7850,10 @@ function inviteBlock() {
 
 let clubDraft = null;
 let settingsPane = "details"; // Club settings has two panes: how the club looks, and its rules
-const RULE_KEYS = ["max_suggestions", "show_suggester", "show_top3", "top_n", "is_public", "description"];
-const RULE_DEFAULTS = { max_suggestions: 1, show_suggester: false, show_top3: false, top_n: 3, is_public: false, description: "" };
+const RULE_KEYS = ["max_suggestions", "show_suggester", "show_top3", "top_n", "is_public", "description", "pages_min", "pages_max"];
+const RULE_DEFAULTS = { max_suggestions: 1, show_suggester: false, show_top3: false, top_n: 3, is_public: false, description: "", pages_min: null, pages_max: null };
+// The target page count in the draft: a number, null when empty, NaN when it isn't a page count (1 to 20,000).
+const pagesRangeBad = (d) => Number.isNaN(d.pages_min) || Number.isNaN(d.pages_max) || (d.pages_min != null && d.pages_max != null && d.pages_min > d.pages_max);
 const SETTING_KEYS = ["name", "colour", "badge", "symbol", "badge_url", "banner", "banner_url", ...RULE_KEYS];
 const savedSetting = (k) => state.club[k] ?? RULE_DEFAULTS[k] ?? null;
 const settingsOpen = () => clubSheet.open && (clubTab === "settings" || clubTab === "crop");
@@ -7887,7 +7904,7 @@ function renderSettings() {
   const sync = () => {
     paint();
     const dirty = settingsChanged();
-    save.disabled = !dirty || !d.name.trim();
+    save.disabled = !dirty || !d.name.trim() || pagesRangeBad(d);
     save.classList.toggle("is-idle", !dirty);
     foot.classList.toggle("has-changes", dirty);
     msg.textContent = "";
@@ -7940,11 +7957,17 @@ function renderSettings() {
   save.disabled = true;
   saveSettings = async () => {
     if (!d.name.trim()) return false;
+    if (pagesRangeBad(d)) return false;
     save.disabled = true;
     const { data, error } = await db.rpc("update_club", { p_club: c.id, p_name: d.name, p_colour: d.colour, p_badge: d.badge,
       p_symbol: d.symbol, p_badge_url: d.badge_url || null, p_banner: d.banner, p_banner_url: d.banner_url || null,
       p_max_suggestions: d.max_suggestions, p_show_suggester: d.show_suggester, p_show_top3: d.show_top3, p_top_n: d.top_n, p_public: d.is_public, p_description: d.description.trim() });
-    if (error || !data?.ok) {
+    let pagesSaved = !error && data?.ok && (d.pages_min ?? null) === (c.pages_min ?? null) && (d.pages_max ?? null) === (c.pages_max ?? null);
+    if (!error && data?.ok && !pagesSaved) {
+      const { data: pd, error: pe } = await db.rpc("set_club_pages", { p_club: c.id, p_min: d.pages_min ?? null, p_max: d.pages_max ?? null });
+      pagesSaved = !pe && !!pd?.ok;
+    }
+    if (error || !data?.ok || !pagesSaved) {
       save.disabled = false;
       say(msg, data?.error === "BAD_NAME" ? "Club names can be up to 40 characters."
         : data?.error === "BAD_DESCRIPTION" ? "The description can be up to 300 characters."
@@ -7999,6 +8022,26 @@ function renderSettings() {
 /* The club's rules, in Club settings: how many suggestions each, who sees names and lists, how many
    places a list has, and whether the club can be found. Each is a row of choices like Symbol/Photo. */
 
+// From and To, both optional: a club can set only an upper limit, or only a lower one. Empty means no target.
+function pagesRange(d, sync) {
+  const err = el("p", { class: "field-error", role: "alert", hidden: true });
+  const box = (key, label, ph) => {
+    const input = el("input", { id: `settings-${key}`, type: "text", inputmode: "numeric", autocomplete: "off", maxlength: "5", placeholder: ph,
+      value: d[key] == null || Number.isNaN(d[key]) ? "" : String(d[key]) });
+    input.addEventListener("input", () => {
+      const t = input.value.trim();
+      d[key] = t === "" ? null : /^\d{1,5}$/.test(t) && +t >= 1 && +t <= 20000 ? +t : NaN;
+      const bad = pagesRangeBad(d);
+      err.hidden = !bad;
+      err.textContent = Number.isNaN(d.pages_min) || Number.isNaN(d.pages_max) ? "Use a number from 1 to 20,000." : "From can't be higher than To.";
+      sync();
+    });
+    return el("label", {}, el("span", { text: label }), input);
+  };
+  return el("div", { class: "pages-range" },
+    el("div", { class: "pages-range-row" }, box("pages_min", "From", "No minimum"), box("pages_max", "To", "No maximum")), err);
+}
+
 function rulesBlock(d, redraw, sync) {
   const choice = (key, options) =>
     el("div", { class: "seg rule-seg", role: "group", style: `--n: ${options.length}` }, ...options.map(([v, label]) =>
@@ -8017,6 +8060,8 @@ function rulesBlock(d, redraw, sync) {
     el("h3", { class: "settings-heading", text: "Top picks" }),
     field("Each person picks", choice("top_n", [[3, "Top 3"], [5, "Top 5"]])),
     field("Everyone's picks", choice("show_top3", [[false, "Hidden"], [true, "Shown"]])),
+    el("h3", { class: "settings-heading", text: "Book length" }),
+    field("Target page count", pagesRange(d, sync)),
     el("h3", { class: "settings-heading", text: "Finding the club" }),
     field("Who can find this club", choice("is_public", [[false, "Private"], [true, "Public"]])),
   ];
@@ -8739,6 +8784,18 @@ function refreshStatus() {
   const status = $("title-status");
   status.textContent = statusText || (dupe ? `“${dupe.title}”${dupe.author ? ` by ${dupe.author}` : ""} is already ${where(dupe)}.` : needsPages ? "Add the page count to continue." : empty && !form.detailsOpen ? "Tip: you can also paste a Goodreads or Hardcover link." : "");
   status.classList.toggle("dupe", !!dupe);
+  // Nothing else to say: tell how the book sits against the club's target page count, if it has one.
+  const fit = !status.textContent && !state.editingId ? pageNote(parsePages().bad ? null : parsePages().value) : null;
+  if (fit) status.replaceChildren(el("span", { class: fit.level ? `pg-${fit.level}` : "", text: fit.pages }), fit.rest);
+}
+
+// "116 pages, a bit under your club's 200 to 300." The page count alone carries the colour.
+function pageNote(pages) {
+  const f = pageFit(pages);
+  if (!f) return null;
+  const range = pageRangeText();
+  const how = f.side === "within" ? "within" : `${f.level === "far" ? "far" : "a bit"} ${f.side}`;
+  return { level: f.level, pages: pagesText(pages), rest: `, ${how} your club's ${range}.${f.level === "far" ? " You can still suggest it." : ""}` };
 }
 
 // The book on the club's shelf that this form is about to repeat: what is typed, or the
