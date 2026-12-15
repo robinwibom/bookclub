@@ -36,6 +36,8 @@ const state = {
   formOpen: false,
   armedDelete: null,
   sheetId: null,
+  sheetSolo: false,  // the card was opened from the Top 3 screen, so it doesn't flip between suggestions
+  cardBook: null,    // a book card for a book that isn't one of this club's: from your TBR or your Profile
   pending: new Set(),
   scores: new Map(),    // book id -> { average, ratings }, the club's score
   myRatings: new Map(), // book id -> { score, skipped }, this member's own
@@ -669,17 +671,20 @@ function card(book, rank, readCount) {
       }, el("span", { class: "count", text: rank ? String(rank) : "+" }))
     : null;
 
-  return el("article", { class: "book" + (readCount > 0 ? " has-readers" : ""), "data-id": book.id },
+  const node = el("article", { class: "book" + (readCount > 0 ? " has-readers" : ""), "data-id": book.id },
     openBtn,
     coverWithReaders(book, readCount, "cover", null, "card"),
     el("div", { class: "book-body" },
-      el("h3", { text: book.title }),
+      el("h3", { class: "fit-title", text: book.title }),
       authorLine(book),
       // The suggester's pitch says why to pick it, so it stands in for the blurb while the book is a suggestion.
       book.pitch ? pitchNote(book) : book.description ? el("p", { class: "pitch", text: book.description }) : null,
     ),
     rankBtn,
+    swipeMark(),
   );
+  cardGestures(node, book);
+  return node;
 }
 
 // Why the suggester thinks the club should read it. Shown only while the book is a suggestion.
@@ -719,18 +724,34 @@ function bookIcon(size = 17) {
 
 /* ---------- details sheet ---------- */
 
+// Opening a sheet moves focus into it, for keyboard users. After a tap that
+// would only draw a focus ring on something the person never selected:
+// iPhone Safari treats focus from a script as keyboard focus, so the handle at
+// the top of every sheet looked selected. These two helpers move focus only
+// when the last thing the person did was press a key.
+let lastInputWasKey = false;
+addEventListener("keydown", () => { lastInputWasKey = true; }, true);
+addEventListener("pointerdown", () => { lastInputWasKey = false; }, true);
+const focusForKeyboard = (node) => { if (lastInputWasKey) node?.focus({ preventScroll: true }); };
+
 // A bottom sheet on phones and a centred panel on larger screens: the book
 // details, your top 3 and the organiser results all use it. Swipe down, tap
 // outside, press Escape or the handle to close.
 function bottomSheet(dialog, gripId, closeId, onClosed, onClosing, canClose) {
   let closeTimer;
+  dialog.tabIndex = -1; // so focus can rest on the sheet itself (see show)
   const api = {
     get open() { return dialog.open; },
     show() {
       clearTimeout(closeTimer);
       dialog.classList.remove("closing");
       dialog.style.removeProperty("transform");
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) {
+        dialog.showModal();
+        // showModal() focuses the first control, which is the handle at the top.
+        // After a tap, park focus on the sheet itself so nothing looks selected.
+        if (!lastInputWasKey) dialog.focus({ preventScroll: true });
+      }
     },
     close() {
       if (!dialog.open || dialog.classList.contains("closing")) return;
@@ -846,15 +867,21 @@ const sheet = bottomSheet(byId("sheet"), "sheet-grip", "sheet-close", () => {
   // Closing the rating prompt without rating counts as "Later": it stays away until the next visit.
   if (state.sheetPrompt && id && !state.myRatings.has(id)) rememberLater(id);
   state.sheetId = null;
+  state.cardBook = null;
   state.sheetPrompt = false;
   stopFinishHold();
   sheetMenuOpen = false;
   setSheetMore(null);
   finishDone = false;
   state.meetView = null;
-  document.querySelector(`[data-key="open-${CSS.escape(id || "")}"]`)?.focus({ preventScroll: true });
+  // Back to the control that opened the card, or to the card of the book it had flipped to.
+  const back = cardReturn && cardReturn.id === id ? cardReturn.key : `open-${id || ""}`;
+  cardReturn = null;
+  document.querySelector(`[data-key="${CSS.escape(back || "")}"]`)?.focus({ preventScroll: true });
 });
 const sheetEl = byId("sheet");
+// Which control opened the card (and for which book), so closing it hands the focus back there.
+let cardReturn = null;
 let sheetArmedRemove = false;
 
 // The corner "⋯" lives in the sheet's header, not in the content. The content
@@ -864,10 +891,15 @@ const sheetMoreSlot = el("div", { class: "sheet-more-slot" });
 byId("sheet-grip").append(sheetMoreSlot);
 const setSheetMore = (node) => sheetMoreSlot.replaceChildren(...(node ? [node] : []));
 
-function openSheet(id, { prompt = false } = {}) {
+// solo: opened from the Top 3 screen, where the arrows between suggestions would follow the
+// board's order instead of the list the person tapped in.
+function openSheet(id, { prompt = false, solo = false } = {}) {
   // The book being read has a screen of its own, not a sheet.
   if (state.books.find((b) => b.id === id)?.status === "reading") { openBookScreen(); return; }
+  cardReturn = { key: document.activeElement?.dataset?.key || null, id };
   state.sheetId = id;
+  state.sheetSolo = solo;
+  state.cardBook = null;
   state.meetView = null;
   state.sheetPrompt = prompt;
   sheetArmedRemove = false;
@@ -879,9 +911,55 @@ function openSheet(id, { prompt = false } = {}) {
   sheet.show();
   fitBrowseHeight();
   fitAbout();
-  sheetEl.querySelector('[data-key="sheet-rank"], [data-key="rate-stars"], [data-key="finish-hold"]')?.focus({ preventScroll: true });
+  focusForKeyboard(sheetEl.querySelector('[data-key="sheet-rank"], [data-key="rate-stars"], [data-key="finish-hold"]'));
 }
 const closeSheet = () => sheet.close();
+
+// The same card for a book that is not one of this club's: a row of your To be read list, or
+// your top rated book on Profile. It has the cover, the facts and the description, and one
+// button: on or off your TBR.
+function openBookCard(book) {
+  cardReturn = { key: document.activeElement?.dataset?.key || null, id: null };
+  state.cardBook = book;
+  state.sheetId = null;
+  state.meetView = null;
+  state.sheetPrompt = false;
+  sheetArmedRemove = false;
+  sheetMenuOpen = false;
+  revealPending = null;
+  readersReveal = "rise";
+  sheetEl.style.removeProperty("--browse-h");
+  renderSheet();
+  sheet.show();
+  fitAbout();
+  sheetEl.querySelector('[data-key="sheet-tbr"]')?.focus({ preventScroll: true });
+}
+
+function renderBookCard(book) {
+  browseNav.hidden = true;
+  sheetEl.classList.remove("browsing");
+  setSheetMore(null);
+  const focusKey = sheetEl.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
+  const pages = pagesText(book.pages);
+  byId("sheet-body").replaceChildren(...[
+    el("div", { class: "sheet-head" },
+      coverNode(book.cover_url, book.title, "cover cover-lg sheet-cover"),
+      el("div", { class: "sheet-meta" },
+        el("h2", { id: "sheet-title", class: "fit-title", text: book.title }),
+        book.author ? el("p", { class: "author", text: book.author }) : null,
+        pages ? el("p", { class: "pages-line", text: pages }) : null,
+        book.link && isHttps(book.link)
+          ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
+          : null,
+        hardcoverNode(book, "more"),
+      ),
+    ),
+    aboutBook(book, { lines: 4 }),
+    state.account ? el("div", { class: "sheet-actions" }, tbrButton(book)) : null,
+  ].filter(Boolean));
+  fitAbout();
+  if (focusKey) sheetEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
 
 // The "Read by" band rises onto the sheet's cover as a second beat after the
 // sheet itself. The sheet re-renders on every change (a live update can land
@@ -896,6 +974,7 @@ function takeReadersReveal() {
 
 function renderSheet() {
   // A live update mid-hold would redraw the Finished it button and drop the hold.
+  if (state.cardBook) { renderBookCard(state.cardBook); return; }
   if (!state.sheetId || rateDragging || finishTimer || finishDone) return;
   // A live update mustn't wipe what someone is typing into a meeting or quote.
   if (state.meetView?.typing) return;
@@ -926,6 +1005,7 @@ function renderSheet() {
           "aria-pressed": String(iHaveRead),
           onclick: () => toggleMark(book.id, iHaveRead),
         }, iHaveRead ? checkIcon() : bookIcon(18), el("span", { text: iHaveRead ? "You've read it" : "I've read it" })),
+        state.account ? tbrButton(book) : null,
       )
     : null;
 
@@ -951,7 +1031,7 @@ function renderSheet() {
     el("div", { class: "sheet-head" },
       coverWithReaders(book, readCount, "cover cover-lg sheet-cover", takeReadersReveal()),
       el("div", { class: "sheet-meta" },
-        el("h2", { id: "sheet-title", text: book.title }),
+        el("h2", { id: "sheet-title", class: "fit-title", text: book.title }),
         book.author ? el("p", { class: "author", text: book.author }) : null,
         pages ? el("p", { class: "pages-line", text: pages }) : null,
         book.link && isHttps(book.link)
@@ -985,13 +1065,14 @@ function readAbout(book) {
 function aboutBook(book, { lines = 0 } = {}) {
   if (!book.description) return null;
   const long = lines ? true : book.description.length > 420;
-  const open = !long || aboutOpenFor === book.id;
+  const key = book.id ?? book.title;
+  const open = !long || aboutOpenFor === key;
   return el("section", { class: "sheet-about" + (open ? "" : " clamped") + (lines ? ` lines-${lines}` : ""), "aria-labelledby": "about-title" },
     el("h3", { id: "about-title", text: "About the book" }),
     el("p", { text: book.description }),
     long ? el("button", { class: "more-toggle", type: "button", "data-key": "about-more", "aria-expanded": String(open),
       onclick: () => {
-        aboutOpenFor = open ? null : book.id;
+        aboutOpenFor = open ? null : key;
         // Grow or shrink in place: the sheet's edge glides instead of jumping.
         const from = sheetEl.offsetHeight;
         // Flipping between books, the sheet keeps its set height; it only grows when this text needs more room.
@@ -1029,10 +1110,69 @@ function fitBrowseHeight() {
   sheetEl.style.setProperty("--browse-h", `${tallest}px`);
 }
 
+/* Titles that give way before they are cut. A title wraps to its lines (2 on a card, 3 on the
+   sheet); if it needs more, its text shrinks, a little at a time, until it fits, and only past a
+   floor does it end in an ellipsis. Only measurable while laid out: a card far down a long list
+   is skipped by content-visibility until it nears the screen, so it is fitted then. */
+const titleSeen = new IntersectionObserver((entries) => {
+  for (const e of entries) if (e.isIntersecting) fitTitle(e.target);
+});
+function fitTitle(h) {
+  if (!h.clientWidth) return false; // not laid out yet
+  if (h.dataset.fitW === String(h.clientWidth) && h.dataset.fitT === h.textContent) return true;
+  h.style.removeProperty("font-size");
+  h.style.removeProperty("--title-lines");
+  const max = parseFloat(getComputedStyle(h).fontSize);
+  const fits = () => h.scrollHeight <= h.clientHeight + 1;
+  // Shrink first: the usual number of lines, down to 80% of the size. Only if that isn't enough does
+  // it take one more line, at 80% or smaller. A title that still doesn't fit at the floor (72%, never
+  // under 14px) ends in an ellipsis on a card and runs on in full in the sheet.
+  const lines = h.closest("#sheet") ? [3, 4] : [2, 3];
+  const floor = Math.max(14, max * 0.72);
+  const levels = [{ n: lines[0], hi: max, lo: max * 0.8 }, { n: lines[1], hi: max * 0.8, lo: floor }];
+  let done = false;
+  for (const { n, hi, lo } of levels) {
+    h.style.setProperty("--title-lines", String(n));
+    h.style.fontSize = `${hi}px`;
+    if (fits()) { done = true; break; }
+    h.style.fontSize = `${lo}px`;
+    if (!fits()) continue;
+    let a = lo, b = hi; // a fits, b doesn't: the biggest size that fits sits between
+    for (let i = 0; i < 5; i++) {
+      const mid = (a + b) / 2;
+      h.style.fontSize = `${mid}px`;
+      if (fits()) a = mid; else b = mid;
+    }
+    h.style.fontSize = `${Math.floor(a * 4) / 4}px`;
+    done = true;
+    break;
+  }
+  if (!done) {
+    // The floor. A card ends in an ellipsis; the sheet has room, so it shows the whole title.
+    h.style.fontSize = `${floor}px`;
+    if (h.closest("#sheet")) h.style.setProperty("--title-lines", "99");
+  }
+  if (h.style.fontSize === `${max}px`) h.style.removeProperty("font-size");
+  h.dataset.fitW = String(h.clientWidth);
+  h.dataset.fitT = h.textContent;
+  return true;
+}
+function fitTitles(root = document) {
+  for (const h of root.querySelectorAll(".fit-title")) {
+    if (!fitTitle(h)) titleSeen.observe(h);
+  }
+}
+afterRender.push(() => fitTitles($("board")));
+// A narrower or wider card changes what fits; the title font arriving changes it too.
+let titleResize = 0;
+addEventListener("resize", () => { cancelAnimationFrame(titleResize); titleResize = requestAnimationFrame(() => fitTitles()); });
+document.fonts?.ready.then(() => fitTitles());
+
 // A clamped description that already fits needs no "Show more". Only measurable
 // once the sheet is on screen.
 function fitAbout() {
   if (!sheet.open) return;
+  fitTitles(sheetEl);
   const about = sheetEl.querySelector(".sheet-about.clamped[class*='lines-']");
   const p = about?.querySelector("p");
   if (!p) return;
@@ -1074,7 +1214,7 @@ function browseOrder() {
 }
 
 function syncBrowse(book) {
-  const order = book.status === "suggested" || book.status === "past" ? browseOrder() : [];
+  const order = (book.status === "suggested" || book.status === "past") && !state.sheetSolo ? browseOrder() : [];
   const i = order.indexOf(book.id);
   browseNav.hidden = i < 0 || order.length < 2;
   sheetEl.classList.toggle("browsing", !browseNav.hidden);
@@ -3288,7 +3428,7 @@ function renderReadSheet(book) {
       coverNode(book.cover_url, book.title, "cover cover-lg sheet-cover"),
       el("div", { class: "sheet-meta" },
         prompt ? el("p", { class: "since", text: "Just finished" }) : null,
-        el("h2", { id: "sheet-title", text: book.title }),
+        el("h2", { id: "sheet-title", class: "fit-title", text: book.title }),
         authorLine(book),
         finishedLine,
         hardcoverNode(book, "more"),
@@ -3298,6 +3438,7 @@ function renderReadSheet(book) {
     actions,
     prompt ? null : readAbout(book),
   ].filter(Boolean));
+  fitAbout();
   if (focusKey) sheetEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
 }
 
@@ -3723,34 +3864,60 @@ function addToRanking(bookId, { quiet = false } = {}) {
   });
 }
 
-// The details sheet's top 3 button: add the book if there is room, then show the
-// Top 3 screen. Taking a book out happens only there, and a full list just opens
-// it, where × frees a slot or Add swaps in for number 3.
+// The book card's top 3 button. With room, the book is added; with a full list it asks
+// whether to replace number 3 (Cancel leaves the card as it is). Then it shows the Top 3
+// screen, where books are rearranged and taken out. Opened from that screen, the card
+// just closes back onto it, and the move plays there once the card is out of the way.
 function goToTop3(book) {
-  withMember(() => {
-    if (!myRanking().includes(book.id) && myRanking().length < TOP) addToRanking(book.id, { quiet: true });
+  withMember(async () => {
+    const list = myRanking();
+    const fromRank = rankSheet.open;
+    const wait = reduceMotion.matches ? 0 : 230;
+    if (!list.includes(book.id)) {
+      if (list.length >= TOP) {
+        const third = await askReplace(list, book);
+        if (!third) return;
+        if (fromRank) { closeSheet(); setTimeout(() => applyReplace(book, third), wait); return; }
+        applyReplace(book, third);
+      } else if (fromRank) {
+        closeSheet();
+        setTimeout(() => addToRanking(book.id), wait);
+        return;
+      } else addToRanking(book.id, { quiet: true });
+    }
     closeSheet();
-    setTimeout(openRankSheet, reduceMotion.matches ? 0 : 230);
+    if (!fromRank) setTimeout(openRankSheet, wait);
   });
 }
 
 // A full top 3: offer to swap the third pick for this one. Cancel keeps the list as it is.
-async function offerReplace(list, book) {
+// Resolves to the book that would go back to the suggestions if you said yes, else null.
+async function askReplace(list, book) {
   const third = state.books.find((b) => b.id === list[TOP - 1]);
-  if (!book || !third) return;
+  if (!book || !third) return null;
   const ok = await confirmMove({
     title: `Replace ${third.title}?`,
     points: [`${book.title} becomes your number ${TOP}.`, `${third.title} goes back to the suggestions.`],
     ok: "Replace",
     swap: { keep: list.slice(0, TOP - 1).map((id) => state.books.find((b) => b.id === id)).filter(Boolean), out: third, in: book, number: TOP },
   });
-  if (!ok || myRanking()[TOP - 1] !== third.id) return;
+  return ok && myRanking()[TOP - 1] === third.id ? third : null;
+}
+
+function applyReplace(book, third) {
+  if (myRanking()[TOP - 1] !== third.id) return; // the list moved on while the card was closing
+  const announce = `${book.title} replaced ${third.title} as number ${TOP}`;
   if (rankSheet.open) {
     sheetMotion = { travel: 380 };
-    return setRanking([...myRanking().slice(0, TOP - 1), book.id], { announce: `${book.title} replaced ${third.title} as number ${TOP}` });
+    return setRanking([...myRanking().slice(0, TOP - 1), book.id], { announce });
   }
-  setRanking([...myRanking().slice(0, TOP - 1), book.id], { announce: `${book.title} replaced ${third.title} as number ${TOP}` });
+  setRanking([...myRanking().slice(0, TOP - 1), book.id], { announce });
   popRank(book.id);
+}
+
+async function offerReplace(list, book) {
+  const third = await askReplace(list, book);
+  if (third) applyReplace(book, third);
 }
 
 function removeFromRanking(bookId) {
@@ -3838,7 +4005,7 @@ function openRankSheet() {
   withMember(() => {
     renderRankSheet();
     rankSheet.show();
-    rankSheetEl.querySelector(".slot-handle, .pool-add")?.focus({ preventScroll: true });
+    focusForKeyboard(rankSheetEl.querySelector(".slot-handle, .pool-add"));
   });
 }
 byId("topbar-btn").addEventListener("click", openRankSheet);
@@ -3976,6 +4143,13 @@ function animateSheetChange(before, travel, emptied) {
   }
 }
 
+// The whole row opens the book's card; the controls on it sit above and keep their own taps.
+const rowOpen = (book) => el("button", {
+  class: "row-open", type: "button", "data-key": `card-${book.id}`,
+  "aria-label": `${book.title}: details`, "aria-haspopup": "dialog",
+  onclick: () => openSheet(book.id, { solo: true }),
+});
+
 function renderRankSheet() {
   if (drag) return; // never rebuild under a finger
   const motion = sheetMotion;
@@ -4000,6 +4174,7 @@ function renderRankSheet() {
       onkeydown: (e) => keyMove(e, i),
     }, gripIcon());
     return el("li", { class: "slot filled", "data-book": book.id },
+      rowOpen(book),
       el("span", { class: "slot-num", text: String(i + 1) }),
       coverNode(book.cover_url, book.title, "cover cover-sm", `sheet-${book.id}`),
       el("span", { class: "slot-text" },
@@ -4021,6 +4196,7 @@ function renderRankSheet() {
     .map((book) => {
       const r = readers.get(book.id) || 0;
       return el("li", { class: "pool-row", "data-book": book.id },
+        rowOpen(book),
         coverNode(book.cover_url, book.title, "cover cover-sm", `sheet-${book.id}`),
         el("span", { class: "slot-text" },
           el("span", { class: "slot-title", text: book.title }),
@@ -4443,16 +4619,27 @@ function setFoldVar(name, value) {
   foldVars[name] = value;
   clubHead.style.setProperty(name, value);
 }
-let foldFrame = 0;
+let foldFrame = 0, foldLastY = 0, foldSlackTimer = 0;
+// The banner is cut from the top by how far the header has scrolled off (--cut). While the page
+// is moving fast, the header on screen can be a frame ahead of that number, and the cut would
+// leave a thin strip of page above the banner (it shows most when a fling reaches the top). So
+// while it moves, cut a little less, by a little more than one scroll step: the
+// banner then reaches a little above where it should, never short of the top. It is exact again
+// once the scroll rests.
 function fold() {
   if (foldFrame || clubHead.hidden) return;
   foldFrame = requestAnimationFrame(() => {
     foldFrame = 0;
     const y = Math.max(0, scrollY);
+    const slack = Math.min(FOLD_END, Math.abs(foldLastY - y) * 1.25);
+    foldLastY = y;
     setFoldVar("--out", calmAt(range(y, 8, 46)).toFixed(3));
-    setFoldVar("--t", calmAt(range(y, 20, FOLD_END)).toFixed(3));
+    const cutY = Math.max(0, y - slack);
+    setFoldVar("--t", calmAt(range(cutY, 20, FOLD_END)).toFixed(3));
     setFoldVar("--in", calmAt(range(y, 50, 84)).toFixed(3));
-    setFoldVar("--cut", `${Math.min(y, FOLD_END).toFixed(1)}px`);
+    setFoldVar("--cut", `${Math.min(cutY, FOLD_END).toFixed(1)}px`);
+    clearTimeout(foldSlackTimer);
+    if (slack) foldSlackTimer = setTimeout(() => { foldLastY = y; fold(); }, 120);
   });
 }
 addEventListener("scroll", fold, { passive: true });
@@ -4487,8 +4674,10 @@ else addEventListener("scroll", () => { clearTimeout(settleTimer); if (!glide) s
 /* A calm give at the top of a club ------------------------------------------------
    The whole page gives: the banner stretches from its top edge and the title and cards ride
    down with it. Your finger, wheel or trackpad past the top does it 1:1 with rising resistance,
-   and a fling that arrives at the top does it by itself, more the faster it was going. It never
-   overshoots: it grows and eases back, once. Reduced motion turns it off. */
+   and a fling that arrives at the top does it by itself, more the faster it was going. Only a
+   finger is 1:1; everything else (wheel notches, a fling, letting go) is one critically damped
+   spring that keeps the speed it has, so nothing starts or turns with a snap. It never overshoots
+   its goal: it grows and eases back, once. Reduced motion turns it off. */
 const GIVE = {
   max: 24,         // px the page can give at most
   hardness: 0.55,  // the rubber band's constant for a pull: lower is stiffer
@@ -4496,28 +4685,30 @@ const GIVE = {
   leak: 0.18,      // s: wheel pull relaxes this fast unless more wheel arrives
   flingFrom: 300,  // px/s: a fling arriving slower than this just stops
   flingScale: 2200,// px/s: a fling this far above flingFrom gets 63% of max
-  rise: 130,       // ms: a fling's stretch grows over this, easing out
-  fall: 520,       // ms: and eases back over this, easing in and out
-  release: 260,    // ms: letting go of a pull eases back over this, easing out
+  follow: 26,      // 1/s: how fast a wheel notch's stretch grows towards its goal (a spring's rate: about 0.15 s)
+  rise: 16,        // 1/s: how fast a fling's stretch grows (gentler than a notch; about 0.2 s to its peak)
+  hold: 140,       // ms: a fling pushes towards its peak this long, then lets go
+  push: 1.36,      // a fling pushes towards this many times its peak, so letting go lands on the peak
+  home: 14,        // 1/s: easing back after letting go of a pull (about 0.35 s)
+  fall: 11,        // 1/s: easing back after a fling's peak (a little softer)
 };
 const giveEls = [byId("club-banner"), clubHead.querySelector(".club-hero-inner"), byId("club-main")];
 let giveRaw = 0, giveLeaky = false, giveHeld = false;   // a pull in progress: input before the rubber band
-let giveShown = 0, giveFrom = 0, giveFromAt = -1;       // what is shown, px; an easing back from giveFrom since giveFromAt
+let giveShown = 0, giveVel = 0;                         // what is shown, px, and how fast it is moving, px/s
 let giveHit = 0, giveHitAt = -1;                        // a fling's stretch: its height and when it arrived
 let giveFrame = 0, giveLast = 0, giveTimer = 0, giveApplied = -1;
 // Not while a sheet or dialog is open: it holds the finger, and the page behind stays still.
 const giveOn = () => !clubHead.hidden && !reduceMotion.matches && !document.querySelector("dialog[open]");
 const giveBand = (x) => GIVE.max * (1 - 1 / (x * GIVE.hardness / GIVE.max + 1));
 const giveUnband = (p) => (GIVE.max / GIVE.hardness) * (1 / (1 - Math.min(p, GIVE.max * 0.99) / GIVE.max) - 1);
-const giveOut = (u) => 1 - (1 - u) ** 3;
 function requestGive() { if (!giveFrame) giveFrame = requestAnimationFrame(giveTick); }
 function giveLetGo(now = performance.now()) {
   if (!giveHeld) return;
-  giveHeld = false; giveRaw = 0; giveFrom = giveShown; giveFromAt = now;
+  giveHeld = false; giveRaw = 0;                        // the spring takes over with the speed it had
   clearTimeout(giveTimer); requestGive();
 }
 function giveGrab() {                                   // a hand takes over from whatever was moving
-  giveRaw = giveUnband(giveShown); giveHeld = true; giveFromAt = -1; giveHitAt = -1;
+  giveRaw = giveUnband(giveShown); giveHeld = true; giveHitAt = -1;
 }
 function givePaint(px, native) {
   const key = px + native;
@@ -4528,30 +4719,37 @@ function givePaint(px, native) {
   // The banner grows from its top edge by the whole stretch. The browser's own overscroll (older
   // iOS) has already moved everything down by `native`, and the banner takes that back; ours moves
   // nothing by itself, so the title and cards ride down by it, keeping the gap under the banner.
-  banner.style.transform = `translateY(${-native}px) scale(${1 + key / clubHead.offsetHeight})`;
+  // It also reaches up to 3 px above the screen (growing with the stretch), so a hairline of page
+  // can never show along the top edge, however the frames land.
+  const bleed = Math.min(3, key);
+  banner.style.transform = `translateY(${-native - bleed}px) scale(${1 + (key + bleed) / clubHead.offsetHeight})`;
   inner.style.transform = main.style.transform = `translateY(${px}px)`;
 }
 function giveTick(now) {
   giveFrame = 0;
   const dt = giveLast ? Math.min(0.032, (now - giveLast) / 1000) : 1 / 60;
   giveLast = now;
+  let goal = 0, rate = GIVE.home;                       // letting go: back to rest
+  if (giveHeld && (scrollY >= 1 || !giveOn())) giveLetGo(now);
   if (giveHeld) {
-    if (scrollY >= 1 || !giveOn()) giveLetGo(now);
-    else { if (giveLeaky) giveRaw *= Math.exp(-dt / GIVE.leak); giveShown = giveBand(giveRaw); }
+    if (giveLeaky) giveRaw *= Math.exp(-dt / GIVE.leak);
+    goal = giveBand(giveRaw); rate = GIVE.follow;       // a wheel gives in notches: the spring eases towards each
+    if (!giveLeaky) {                                   // a finger is 1:1; the spring only learns how fast it is going
+      giveVel += ((goal - giveShown) / dt - giveVel) * 0.5; giveShown = goal; rate = 0;
+    }
+  } else if (giveHitAt >= 0) {                          // a fling: push towards its peak for a moment, then let go
+    const pushing = now - giveHitAt < GIVE.hold;
+    goal = pushing ? giveHit * GIVE.push : 0; rate = pushing ? GIVE.rise : GIVE.fall;
+    if (!pushing && giveShown < 0.05 && Math.abs(giveVel) < 2) giveHitAt = -1;
   }
-  if (!giveHeld && giveFromAt >= 0) {                   // easing back from a pull: fast at first, then settling
-    const u = Math.min(1, (now - giveFromAt) / GIVE.release);
-    giveShown = giveFrom * (1 - giveOut(u));
-    if (u >= 1) { giveShown = 0; giveFromAt = -1; }
-  }
-  if (!giveHeld && giveHitAt >= 0) {                    // a fling's stretch: out and back, one smooth hump
-    const ms = now - giveHitAt;
-    giveShown = ms < GIVE.rise ? giveHit * giveOut(ms / GIVE.rise)
-      : giveHit * (1 + Math.cos(Math.PI * Math.min(1, (ms - GIVE.rise) / GIVE.fall))) / 2;
-    if (ms >= GIVE.rise + GIVE.fall) { giveShown = 0; giveHitAt = -1; }
+  if (rate) {                                           // one critically damped spring, exact for any frame time
+    const e = giveShown - goal, k = Math.exp(-rate * dt), c = giveVel + rate * e;
+    giveShown = goal + (e + c * dt) * k; giveVel = (giveVel - rate * c * dt) * k;
+    if (!giveHeld && giveHitAt < 0 && giveShown < 0.05 && Math.abs(giveVel) < 2) giveShown = giveVel = 0;
+    else if (giveShown < 0) giveShown = giveVel = 0;
   }
   givePaint(giveShown, scrollY < 0 ? -scrollY : 0);
-  if (giveHeld || giveFromAt >= 0 || giveHitAt >= 0 || scrollY < 0) requestGive(); else giveLast = 0;
+  if (giveHeld || giveShown > 0 || giveVel > 0 || giveHitAt >= 0 || scrollY < 0) requestGive(); else giveLast = 0;
 }
 // Wheel and trackpad: only when already at the top and heading up.
 addEventListener("wheel", (e) => {
@@ -4590,7 +4788,7 @@ addEventListener("scroll", () => {
   const smooth = dtMs > 0 && dtMs < 64 && Math.abs(dy) < 200;
   if (y < 1 && giveLastY >= 1 && giveRun >= 3 && giveSpeed > GIVE.flingFrom && !fingers && !giveHeld && !glide && giveOn()) {
     giveHit = GIVE.max * (1 - Math.exp(-(giveSpeed - GIVE.flingFrom) / GIVE.flingScale));
-    giveHitAt = now; giveFromAt = -1; requestGive();
+    giveHitAt = now; requestGive();
   }
   giveRun = dy > 0 && smooth ? giveRun + 1 : 0;
   giveSpeed = smooth && dy > 0 ? giveSpeed * 0.4 + (dy / dtMs * 1000) * 0.6 : 0;   // smoothed over a few frames
@@ -4639,7 +4837,7 @@ function clearClub() {
   state.memberCount = 0;
   meetMembers = null;
   invited = null;
-  for (const s of [sheet, rankSheet, resultsSheet, statsSheet, clubSheet]) if (s.open) s.close();
+  for (const s of [sheet, rankSheet, statsSheet, clubSheet]) if (s.open) s.close();
 }
 
 const endClubLink = () => document.documentElement.classList.remove("club-link");
@@ -5213,19 +5411,105 @@ async function introFold() {
   introLeaving = false;
 }
 
-/* ---------- results ---------- */
-
-const resultsSheet = bottomSheet(byId("results"), "results-grip", "results-close", () => byId("club-menu-btn").focus({ preventScroll: true }));
+/* ---------- top candidates: a tab beside Suggestions ---------- */
 
 const ORD = ["", "1st", "2nd", "3rd"];
 
-async function openResults() {
+// One section, two views: the club's suggestions and who is ahead. Switching swaps the panels in
+// place (no sheet to dismiss). Which view is showing is not remembered: a club opens on Suggestions.
+let candidatesView = false;
+let candidatesClub = null;
+let candidatesSeq = 0;
+let candidatesSig = "";
+let formWasOpen = false;
+
+async function refreshCandidates() {
+  const seq = ++candidatesSeq;
+  const club = clubId();
   // Members see scores only; who picked what stays with organisers.
-  const { data, error } = await db.rpc(isOrganiser() ? "organiser_results" : "club_results", { p_club: clubId() });
-  if (error) { toast("Couldn't load the top candidates."); return; }
+  const { data, error } = await db.rpc(isOrganiser() ? "organiser_results" : "club_results", { p_club: club });
+  if (seq !== candidatesSeq || club !== clubId() || !candidatesView) return;
+  if (error) {
+    toast("Couldn't load the top candidates.");
+    if (!candidatesSig) setBoardView(false, { animate: false });
+    return;
+  }
+  // Only redraw when the answer changed, so a refresh for something else never blinks the list.
+  const sig = JSON.stringify(data || {});
+  if (sig === candidatesSig) return;
+  candidatesSig = sig;
   renderLeaderboard(data || {});
-  resultsSheet.show();
 }
+
+function syncBoardTabs() {
+  const tabs = [byId("tab-suggestions"), byId("tab-candidates")];
+  const single = byId("tab-candidates").hidden;
+  byId("board").hidden = candidatesView;
+  byId("candidates").hidden = !candidatesView;
+  byId("board-tabs").toggleAttribute("data-single", single);
+  tabs.forEach((tab, i) => {
+    const on = candidatesView === (i === 1);
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on && !single ? 0 : -1;
+  });
+  if (single) byId("tab-suggestions").tabIndex = -1;
+  sortWrap.hidden = candidatesView || suggestions().length < 2;
+  if (candidatesView) closeSortMenu(false);
+}
+
+function setBoardView(on, { animate = true, focus = false } = {}) {
+  if (on === candidatesView) return;
+  candidatesView = on;
+  if (on) {
+    candidatesClub = clubId();
+    // Nothing yet for this club: hold the space with a quiet line, so the page doesn't jump.
+    if (!candidatesSig) byId("candidates").replaceChildren(el("p", { class: "rank-note", text: "Loading…" }));
+    refreshCandidates();
+  }
+  syncBoardTabs();
+  const panel = on ? byId("candidates") : byId("board");
+  // The panel eases in; the one leaving is gone at once, so a tap never waits on motion.
+  if (animate) {
+    panel.animate(
+      reduceMotion.matches ? { opacity: [0, 1] } : { opacity: [0, 1], transform: ["translateY(6px)", "none"] },
+      { duration: reduceMotion.matches ? 150 : 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+  }
+  if (focus) byId(on ? "tab-candidates" : "tab-suggestions").focus({ preventScroll: true });
+}
+
+// From the club menu: switch to the tab and bring it up under the folded banner.
+function showCandidates() {
+  setBoardView(true);
+  byId("board-tabs").scrollIntoView({ block: "start", behavior: reduceMotion.matches ? "auto" : "smooth" });
+}
+
+byId("tab-suggestions").addEventListener("click", () => setBoardView(false));
+byId("tab-candidates").addEventListener("click", () => setBoardView(true));
+byId("board-tabs").addEventListener("keydown", (e) => {
+  if (byId("tab-candidates").hidden) return;
+  const go = { ArrowLeft: false, ArrowRight: true, Home: false, End: true }[e.key];
+  if (go === undefined) return;
+  e.preventDefault();
+  setBoardView(go, { focus: true });
+});
+
+afterRender.push(() => {
+  const club = clubId();
+  if (candidatesClub !== club) {
+    candidatesClub = club;
+    candidatesSig = "";
+    byId("candidates").replaceChildren();
+    if (candidatesView) setBoardView(false, { animate: false });
+  }
+  const any = suggestions().length > 0;
+  byId("tab-candidates").hidden = !any;
+  // Nothing left to rank (a book was started), or the suggest form just opened: back to Suggestions.
+  const formOpened = state.formOpen && !formWasOpen;
+  formWasOpen = state.formOpen;
+  if (candidatesView && (!any || formOpened)) setBoardView(false, { animate: false });
+  else if (candidatesView) refreshCandidates();
+  syncBoardTabs();
+});
 
 function renderLeaderboard({ books = [], people = null }) {
   const full = Array.isArray(people);
@@ -5277,7 +5561,7 @@ function renderLeaderboard({ books = [], people = null }) {
       })),
   ));
 
-  byId("results-body").replaceChildren(...[
+  byId("candidates").replaceChildren(...[
     full ? el("h3", { class: "rank-pool-title", text: "Books" }) : null,
     books.length ? el("ol", { class: "lb-books" }, ...bookRows)
       : el("p", { class: "rank-note", text: "No suggestions yet." }),
@@ -5545,7 +5829,7 @@ function renderClubMenu() {
 
   byId("club-body").replaceChildren(...[
     el("div", { class: "club-navs" },
-      navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); openResults(); }),
+      ...(suggestions().length ? [navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); showCandidates(); })] : []),
       navRow("invite", "Invite", ICONS.link),
       navRow("members", "Members", ICONS.person),
       ...(isOrganiser() ? [navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
@@ -5663,14 +5947,16 @@ function statsSection(fadeIn = false) {
   }
   const f = loaded ? s.favourite : null;
   if (f) {
-    root.append(el("div", { class: "stat-top" },
+    root.append(el("button", { class: "stat-top", type: "button", "data-key": "stat-top", "aria-haspopup": "dialog",
+        "aria-label": `Top rated: ${f.title}. Open the book.`, onclick: () => openFavourite(f) },
       coverNode(f.cover_url, f.title, "cover cover-stat"),
       el("div", { class: "stat-top-text" },
         el("span", { class: "stat-l", text: "Top rated" }),
         el("span", { class: "stat-top-title", text: f.title }),
         f.author ? el("span", { class: "stat-sub", text: f.author }) : null,
         el("span", { class: "stat-top-score" }, starGlyph(),
-          el("span", { text: `${scoreText(Number(f.score))} · ${f.club}` })))));
+          el("span", { text: `${scoreText(Number(f.score))} · ${f.club}` }))),
+      chevronIcon()));
   }
   if (loaded && s.clubs.length > 1) {
     root.append(el("span", { class: "stat-l stat-clubs-head", text: "Books read, by club" }));
@@ -5679,6 +5965,15 @@ function statsSection(fadeIn = false) {
   }
   if (fadeIn && !reduceMotion.matches) root.animate({ opacity: [0.35, 1] }, { duration: 220, easing: "ease-out" });
   return root;
+}
+
+// Your top rated book opens as a card. The stats carry only the cover and the names, so the rest
+// of the book (pages, description, links) is read from its club's shelf and fills in a moment later.
+async function openFavourite(f) {
+  openBookCard({ title: f.title, author: f.author, cover_url: f.cover_url });
+  if (!f.id) return; // the database hasn't got the newer my_reading_stats yet
+  const { data } = await db.from("books").select("id,title,author,pages,description,cover_url,link,hc_url").eq("id", f.id).maybeSingle();
+  if (data && state.cardBook?.title === f.title && sheet.open) { state.cardBook = data; renderSheet(); }
 }
 
 // Delete my account: says what goes, asks for the PIN, then removes everything.
@@ -6595,7 +6890,8 @@ function membersList() {
         personAvatar(m),
         el("span", { class: "lb-main" }, el("span", { class: "slot-title", text: m.me ? `${m.name} (you)` : m.name })),
         m.locked ? el("span", { class: "role-tag locked", text: "Locked" }) : null,
-        m.role !== "reader" ? el("span", { class: "role-tag " + m.role, text: ROLE_NAMES[m.role] }) : null,
+        m.founder ? el("span", { class: "role-tag organiser", text: "Founder" })
+          : m.role !== "reader" ? el("span", { class: "role-tag " + m.role, text: ROLE_NAMES[m.role] }) : null,
         m.me || !isOrganiser() ? null : chevronIcon(),
       )))));
 }
@@ -6609,6 +6905,12 @@ function openMember(m) {
   memberArmed = false;
   byId("member-title").textContent = m.name;
   syncMemberRole();
+  // The person who started the club can't be demoted or removed by anyone else.
+  byId("member-role").inert = !!m.founder;
+  byId("member-role").classList.toggle("locked", !!m.founder);
+  byId("member-founder").hidden = !m.founder;
+  byId("member-founder").textContent = `${m.name} started this club, so only they can step down or leave. Nobody else can change their role or remove them.`;
+  byId("member-remove").hidden = !!m.founder;
   byId("member-msg").textContent = "";
   byId("member-msg").classList.remove("error");
   syncMemberRemove();
@@ -6641,7 +6943,7 @@ byId("member-role").addEventListener("click", async (e) => {
     m.role = was;
     if (memberOpen === m) syncMemberRole();
     renderMembers();
-    memberMessage("Couldn't change that. Try again.", true);
+    memberMessage(String(error.message).includes("FOUNDER_PROTECTED") ? `${m.name} started this club, so only they can change that.` : "Couldn't change that. Try again.", true);
     return;
   }
   if (memberOpen === m) memberMessage("");
@@ -6651,7 +6953,12 @@ byId("member-remove").addEventListener("click", async () => {
   if (!m) return;
   if (!memberArmed) { memberArmed = true; syncMemberRemove(); return; }
   const { error } = await db.rpc("remove_member", { p_club: clubId(), p_member: m.id });
-  if (error) { memberArmed = false; syncMemberRemove(); memberMessage("Couldn't remove them. Try again.", true); return; }
+  if (error) {
+    memberArmed = false;
+    syncMemberRemove();
+    memberMessage(String(error.message).includes("FOUNDER_PROTECTED") ? `${m.name} started this club, so only they can leave it.` : "Couldn't remove them. Try again.", true);
+    return;
+  }
   memberEl.close();
   clubMembers = clubMembers.filter((x) => x.id !== m.id);
   renderMembers();
@@ -7563,6 +7870,8 @@ function tbrChanged() {
     if (!state.club && !homeEl.hidden) renderHome();
   }
   if (tbrEl.open) paintTbr();
+  // A book card that is open shows whether its book is on the list.
+  if (sheet.open) renderSheet();
   syncTbrPick();
 }
 
@@ -7659,9 +7968,11 @@ function tbrSays(text, isError = false) {
 }
 
 // One book on the page: a cover, what it is, and one action on the right.
-function tbrBookRow(book, action, { fresh = false } = {}) {
+function tbrBookRow(book, action, { fresh = false, key = null } = {}) {
   const sub = [book.author, pagesText(book.pages)].filter(Boolean).join(" · ");
   return el("div", { class: "tbr-item" + (fresh ? " fresh" : ""), "data-id": book.id || null },
+    el("button", { class: "row-open", type: "button", "data-key": key, "aria-label": `${book.title}: details`, "aria-haspopup": "dialog",
+      onclick: () => openBookCard(book) }),
     coverNode(book.cover_url, book.title, "cover cover-sm"),
     el("div", { class: "tbr-item-text" },
       el("span", { class: "tbr-item-title", text: book.title }),
@@ -7679,10 +7990,9 @@ function addButton(book, key) {
   return b;
 }
 
-async function addToTbr(book, btn) {
-  btn.disabled = true;
-  tbrSays("");
-  const row = {
+// What add_to_tbr takes: the book, cut down to what the table allows.
+function tbrParams(book) {
+  return {
     p_title: book.title.trim().slice(0, 200),
     p_author: book.author?.trim().slice(0, 200) || null,
     p_pages: Number.isInteger(book.pages) && book.pages >= 1 && book.pages <= 20000 ? book.pages : null,
@@ -7691,17 +8001,54 @@ async function addToTbr(book, btn) {
     p_link: book.link && isHttps(book.link) && book.link.length <= 500 ? book.link : null,
     p_hc_url: book.hc_url?.startsWith("https://hardcover.app/") && book.hc_url.length <= 500 ? book.hc_url : null,
   };
+}
+
+// Put a book on your list and let everything that shows the list know.
+// Answers { id } or { message }, the words for what went wrong.
+async function saveToTbr(book) {
+  const row = tbrParams(book);
   const { data, error } = await db.rpc("add_to_tbr", row);
   if (error || !data) {
-    btn.disabled = false;
-    tbrSays(String(error?.message || "").includes("TOO_MANY") ? "Your list is full: 500 books is the most." : "Couldn't add it. Try again.", true);
-    return;
+    return { message: String(error?.message || "").includes("TOO_MANY") ? "Your list is full: 500 books is the most." : "Couldn't add it. Try again." };
   }
   state.tbr = [{ id: data, title: row.p_title, author: row.p_author, pages: row.p_pages, description: row.p_description,
     cover_url: row.p_cover_url, link: row.p_link, hc_url: row.p_hc_url, created_at: new Date().toISOString() },
     ...(state.tbr || []).filter((b) => b.id !== data)];
   tbrFresh.add(data);
   tbrChanged();
+  return { id: data };
+}
+
+async function addToTbr(book, btn) {
+  btn.disabled = true;
+  tbrSays("");
+  const res = await saveToTbr(book);
+  if (res.message) {
+    btn.disabled = false;
+    tbrSays(res.message, true);
+  }
+}
+
+// The book card's button: on your list or not, one tap each way. Adding it again later is as quick,
+// so there is no second tap to confirm.
+function tbrButton(book) {
+  const on = tbrHas(book);
+  const b = el("button", {
+    class: "sheet-btn sheet-tbr" + (on ? " on" : ""), type: "button", "data-key": "sheet-tbr", "aria-pressed": String(on),
+    "aria-label": on ? `${book.title} is on your TBR list. Remove it.` : `Add ${book.title} to your TBR list`,
+  }, on ? checkIcon() : svgIcon(SYMBOLS.bookmark, 18, 1.8, "", 24), el("span", { text: on ? "On your TBR" : "Add to TBR" }));
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    const row = (state.tbr || []).find((x) => tbrKey(x.title, x.author) === tbrKey(book.title, book.author));
+    let problem;
+    if (row) {
+      const { error } = await db.rpc("remove_from_tbr", { p_id: row.id });
+      problem = error ? "Couldn't take it off your list. Try again." : null;
+      if (!problem) { state.tbr = state.tbr.filter((x) => x.id !== row.id); tbrChanged(); }
+    } else problem = (await saveToTbr(book)).message || null;
+    if (problem) { b.disabled = false; toast(problem); }
+  });
+  return b;
 }
 
 // Take it off the list: two taps, since a list is slow to build. The row closes up behind it.
@@ -7749,7 +8096,7 @@ function paintTbrList() {
   else if (!list.length) {
     body = el("p", { class: "tbr-empty", text: tbrClubBooks?.length
       ? "Nothing here yet. Search for a book above, or add one your clubs have suggested." : "Nothing here yet. Search for a book above to add it." });
-  } else body = el("div", { class: "tbr-items" }, ...list.map((b) => tbrBookRow(b, removeButton(b), { fresh: tbrFresh.has(b.id) })));
+  } else body = el("div", { class: "tbr-items" }, ...list.map((b) => tbrBookRow(b, removeButton(b), { fresh: tbrFresh.has(b.id), key: `tbr-card-${b.id}` })));
   tbrUi.list.replaceChildren(title, body);
 }
 
@@ -7775,7 +8122,7 @@ function paintTbrClubs() {
     el("h2", { id: "tbr-clubs-label", class: "mt-label", text: "Suggested in your clubs" }),
     ...groups.map((g) => el("div", { class: "tbr-club" },
       el("p", { class: "tbr-club-name", text: g.club.name }),
-      el("div", { class: "tbr-items" }, ...g.books.map((b) => tbrBookRow(b, addButton(b, `tbr-add-${b.id}`))))))));
+      el("div", { class: "tbr-items" }, ...g.books.map((b) => tbrBookRow(b, addButton(b, `tbr-add-${b.id}`), { key: `tbr-card-${b.id}` })))))));
 }
 
 /* Searching: Open Library for a title or an author, the book-from-link function for a pasted link. */
@@ -7834,7 +8181,7 @@ function paintTbrFound() {
   const f = tbrFound;
   tbrUi.found.classList.toggle("busy", !!f?.busy);
   if (!f) { tbrUi.found.replaceChildren(); return; }
-  const rows = f.list.map((b, i) => tbrBookRow(b, addButton(b, `tbr-found-${i}`)));
+  const rows = f.list.map((b, i) => tbrBookRow(b, addButton(b, `tbr-found-${i}`), { key: `tbr-found-card-${i}` }));
   tbrUi.found.replaceChildren(...(rows.length ? [el("div", { class: "tbr-items tbr-results" }, ...rows)]
     : f.note && !f.busy ? [el("p", { class: "tbr-empty", text: f.note })] : []));
 }
@@ -7915,6 +8262,308 @@ $("tbr-pick").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) e.currentTarget.close("cancel");
 });
 
+/* ---------- swipe and long press on a suggestion ---------- */
+
+// Swipe a card to the right and it goes on your TBR. Press and hold (or right-click, or the menu key)
+// and a small menu offers what you can do with the book. The card follows the finger one to one and
+// can be caught again while it settles. Swiping left is left out on purpose, until it has a use.
+
+const SWIPE_COMMIT = 84;   // how far the card has to travel for letting go to count
+const HOLD_MS = 450;       // how long a press lasts before the menu opens
+const HOLD_SLOP = 8;       // how far a finger may drift and still be holding
+const SETTLE_CARD = "cubic-bezier(0.32, 0.72, 0, 1)";
+let cardGesture = null;    // the one touch being followed: { node, book, id, x0, y0, base, state, ... }
+let swallowClickUntil = 0; // the tap that ends a swipe or a hold must not also open the book
+const settling = new WeakMap(); // card -> its return animation
+
+// The bookmark that comes out from behind the card. It sits against the card's left edge and moves with it.
+function swipeMark() {
+  return el("span", { class: "swipe-mark", "aria-hidden": "true" },
+    svgIcon(SYMBOLS.bookmark, 20, 1.7, "mark-add", 24),
+    svgIcon("M5 12.5l4.5 4.5L19 7", 20, 2, "mark-have", 24));
+}
+
+function swipeOffset(node) {
+  const t = getComputedStyle(node).translate;
+  return t && t !== "none" ? parseFloat(t) || 0 : 0;
+}
+
+function cardGestures(node, book) {
+  node.addEventListener("pointerdown", (e) => cardDown(e, node, book));
+  node.addEventListener("pointermove", cardMove);
+  node.addEventListener("pointerup", cardUp);
+  node.addEventListener("pointercancel", cardCancel);
+  node.addEventListener("contextmenu", (e) => cardContext(e, node, book));
+  // Once the menu is up the finger is choosing a row, not scrolling the page behind it.
+  node.addEventListener("touchmove", (e) => { if (cardGesture?.state === "menu" && e.cancelable) e.preventDefault(); }, { passive: false });
+  node.addEventListener("click", (e) => {
+    if (performance.now() < swallowClickUntil) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+}
+
+function cardDown(e, node, book) {
+  if (cardGesture || e.pointerType === "mouse" || !e.isPrimary || e.target.closest(".rank-btn")) return;
+  // Caught while it was still settling: pick it up where it is.
+  const base = swipeOffset(node);
+  const caught = base > 1 && node.classList.contains("swiping");
+  if (caught) { settling.get(node)?.cancel(); node.style.translate = `${base}px 0`; }
+  const g = cardGesture = { node, book, id: e.pointerId, x0: e.clientX, y0: e.clientY, base: caught ? base : 0,
+    state: caught ? "swipe" : "wait", armed: false, lastX: e.clientX, lastT: e.timeStamp, vx: 0, timer: 0, raw: base };
+  if (caught) beginSwipe(g, e);
+  else {
+    g.timer = setTimeout(() => holdFired(g), HOLD_MS);
+    // A quick tap or the start of a scroll shouldn't flicker, so the card only sinks once it is a real hold.
+    g.sink = setTimeout(() => { if (cardGesture === g && g.state === "wait") node.classList.add("pressing"); }, 140);
+  }
+}
+
+function beginSwipe(g, e) {
+  const { node, book } = g;
+  g.state = "swipe";
+  clearTimeout(g.timer);
+  clearTimeout(g.sink);
+  node.classList.remove("pressing");
+  node.classList.remove("released");
+  node.classList.add("swiping");
+  node.classList.toggle("on-list", tbrHas(book));
+  try { node.setPointerCapture(e.pointerId); } catch {}
+  g.x0 = e.clientX;
+}
+
+function cardMove(e) {
+  const g = cardGesture;
+  if (!g || e.pointerId !== g.id) return;
+  const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+  if (g.state === "wait") {
+    if (Math.hypot(dx, dy) < HOLD_SLOP) return;
+    clearTimeout(g.timer);
+    clearTimeout(g.sink);
+    g.node.classList.remove("pressing");
+    // Mostly sideways and to the right: a swipe. Anything else is a scroll, or a swipe left, which does nothing yet.
+    if (state.account && dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+      g.base = 0;
+      beginSwipe(g, e); // counts from here, so the card never jumps to meet the finger
+    } else g.state = "off";
+    if (g.state !== "swipe") return;
+  }
+  if (g.state === "menu") return cardMenuHover(e);
+  if (g.state !== "swipe") return;
+  const raw = Math.max(0, g.base + e.clientX - g.x0);
+  g.raw = raw;
+  // One to one up to the point that counts, then a growing resistance.
+  const x = raw <= SWIPE_COMMIT ? raw : SWIPE_COMMIT + rubber(raw - SWIPE_COMMIT);
+  g.node.style.translate = `${x}px 0`;
+  // The bookmark grows and brightens with the pull. Set on the mark itself, so no other part of the card restyles.
+  const p = Math.min(1, x / SWIPE_COMMIT);
+  const mark = g.node.querySelector(".swipe-mark");
+  mark.style.opacity = Math.max(0, Math.min(1, p * 1.7 - 0.2)).toFixed(3);
+  mark.style.scale = (0.55 + 0.45 * p).toFixed(3);
+  const dt = e.timeStamp - g.lastT;
+  if (dt > 0) g.vx = 0.8 * g.vx + 0.2 * ((e.clientX - g.lastX) / dt);
+  g.lastX = e.clientX; g.lastT = e.timeStamp;
+  const armed = raw >= SWIPE_COMMIT;
+  if (armed !== g.armed) {
+    g.armed = armed;
+    g.node.classList.toggle("armed", armed);
+    navigator.vibrate?.(8);
+  }
+}
+
+function cardUp(e) {
+  const g = cardGesture;
+  if (!g || e.pointerId !== g.id) return;
+  clearTimeout(g.timer);
+  clearTimeout(g.sink);
+  g.node.classList.remove("pressing");
+  cardGesture = null;
+  if (g.state === "menu") {
+    swallowClickUntil = performance.now() + 400;
+    cardMenuRelease(e, g);
+  } else if (g.state === "swipe") {
+    swallowClickUntil = performance.now() + 400;
+    const x = swipeOffset(g.node);
+    const flick = g.vx > 0.8 && x > 48;
+    finishSwipe(g, g.armed || flick);
+  }
+}
+
+function cardCancel(e) {
+  const g = cardGesture;
+  if (!g || e.pointerId !== g.id) return;
+  clearTimeout(g.timer);
+  clearTimeout(g.sink);
+  g.node.classList.remove("pressing");
+  cardGesture = null;
+  if (g.state === "swipe") finishSwipe(g, false);
+  // A menu that has opened stays: the browser cancelling the touch is not the person closing it.
+}
+
+function finishSwipe(g, commit) {
+  const { node, book } = g;
+  const x = swipeOffset(node);
+  node.classList.remove("armed");
+  node.classList.add("released");
+  if (commit) {
+    navigator.vibrate?.(12);
+    node.classList.toggle("on-list", tbrHas(book));
+    tbrFromCard(book);
+  }
+  const done = () => { node.classList.remove("swiping", "released"); node.style.translate = ""; node.querySelector(".swipe-mark").removeAttribute("style"); settling.delete(node); };
+  if (reduceMotion.matches || x < 1) { done(); return; }
+  const anim = node.animate([{ translate: `${x}px 0` }, { translate: "0px 0" }], { duration: 420, easing: SETTLE_CARD });
+  settling.set(node, anim);
+  node.style.translate = "0px 0"; // the animation owns it from here
+  anim.finished.then(done, () => {}); // cancelled: someone caught it, and they take over
+}
+
+// What you did with a card: it is on your list, or it already was.
+async function tbrFromCard(book) {
+  if (tbrHas(book)) { toast("Already on your TBR"); return; }
+  const res = await saveToTbr(book);
+  if (res.message) { toast(res.message); return; }
+  toast(`Added “${book.title}” to your TBR`, { label: "Undo", run: () => undoTbr(res.id) });
+}
+
+async function undoTbr(id) {
+  const { error } = await db.rpc("remove_from_tbr", { p_id: id });
+  if (error) { toast("Couldn't undo that. Try again."); return; }
+  state.tbr = (state.tbr || []).filter((b) => b.id !== id);
+  tbrChanged();
+}
+
+/* The menu. */
+
+let cardMenu = null; // { node, menu, scrim, items, keyboard }
+
+function holdFired(g) {
+  if (cardGesture !== g || g.state !== "wait") return;
+  g.state = "menu";
+  clearTimeout(g.sink);
+  navigator.vibrate?.(10);
+  openCardMenu(g.node, g.book, { x: g.x0, y: g.y0 });
+}
+
+function cardContext(e, node, book) {
+  e.preventDefault();
+  if (cardMenu) return;
+  // A touch that held long enough has its menu already; this is the mouse or the menu key.
+  if (e.pointerType === "touch" || e.pointerType === "pen" || cardGesture) return;
+  const keyboard = e.pointerType === "";
+  const r = node.getBoundingClientRect();
+  openCardMenu(node, book, keyboard ? { x: r.left + 24, y: r.top + r.height / 2 } : { x: e.clientX, y: e.clientY }, { keyboard });
+}
+
+function cardMenuItems(book) {
+  const items = [];
+  if (state.account) {
+    const has = tbrHas(book);
+    items.push({ key: "tbr", label: has ? "On your TBR" : "Add to my TBR", icon: has ? "M5 12.5l4.5 4.5L19 7" : SYMBOLS.bookmark, off: has, run: () => tbrFromCard(book) });
+  }
+  if (state.canWrite && !isMine(book)) {
+    const rank = myRanking().indexOf(book.id) + 1;
+    items.push(rank
+      ? { key: "top3", label: `Number ${rank} in your top 3`, icon: SYMBOLS.star, run: openRankSheet }
+      : { key: "top3", label: "Add to my top 3", icon: SYMBOLS.star, run: () => addToRanking(book.id) });
+  }
+  items.push({ key: "open", label: "Open details", icon: SYMBOLS.book, run: () => openSheet(book.id) });
+  const hc = hardcoverLink(book);
+  items.push({ key: "hardcover", label: hc.text, icon: "M7 17 17 7M8 7h9v9", href: hc.href });
+  return items;
+}
+
+function openCardMenu(node, book, at, { keyboard = false } = {}) {
+  closeCardMenu({ instant: true });
+  const items = cardMenuItems(book);
+  const scrim = el("div", { class: "press-scrim" });
+  const menu = el("div", { class: "press-menu" + (keyboard ? " instant" : ""), role: "menu", "aria-label": `Options for ${book.title}` },
+    ...items.map((it) => {
+      const props = { class: "press-item" + (it.off ? " off" : ""), role: "menuitem", "data-key": `press-${it.key}`, tabindex: "-1" };
+      const inner = [svgIcon(it.icon, 18, 1.7, "", 24), el("span", { text: it.label })];
+      if (it.href) return el("a", { ...props, href: it.href, target: "_blank", rel: "noopener noreferrer", onclick: () => closeCardMenu() }, ...inner);
+      return el("button", { ...props, type: "button", "aria-disabled": it.off ? "true" : null, onclick: () => {
+        if (it.off) return;
+        closeCardMenu();
+        requestAnimationFrame(it.run);
+      } }, ...inner);
+    }));
+  document.body.append(scrim, menu);
+  node.classList.remove("pressing");
+  node.classList.add("held");
+
+  // Below the card if there is room, otherwise above it, and always on the screen.
+  const r = node.getBoundingClientRect();
+  const w = menu.offsetWidth, h = menu.offsetHeight;
+  const room = innerHeight - r.bottom - (document.body.classList.contains("has-topbar") ? 96 : 12);
+  const above = room < h + 10 && r.top > h + 18;
+  const left = Math.max(12, Math.min(innerWidth - w - 12, at.x - 36));
+  const top = Math.max(12, Math.min(innerHeight - h - 12, above ? r.top - h - 10 : r.bottom + 10));
+  Object.assign(menu.style, { left: `${left}px`, top: `${top}px`, transformOrigin: `${Math.max(16, at.x - left)}px ${above ? "100%" : "0"}` });
+
+  cardMenu = { node, menu, scrim, items, keyboard, hot: null, at };
+  scrim.addEventListener("pointerdown", (e) => { e.preventDefault(); closeCardMenu({ focus: true }); });
+  scrim.addEventListener("contextmenu", (e) => e.preventDefault());
+  menu.addEventListener("keydown", cardMenuKey);
+  menu.addEventListener("contextmenu", (e) => e.preventDefault());
+  addEventListener("scroll", cardMenuScroll, { passive: true, once: true });
+  if (keyboard) menu.querySelector(".press-item:not(.off)")?.focus({ preventScroll: true });
+}
+
+function cardMenuScroll() { closeCardMenu(); }
+
+function closeCardMenu({ instant = false, focus = false } = {}) {
+  const m = cardMenu;
+  if (!m) return;
+  cardMenu = null;
+  removeEventListener("scroll", cardMenuScroll);
+  m.node.classList.remove("held");
+  if (focus || m.keyboard) m.node.querySelector(".card-open")?.focus({ preventScroll: true });
+  const gone = () => { m.menu.remove(); m.scrim.remove(); };
+  if (instant || m.keyboard || reduceMotion.matches) { gone(); return; }
+  m.menu.classList.add("leaving");
+  m.scrim.classList.add("leaving");
+  m.menu.style.pointerEvents = "none";
+  setTimeout(gone, 130);
+}
+
+function cardMenuKey(e) {
+  const m = cardMenu;
+  if (!m) return;
+  const rows = [...m.menu.querySelectorAll(".press-item:not(.off)")];
+  const i = rows.indexOf(document.activeElement);
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeCardMenu({ focus: true }); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); rows[(i + 1) % rows.length]?.focus({ preventScroll: true }); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); rows[(i - 1 + rows.length) % rows.length]?.focus({ preventScroll: true }); }
+  else if (e.key === "Tab") { e.preventDefault(); closeCardMenu({ focus: true }); }
+}
+
+// The finger is still down after the menu opened: sliding onto a row lights it, and letting go there picks it.
+function rowUnder(e) {
+  return document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".press-item") || null;
+}
+function cardMenuHover(e) {
+  const m = cardMenu;
+  if (!m) return;
+  const row = rowUnder(e);
+  if (row === m.hot) return;
+  m.hot?.classList.remove("hot");
+  m.hot = row && !row.classList.contains("off") ? row : null;
+  m.hot?.classList.add("hot");
+  if (m.hot) navigator.vibrate?.(6);
+}
+function cardMenuRelease(e, g) {
+  const m = cardMenu;
+  if (!m) return;
+  const moved = Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > 12;
+  const row = moved ? rowUnder(e) : null;
+  m.hot?.classList.remove("hot");
+  if (row && !row.classList.contains("off")) row.click();
+}
+
+onKey("Escape", () => closeCardMenu({ focus: true }));
+
+// A redraw that takes the card away (it was suggested, started or removed) takes its menu with it.
+afterRender.push(() => { if (cardMenu && !cardMenu.node.isConnected) closeCardMenu({ instant: true }); });
+
 /* ---------- sorting the suggestions ---------- */
 
 // Most recently added first unless this device chose otherwise. Never by votes: rankings stay private.
@@ -7943,7 +8592,9 @@ const sortLabel = el("span", { class: "sort-label" });
 const sortBtn = el("button", {
   class: "btn btn-quiet btn-sm sort-btn", type: "button", "aria-haspopup": "menu", "aria-expanded": "false",
   onclick: () => (sortMenu.classList.contains("open") ? closeSortMenu() : openSortMenu()),
-}, sortLabel, el("span", { class: "sort-caret", "aria-hidden": "true" }));
+}, sortLabel, el("span", { class: "sort-caret", "aria-hidden": "true" }),
+  // On a phone the label gives way to an icon, so the tabs beside it have room.
+  svgIcon("M3 4.5h10M5 8h6M7 11.5h2", 18, 1.4, "sort-icon"));
 const sortMenu = el("div", { class: "sort-menu", role: "menu", "aria-label": "Sort suggestions" },
   ...SORTS.map((s) => el("button", {
     class: "sort-item", type: "button", role: "menuitemradio", "data-sort": s.key, tabindex: "-1",
@@ -7991,7 +8642,6 @@ sortMenu.addEventListener("keydown", (e) => {
 document.addEventListener("pointerdown", (e) => { if (!sortWrap.contains(e.target)) closeSortMenu(false); });
 onKey("Escape", () => closeSortMenu());
 // Sorting one book is no sorting at all.
-afterRender.push(() => { sortWrap.hidden = suggestions().length < 2; });
 
 /* ---------- start ---------- */
 
