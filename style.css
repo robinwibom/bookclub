@@ -919,6 +919,8 @@ input.flag { outline: 2px solid var(--flag-base); outline-offset: 0; animation: 
   @starting-style { transform: translateY(100%); }
 }
 .sheet:not([open]) { display: none; }
+/* After a tap, focus rests on the sheet itself; it needs no ring. */
+.sheet:focus, .sheet:focus-visible { outline: none; }
 .sheet.closing { transform: translateY(100%); transition-duration: 220ms; transition-timing-function: var(--ease-out); }
 .sheet.dragging { transition: none; }
 .sheet::backdrop {
