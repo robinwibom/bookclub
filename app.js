@@ -9952,6 +9952,9 @@ let tbrFresh = new Set(); // ids that just joined the list, so they ease in
 let tbrSeq = 0;
 let tbrTimer = 0;
 let tbrIds = "";
+let authorView = null; // null, or { card, state: "loading" | "ready" | "error", data, seq, back }
+let authorSlots = [];  // the add buttons on the page, so they follow your list
+let authorSeq = 0;
 
 async function loadTbr() {
   if (!state.account) return;
@@ -9969,7 +9972,7 @@ function tbrChanged() {
     tbrIds = ids;
     if (!state.club && !homeEl.hidden) renderHome();
   }
-  if (tbrEl.open) paintTbr();
+  if (tbrEl.open) { paintTbr(); if (authorView) syncAuthor(); }
   // A book card that is open shows whether its book is on the list.
   if (sheet.open) renderSheet();
   syncTbrPick();
@@ -9988,6 +9991,8 @@ function openTbr() {
   tbrFound = null;
   tbrClubBooks = null;
   tbrFresh = new Set();
+  authorView = null;
+  authorSlots = [];
   clearTimeout(tbrTimer);
   tbrSeq++;
   tbrEl.classList.remove("closing");
@@ -10012,7 +10017,7 @@ function closeTbr() {
     document.querySelector('[data-key="tbr-open"]')?.focus({ preventScroll: true });
   }, reduceMotion.matches ? 150 : 200);
 }
-tbrEl.addEventListener("cancel", (e) => { e.preventDefault(); closeTbr(); });
+tbrEl.addEventListener("cancel", (e) => { e.preventDefault(); if (authorView) closeAuthor(); else closeTbr(); });
 
 // The page's parts are built once per visit; searching and adding repaint only their own part,
 // so the field you are typing in is never replaced.
@@ -10059,23 +10064,47 @@ function paintTbr() {
 }
 
 function tbrSays(text, isError = false) {
+  // On an author's page the message line isn't on screen.
+  if (authorView) { if (isError && text) toast(text); return; }
   if (!tbrUi) return;
   tbrUi.msg.textContent = text;
   tbrUi.msg.classList.toggle("error", isError);
 }
 
-// One book on the page: a cover, what it is, and one action on the right.
-function tbrBookRow(book, action, { fresh = false, key = null } = {}) {
-  const sub = [book.author, pagesText(book.pages)].filter(Boolean).join(" · ");
-  return el("div", { class: "tbr-item" + (fresh ? " fresh" : ""), "data-id": book.id || null },
+// One book on the page: a cover, what it is, and one action on the right. A book from Hardcover's search comes with
+// its rating and a genre: then the row is a little taller (a bigger cover) and says those too. The text never runs
+// past the cover; when a long title takes the room, the genre is what goes (fitRich).
+function tbrBookRow(book, action, { fresh = false, key = null, author = true } = {}) {
+  const rich = book.rating != null || !!book.genre;
+  const plain = [book.author, pagesText(book.pages)].filter(Boolean).join(" · ");
+  const meta = [book.rating != null ? el("span", { class: "rich-star" }, starSvg(12), oneDecimal(book.rating)) : null,
+    book.pages ? el("span", { text: pagesText(book.pages) }) : null].filter(Boolean);
+  return el("div", { class: "tbr-item" + (rich ? " rich" : "") + (fresh ? " fresh" : ""), "data-id": book.id || null },
     el("button", { class: "row-open", type: "button", "data-key": key, "aria-label": `${book.title}: details`, "aria-haspopup": "dialog",
       onclick: () => openBookCard(book) }),
     bookCover(book, "cover cover-sm"),
     el("div", { class: "tbr-item-text" },
       el("span", { class: "tbr-item-title", text: book.title }),
-      sub ? el("span", { class: "tbr-item-sub", text: sub }) : null),
+      ...(rich
+        ? [author && book.author ? el("span", { class: "tbr-item-sub", text: book.author }) : null,
+          meta.length ? el("span", { class: "rich-meta" }, ...meta.flatMap((m, i) => (i ? [el("span", { class: "rich-sep", "aria-hidden": "true", text: "·" }), m] : [m]))) : null,
+          book.genre ? el("span", { class: "rich-genre", text: book.genre }) : null]
+        : [plain ? el("span", { class: "tbr-item-sub", text: plain }) : null])),
     action);
 }
+
+// A row whose text is taller than its cover gives up its genre line.
+function fitRich(root) {
+  for (const text of root.querySelectorAll(".tbr-item.rich .tbr-item-text")) {
+    const genre = text.querySelector(".rich-genre");
+    if (!genre) continue;
+    genre.hidden = false;
+    const shown = [...text.children].filter((c) => !c.hidden);
+    const used = shown.reduce((h, c) => h + c.getBoundingClientRect().height, 0) + (shown.length - 1) * 2;
+    if (used > text.clientHeight + 0.5) genre.hidden = true;
+  }
+}
+const fitRichSoon = (root) => { requestAnimationFrame(() => fitRich(root)); document.fonts?.ready?.then(() => fitRich(root)); };
 
 // Add: the book goes on your list at once, and the page shows it there.
 function addButton(book, key) {
@@ -10230,13 +10259,39 @@ function onTbrSearch() {
   const seq = ++tbrSeq;
   tbrSays("");
   if (text.length < 3 && !isLinkText(text)) { tbrFound = null; paintTbrFound(); return; }
-  tbrFound = { busy: true, list: tbrFound?.list || [], note: "" };
+  tbrFound = { busy: true, list: tbrFound?.list || [], authors: tbrFound?.authors || [], note: "" };
   paintTbrFound();
   tbrTimer = setTimeout(() => searchTbr(text, seq), 350);
 }
 
-// What a typed title or pasted link finds: { list, note }. Used by the TBR page and by Profile's favourites.
-async function findBooks(text, { links = true } = {}) {
+// Hardcover's answer to the words typed (the catalog-search Edge Function): { books, authors }, cut down to what
+// the page shows, or null when it can't answer (not connected, down, or nothing found).
+const hcBookUrl = (u) => (typeof u === "string" && u.startsWith("https://hardcover.app/") && u.length <= 500 ? u : null);
+const cleanListed = (b) => ({
+  title: String(b.title).slice(0, 200),
+  author: typeof b.author === "string" ? b.author.slice(0, 200) : null,
+  pages: Number.isInteger(b.pages) && b.pages >= 1 && b.pages <= 20000 ? b.pages : null,
+  rating: typeof b.rating === "number" && b.rating > 0 && b.rating <= 5 ? b.rating : null,
+  genre: typeof b.genre === "string" && b.genre ? b.genre.slice(0, 40) : null,
+  cover_url: isCoverUrl(b.cover_url) ? b.cover_url : null,
+  description: typeof b.description === "string" ? b.description.slice(0, 5000) : null,
+  hc_url: hcBookUrl(b.hc_url),
+  position: typeof b.position === "number" ? b.position : null,
+});
+async function findCatalog(text) {
+  const { data, error } = await db.functions.invoke("catalog-search", { body: { q: text } });
+  if (error || !data?.ok) return null;
+  const books = (data.books || []).filter((b) => b?.title).map(cleanListed);
+  const authors = (data.authors || []).filter((a) => a?.name && /^[\w-]+$/.test(a.slug || "")).map((a) => ({
+    name: String(a.name).slice(0, 200), slug: a.slug, image: isCoverUrl(a.image) ? a.image : null,
+    books_count: Number.isInteger(a.books_count) ? a.books_count : null,
+    top_books: (a.top_books || []).filter((t) => typeof t === "string").slice(0, 3),
+  }));
+  return books.length || authors.length ? { books, authors } : null;
+}
+
+// What a typed title or pasted link finds: { list, note } (and { authors } from Hardcover on the To be read page). Used by the TBR page and by Profile's favourites.
+async function findBooks(text, { links = true, catalog = false } = {}) {
   let list = [];
   let note = "";
   try {
@@ -10250,6 +10305,9 @@ async function findBooks(text, { links = true } = {}) {
           cover_url: data.cover_url || null, link: url, hc_url: data.hc_url || null }];
       }
     } else {
+      // Hardcover first (authors, ratings, genres); Open Library when it can't answer.
+      const found = catalog ? await findCatalog(text) : null;
+      if (found) return { list: found.books, authors: found.authors, note: "" };
       const params = new URLSearchParams({ q: text, limit: "12", fields: "key,title,author_name,cover_i,number_of_pages_median" });
       const res = await fetch(`https://openlibrary.org/search.json?${params}`);
       if (!res.ok) throw new Error(String(res.status));
@@ -10273,9 +10331,9 @@ async function findBooks(text, { links = true } = {}) {
 }
 
 async function searchTbr(text, seq) {
-  const { list, note } = await findBooks(text);
+  const { list, note, authors } = await findBooks(text, { catalog: true });
   if (seq !== tbrSeq || !tbrUi) return;
-  tbrFound = { busy: false, list, note };
+  tbrFound = { busy: false, list, authors: authors || [], note };
   paintTbrFound();
 }
 
@@ -10285,8 +10343,161 @@ function paintTbrFound() {
   tbrUi.found.classList.toggle("busy", !!f?.busy);
   if (!f) { tbrUi.found.replaceChildren(); return; }
   const rows = f.list.map((b, i) => tbrBookRow(b, addButton(b, `tbr-found-${i}`), { key: `tbr-found-card-${i}` }));
-  tbrUi.found.replaceChildren(...(rows.length ? [el("div", { class: "tbr-items tbr-results" }, ...rows)]
-    : f.note && !f.busy ? [el("p", { class: "tbr-empty", text: f.note })] : []));
+  const authors = f.authors || [];
+  const parts = [];
+  if (authors.length) {
+    parts.push(el("h2", { class: "mt-label tbr-found-label", text: "Authors" }), ...authors.map((a, i) => authorCard(a, i)));
+    if (rows.length) parts.push(el("h2", { class: "mt-label tbr-found-label", text: "Books" }));
+  }
+  if (rows.length) parts.push(el("div", { class: "tbr-items tbr-results" }, ...rows));
+  else if (!authors.length && f.note && !f.busy) parts.push(el("p", { class: "tbr-empty", text: f.note }));
+  tbrUi.found.replaceChildren(...parts);
+  fitRichSoon(tbrUi.found);
+}
+
+/* Authors: a card in the search results, and a page of their own with their series and other books. The page
+   takes over the To be read page's place; Back puts the search and your place in it back as they were. */
+
+// A round portrait from Hardcover, or the author's initials.
+function authorAvatar(name, image, cls = "") {
+  const ini = el("span", { text: initials(name) });
+  const wrap = el("span", { class: `au-av ${cls}`.trim(), "aria-hidden": "true" }, ini);
+  if (isCoverUrl(image)) {
+    const img = el("img", { src: image, alt: "", decoding: "async" });
+    img.addEventListener("load", () => wrap.classList.add("has-img"));
+    img.addEventListener("error", () => img.remove());
+    wrap.append(img);
+  }
+  return wrap;
+}
+
+function authorCard(a, i) {
+  return el("button", { class: "au-card", type: "button", "data-key": `tbr-author-${i}`, "aria-label": `${a.name}: their books`, onclick: () => openAuthor(a, `tbr-author-${i}`) },
+    authorAvatar(a.name, a.image),
+    el("span", { class: "au-text" },
+      el("span", { class: "au-name", text: a.name }),
+      a.books_count ? el("span", { class: "au-sub", text: tbrCount(a.books_count) }) : null,
+      a.top_books?.length ? el("span", { class: "au-top", text: a.top_books.join(", ") }) : null),
+    chevronIcon());
+}
+
+
+function openAuthor(card, focusKey) {
+  if (!tbrUi || authorView) return;
+  authorView = { card, state: "loading", data: null, seq: ++authorSeq,
+    back: { nodes: [...tbrBody.childNodes], scroll: tbrBody.scrollTop, focusKey } };
+  paintAuthor();
+  tbrBody.scrollTop = 0;
+  loadAuthor();
+}
+
+function closeAuthor() {
+  if (!authorView) return;
+  const { nodes, scroll, focusKey } = authorView.back;
+  authorView = null;
+  authorSlots = [];
+  tbrBody.replaceChildren(...nodes);
+  tbrBody.scrollTop = scroll;
+  if (focusKey) tbrBody.querySelector(`[data-key="${focusKey}"]`)?.focus({ preventScroll: true });
+}
+
+async function loadAuthor() {
+  const v = authorView;
+  if (!v) return;
+  const { data, error } = await db.functions.invoke("catalog-search", { body: { author: v.card.slug } });
+  if (authorView !== v) return;
+  if (error || !data?.ok) { v.state = "error"; paintAuthor(); return; }
+  v.data = {
+    name: String(data.name || v.card.name).slice(0, 200),
+    image: isCoverUrl(data.image) ? data.image : v.card.image,
+    books_count: Number.isInteger(data.books_count) ? data.books_count : v.card.books_count,
+    hc_url: typeof data.hc_url === "string" && data.hc_url.startsWith("https://hardcover.app/") ? data.hc_url : null,
+    series: (data.series || []).filter((s) => s?.name && Array.isArray(s.books)).map((s) => ({ name: String(s.name).slice(0, 200), books: s.books.filter((b) => b?.title).map(cleanListed) })).filter((s) => s.books.length),
+    standalone: (data.standalone || []).filter((b) => b?.title).map(cleanListed),
+  };
+  v.state = "ready";
+  paintAuthor();
+}
+
+// One add control per book. In a row it is the usual Add button; on a shelf it is a round + on the cover,
+// a check once the book is on your list.
+function addSlot(book, kind, key) {
+  const slot = el("span", { class: "add-slot" });
+  const fill = () => slot.replaceChildren(kind === "shelf" ? quickAdd(book, key) : addButton(book, key));
+  fill();
+  authorSlots.push({ slot, fill });
+  return slot;
+}
+
+function quickAdd(book, key) {
+  if (tbrHas(book)) return el("span", { class: "qa on", role: "img", "aria-label": `${book.title} is on your list` }, checkIcon());
+  const b = el("button", { class: "qa", type: "button", "data-key": key, "aria-label": `Add ${book.title} to your list` }, svgIcon(ICONS.plus, 16, 2));
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    const res = await saveToTbr(book);
+    if (res.message) { b.disabled = false; toast(res.message); }
+  });
+  return b;
+}
+
+function syncAuthor() {
+  authorSlots = authorSlots.filter((s) => s.slot.isConnected);
+  for (const s of authorSlots) s.fill();
+}
+
+function shelfItem(book, key) {
+  const label = book.position != null ? `Book ${Number.isInteger(book.position) ? book.position : book.position}` : null;
+  return el("div", { class: "shelf-item" },
+    el("div", { class: "cw" },
+      el("button", { class: "shelf-cover", type: "button", "aria-label": `${book.title}: details`, "aria-haspopup": "dialog", "data-key": `${key}-open`, onclick: () => openBookCard(book) },
+        bookCover(book, "cover")),
+      addSlot(book, "shelf", key)),
+    el("span", { class: "shelf-note" },
+      label ? el("b", { text: label }) : null,
+      book.rating != null ? el("span", { class: "shelf-rating" }, `${oneDecimal(book.rating)} `, starSvg(11)) : null));
+}
+
+function seriesSection(s, n) {
+  return el("section", { class: "se" },
+    el("div", { class: "se-head" }, el("h3", { text: s.name }), el("span", { class: "se-count", text: tbrCount(s.books.length) })),
+    el("div", { class: "shelf" }, ...s.books.map((b, i) => shelfItem(b, `series-${n}-add-${i}`))));
+}
+
+function paintAuthor() {
+  const v = authorView;
+  if (!v) return;
+  authorSlots = [];
+  const name = v.data?.name || v.card.name;
+  const count = v.data?.books_count ?? v.card.books_count;
+  const back = el("button", { class: "mt-back", type: "button", "data-key": "author-back", onclick: closeAuthor },
+    svgIcon(ICONS.back, 16, 1.7), el("span", { text: "Search" }));
+  const sub = [count ? tbrCount(count) : null, v.data?.series.length ? `${v.data.series.length} series` : null].filter(Boolean).join(" · ");
+  let body;
+  if (v.state === "loading") body = el("p", { class: "tbr-empty au-wait", text: "Loading their books…" });
+  else if (v.state === "error") {
+    body = el("div", { class: "au-wait" }, el("p", { class: "tbr-empty", text: "Couldn't load their books right now." }),
+      el("button", { class: "btn btn-quiet btn-sm", type: "button", onclick: () => { v.state = "loading"; paintAuthor(); loadAuthor(); } }, "Try again"));
+  } else {
+    const d = v.data;
+    body = el("div", { class: "au-body" },
+      ...d.series.map((s, i) => seriesSection(s, i)),
+      d.standalone.length ? el("section", { class: "se" },
+        d.series.length ? el("h3", { class: "mt-label se-label", text: "Standalone" }) : null,
+        el("div", { class: "tbr-items" }, ...d.standalone.map((b, i) => tbrBookRow(b, addSlot(b, "row", `author-add-${i}`), { author: false, key: `author-card-${i}` })))) : null,
+      !d.series.length && !d.standalone.length ? el("p", { class: "tbr-empty", text: "No books found for them." }) : null,
+      d.hc_url ? el("a", { class: "au-link", href: d.hc_url, target: "_blank", rel: "noopener noreferrer", text: "View on Hardcover" }) : null);
+  }
+  tbrBody.replaceChildren(
+    el("div", { class: "mt-top" }, back),
+    el("div", { class: "mt-main" },
+      el("div", { class: "au-hero" },
+        authorAvatar(name, v.data?.image ?? v.card.image, "lg"),
+        el("div", { class: "au-hero-text" },
+          el("p", { class: "mt-label mt-gold", text: "Author" }),
+          el("h1", { class: "au-title", id: "tbr-title", text: name }),
+          sub ? el("p", { class: "au-count", text: sub }) : null)),
+      body));
+  fitRichSoon(tbrBody);
 }
 
 /* Suggesting from your list: the button under the title field opens your TBR, and the book
