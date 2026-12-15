@@ -64,7 +64,8 @@ async function rpc(name, body, claims) {
   if (!info) return { status: 404, body: { code: "PGRST202", message: `no function ${name}` } };
   const keys = Object.keys(body || {});
   const args = keys.map((k, i) => `${ident(k)} => $${i + 1}::${info.typeOf[k] || "text"}`).join(", ");
-  const vals = keys.map((k) => { const v = body[k]; return v !== null && typeof v === "object" ? JSON.stringify(v) : v; });
+  // A JSON value goes in as text; a list for an array parameter (uuid[]) stays a list for the driver to convert.
+  const vals = keys.map((k) => { const v = body[k]; return v !== null && typeof v === "object" && !(Array.isArray(v) && info.typeOf[k]?.endsWith("[]")) ? JSON.stringify(v) : v; });
   try {
     return await inTx(claims, async (c) => {
       const composite = info.rettype_kind === "c" || info.rettype === "record";
