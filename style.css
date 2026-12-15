@@ -2085,7 +2085,6 @@ button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .bk-meet-text span { font-size: 13px; color: var(--m-ink-2); font-variant-numeric: tabular-nums; }
 .bk-meet.today .bk-meet-text span { color: #3a2a10; }
 .bk-finish { margin: 36px 20px 0; padding-top: 20px; border-top: 1px solid var(--m-line); }
-.bk-finish .mt-label { margin-bottom: 12px; }
 .bk-finish .finish-act { margin: 0; }
 .bk-finish .bk-unstart { width: 100%; margin-top: 8px; }
 .bookscreen .hold { background: rgb(255 255 255 / 0.08); border-color: rgb(255 255 255 / 0.3); color: var(--m-ink); }
@@ -2239,6 +2238,16 @@ button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .mt-ask-text { margin: 6px 0 14px; color: var(--m-ink-2); }
 .mt-ask-text:last-child { margin-bottom: 0; }
 .mt-ask > .mt-btn { width: 100%; }
+/* Tasks before the day: one row each, the ones for you (or for everyone) in the gold. */
+.mt-task-list { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.mt-task-row { display: flex; align-items: flex-start; gap: 12px; }
+.mt-task-row .mt-ini { width: 40px; height: 40px; font-size: 14px; }
+.mt-task-row .mt-ini.all { font-size: 12px; }
+.mt-task-row.mine .mt-ini { background: var(--m-gold); color: var(--m-on-gold); }
+.mt-task-body { min-width: 0; padding-top: 1px; }
+.mt-task-body b { font-size: 15px; font-weight: 600; color: var(--m-head); }
+.mt-task-body p { margin: 2px 0 0; color: var(--m-ink-2); white-space: pre-line; overflow-wrap: anywhere; }
+.mt-task-body .mt-task-blank { color: var(--m-ink-3); }
 
 /* Can you come? Open on the page, no card around it. */
 .mt-rsvp { margin: 0; padding: 24px 20px 0; gap: 12px; }
@@ -2247,6 +2256,41 @@ button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .mt-rsvp .rsvp-btn[aria-pressed="true"] { background: var(--m-gold-faint); border-color: var(--m-gold); color: var(--m-ink); }
 @media (hover: hover) and (pointer: fine) { .mt-rsvp .rsvp-btn[aria-pressed="false"]:hover { border-color: var(--m-edge-2); } }
 .mt-rsvp .rsvp-counts { color: var(--m-ink-3); }
+/* After answering the buttons fold into one line: what you said, and Change. Then the counts, and who. */
+.rsvp-answer { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.rsvp-said { margin: 0; font-size: 18px; font-weight: 600; color: var(--m-head); }
+.rsvp-change { flex: none; }
+/* The pile: the faces going, the counts, and a chevron that opens the names. */
+.rsvp-pile {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px;
+  font: inherit; text-align: left; cursor: pointer; color: var(--m-ink); background: var(--m-card); border: 0; border-radius: 14px;
+  box-shadow: var(--shadow-xs); transition: transform 160ms var(--ease-out);
+}
+.rsvp-pile:active { transform: scale(0.99); }
+.rsvp-pile:focus-visible { outline: 2px solid var(--m-gold); outline-offset: 2px; }
+.rsvp-pile-main { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.rsvp-faces { display: flex; align-items: center; min-height: 32px; }
+.rsvp-face {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; margin-left: -8px; border-radius: 50%;
+  background: var(--m-soft); color: var(--m-head); font: 600 13px var(--sans); box-shadow: 0 0 0 2px var(--m-card);
+}
+.rsvp-face:first-child { margin-left: 0; }
+.rsvp-face.ghost { opacity: 0.6; }
+.rsvp-more { margin-left: -8px; display: inline-grid; place-items: center; height: 32px; padding: 0 9px; border-radius: 16px; background: var(--m-soft); font: 600 12px var(--sans); color: var(--m-ink-2); box-shadow: 0 0 0 2px var(--m-card); }
+.rsvp-pile-text { display: flex; flex-direction: column; min-width: 0; }
+.rsvp-pile-text b { font-size: 15px; font-weight: 600; color: var(--m-head); }
+.rsvp-pile-text small { font-size: 13px; color: var(--m-ink-3); }
+.rsvp-chev { flex: none; color: var(--m-ink-3); transition: transform 200ms var(--ease-out); }
+.rsvp-pile[aria-expanded="true"] .rsvp-chev { transform: rotate(90deg); }
+.rsvp-people { display: flex; flex-direction: column; gap: 18px; padding: 8px 0 4px; }
+.rsvp-group-label { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--m-ink-3); }
+.rsvp-grid { display: flex; flex-wrap: wrap; gap: 14px 10px; margin: 12px 0 0; padding: 0; list-style: none; }
+.rsvp-person { width: 56px; display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 12px; color: var(--m-ink-2); }
+.rsvp-person > span:last-child { max-width: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rsvp-person .rsvp-face { width: 44px; height: 44px; margin: 0; font-size: 15px; box-shadow: none; }
+.rsvp-person .rsvp-face.no { background: transparent; border: 1px dashed var(--m-edge-2); color: var(--m-ink-3); }
+.rsvp-loading { margin: 0; font-size: 14px; color: var(--m-ink-3); }
+@media (prefers-reduced-motion: reduce) { .rsvp-pile, .rsvp-chev { transition: none; } .rsvp-pile:active { transform: none; } }
 
 /* After the last meeting, a moderator gets the next one ready to plan. */
 /* The reactions board under a meeting: a wall of short, spoiler-free notes for the stretch that leads up to it. */
@@ -2457,6 +2501,7 @@ button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .mt-live .mt-hero { padding-top: 16px; }
 .mt-live-quotes { margin-top: 8px; }
 .mt-task { margin: 24px 16px 0; padding: 20px; border-radius: 18px; background: var(--m-card); }
+.mt-task-item + .mt-task-item { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--m-edge); }
 .mt-task-who { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
 .mt-task-who b { font-family: var(--serif); font-size: 26px; font-weight: 600; color: var(--m-head); }
 .mt-task-text { margin: 14px 0 0; font-family: var(--serif); font-size: 21px; line-height: 1.35; color: var(--m-ink); white-space: pre-line; overflow-wrap: anywhere; }
@@ -2465,9 +2510,10 @@ button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .mt-faces { display: flex; flex-wrap: wrap; gap: 14px 10px; margin: 14px 0 0; padding: 0; list-style: none; }
 .mt-face { width: 56px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .mt-ini { width: 48px; height: 48px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--m-soft); color: var(--m-head); font: 600 16px var(--sans); }
+.mt-ini.all { font-size: 13px; letter-spacing: 0.02em; }
 .mt-ini.big { width: 56px; height: 56px; font-size: 19px; background: var(--m-gold); color: var(--m-on-gold); }
 .mt-face-name { max-width: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--m-ink-2); }
-.mt-cant { margin: 14px 0 0; font-size: 13px; color: var(--m-ink-3); }
+.mt-cant { margin: 14px 0 0; font-size: 14px; color: var(--m-ink-2); }
 
 .mt-empty { padding: 64px 32px 0; display: flex; flex-direction: column; align-items: center; text-align: center; }
 .mt-empty-icon { width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: var(--m-gold-faint); color: var(--m-gold); }
@@ -2496,18 +2542,48 @@ button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .meet-field-label { font-size: 14px; font-weight: 500; color: var(--ink-2); }
 .meet-nums { display: flex; gap: 12px; }
 .meet-num { flex: 0 0 120px; }
-.meet-someone { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
-.meet-someone-slot:empty { display: none; }
-.meet-form h2:focus { outline: none; }
-.meet-people { display: flex; flex-wrap: wrap; gap: 8px; min-height: 40px; }
-.meet-person {
-  min-height: 40px; padding: 0 14px; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer;
-  color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 999px;
-  transition: background-color 150ms ease, color 150ms ease, transform 160ms var(--ease-out);
+/* A switch row: outlined when off, tinted with a check when on. Used for Finish book and A quote. */
+.meet-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 52px; padding: 8px 14px;
+  font: inherit; text-align: left; cursor: pointer; color: var(--ink); background: transparent;
+  border: 1px solid color-mix(in srgb, var(--ink-3) 55%, var(--surface)); border-radius: 12px;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease, border-color 150ms ease;
 }
-.meet-person:active { transform: scale(0.97); }
-.meet-person[aria-pressed="true"] { color: var(--bg); background: var(--ink); border-color: var(--ink); }
-.meet-person:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.meet-toggle:active { transform: scale(0.98); }
+.meet-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.meet-toggle-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.meet-toggle b { font-size: 15px; font-weight: 600; }
+.meet-toggle small { font-size: 13px; color: var(--ink-2); }
+.meet-toggle .check-icon { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity 150ms ease; }
+.meet-toggle[aria-pressed="true"] { background: var(--star-soft); border-color: color-mix(in srgb, var(--star) 45%, transparent); }
+.meet-toggle[aria-pressed="true"] .check-icon { opacity: 1; color: color-mix(in srgb, var(--star) 80%, var(--ink)); }
+@media (hover: hover) and (pointer: fine) { .meet-toggle[aria-pressed="false"]:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); } }
+.meet-finish { margin-top: 4px; }
+.meet-finish[hidden] { display: none; }
+/* Tasks: each its own small card, Who and a remove button on top, what to do under. */
+.meet-tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.meet-tasks:empty { display: none; }
+.meet-task { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); }
+.meet-task-top { display: flex; align-items: center; gap: 8px; }
+.meet-task select {
+  flex: 1; min-width: 0; min-height: 44px; padding: 0 11px; font: inherit; font-size: 16px; font-weight: 600; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+}
+.meet-task select:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-color: transparent; }
+.meet-task input { background: var(--surface); min-height: 44px; }
+.meet-task-x {
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; cursor: pointer;
+  color: var(--ink-2); background: transparent; border: 0; border-radius: 10px;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease;
+}
+.meet-task-x svg { fill: none; stroke: currentColor; stroke-linecap: round; }
+.meet-task-x:active { transform: scale(0.94); }
+.meet-task-x:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+@media (hover: hover) and (pointer: fine) { .meet-task-x:hover { background: var(--line); color: var(--ink); } }
+.meet-add-task { align-self: flex-start; gap: 6px; padding-left: 10px; }
+.meet-add-task svg { fill: none; stroke: currentColor; stroke-linecap: round; }
+.meet-add-task[hidden] { display: none; }
+.meet-form h2:focus { outline: none; }
 .meet-msg { margin: 0; min-height: 18px; }
 .meet-actions { margin-top: 0; }
 .meet-remove { margin-right: auto; }
@@ -2526,8 +2602,8 @@ button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .quote blockquote { margin: 0 0 8px; font-family: var(--serif); font-size: 16px; line-height: 1.45; color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
 .quote-by { margin: 0; font-size: 13px; color: var(--ink-2); }
 @media (prefers-reduced-motion: reduce) {
-  .meet-person { transition: none; }
-  .meet-person:active { transform: none; }
+  .meet-toggle, .meet-task-x, .meet-toggle .check-icon { transition: none; }
+  .meet-toggle:active, .meet-task-x:active { transform: none; }
 }
 
 .meet-count { font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
