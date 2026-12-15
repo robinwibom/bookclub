@@ -4477,6 +4477,7 @@ async function loadClubs() {
   if (error) throw error;
   rememberClubs(data);
   applyClubs(data);
+  if (state.account) loadProfileExtra();
   if (state.account && state.tbr == null) loadTbr();
   // A temporary PIN from the admin has to be replaced, also when the page is reopened later.
   if (state.account && !state.pinChecked) {
@@ -4487,7 +4488,7 @@ async function loadClubs() {
 
 function applyClubs(data) {
   state.account = data?.account || null;
-  state.profile = data?.profile || { colour: null, photo: null };
+  state.profile = { ...(data?.profile || { colour: null, photo: null }), ...(state.profileExtra || {}) };
   state.clubs = data?.clubs || [];
   // The open club's name, look and covers stay fresh too.
   if (state.club) {
@@ -5602,7 +5603,7 @@ const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   return false;
 });
 const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", organiser: "Organiser" };
-const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", invite: "menu", crop: "settings", admin: "profile" };
+const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", invite: "menu", crop: "settings", admin: "profile", favourite: "profile", person: "members" };
 let clubTab = "profile";
 let crop = null; // the photo being framed in Club settings, see openCrop
 let clubMembers = [];
@@ -5615,13 +5616,21 @@ function setClubTab(tab) {
   clubTab = tab;
   byId("club-title").textContent = {
     profile: "Profile", admin: "Admin", menu: state.club?.name || "", members: "Members", history: "History", settings: "Club settings", invite: "Invite",
-    crop: crop?.key === "badge" ? "Badge photo" : "Banner photo",
+    crop: crop?.key === "badge" ? "Badge photo" : "Banner photo", favourite: "Favourite book", person: "Members",
   }[tab];
   byId("club-back").hidden = !TAB_PARENT[tab];
+  syncProfileMore();
 }
 byId("club-back").replaceChildren(chevronIcon());
 byId("club-back").addEventListener("click", () => {
   if (clubTab === "crop") { leaveCrop(); return; }
+  if (clubTab === "person") {
+    setClubTab("members");
+    renderMembers();
+    slideView(-1);
+    return;
+  }
+  if (clubTab === "favourite") favDraft = null;
   if (settingsOpen() && settingsChanged()) { askUnsaved(() => byId("club-back").click()); return; }
   const from = clubTab;
   setClubTab(TAB_PARENT[clubTab] || "menu");
@@ -5888,6 +5897,10 @@ function renderProfile() {
 
   byId("club-body").replaceChildren(...[
     el("div", { class: "profile-hero" }),
+    linksSection(),
+    state.profile.bio !== undefined ? el("p", { class: "profile-note profile-visible", text: "Your photo, About, favourite books and links are shown to the people in your clubs." }) : null,
+    aboutSection(),
+    favouritesSection(),
     statsSection(),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "Colour" }),
@@ -5905,6 +5918,346 @@ function renderProfile() {
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "log-out", onclick: logOut }, "Log out")),
   ].filter(Boolean));
   paintProfileHero();
+  syncProfileMore();
+}
+
+// Profile's corner menu (⋯): the rare things, tucked away. For now that's Delete my account.
+// It sits in the sheet's header and only shows on your own Profile, not on Admin.
+let profileMenuOpen = false;
+const profileMore = el("div", { class: "club-more", hidden: true });
+byId("club-title").after(profileMore);
+function syncProfileMore(enter = false) {
+  const show = clubTab === "profile" && !state.club && !!state.account && !deleteOpen;
+  profileMore.hidden = !show;
+  if (!show) { profileMenuOpen = false; profileMore.replaceChildren(); return; }
+  profileMore.replaceChildren(...[
+    el("button", { class: "sheet-more-btn", type: "button", "data-key": "profile-more", "aria-label": "More", "aria-haspopup": "menu",
+      "aria-expanded": String(profileMenuOpen), onclick: () => setProfileMenu(!profileMenuOpen) }, dotsIcon()),
+    profileMenuOpen
+      ? el("div", { class: "sheet-menu" + (enter ? " enter" : ""), role: "menu" },
+          el("button", { class: "sheet-menu-item sheet-remove", type: "button", role: "menuitem", "data-key": "delete-open", onclick: startDelete }, "Delete my account"))
+      : null,
+  ].filter(Boolean));
+}
+function setProfileMenu(open, { focus = true } = {}) {
+  if (open === profileMenuOpen) return;
+  profileMenuOpen = open;
+  syncProfileMore(open);
+  if (focus) profileMore.querySelector(open ? ".sheet-menu-item" : ".sheet-more-btn")?.focus({ preventScroll: true });
+}
+// Escape or a tap elsewhere closes the menu first, not the whole sheet.
+byId("club").addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !profileMenuOpen) return;
+  e.preventDefault();
+  e.stopPropagation();
+  setProfileMenu(false);
+}, true);
+byId("club").addEventListener("pointerdown", (e) => {
+  if (profileMenuOpen && !e.target.closest(".club-more")) setProfileMenu(false, { focus: false });
+});
+
+// Links to your Hardcover and Goodreads profiles. They're private for now: you see them on your own Profile,
+// and nobody else in a club does (members.hardcover_url and goodreads_url, supabase/2026-12-14-profile-links.sql).
+// A link has to be on that site and is saved as https. The section stays out until the database returns `links`.
+const PROFILE_SITES = [
+  { key: "hardcover", label: "Hardcover", host: /^(www\.)?hardcover\.app$/, example: "hardcover.app/@yourname" },
+  { key: "goodreads", label: "Goodreads", host: /^(www\.)?goodreads\.com$/, example: "goodreads.com/user/show/…" },
+];
+// "" for nothing typed, the tidy https link, or null when it isn't a profile on that site.
+function cleanProfileLink(site, raw) {
+  const text = raw.trim();
+  if (!text) return "";
+  let u;
+  try { u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol) || !site.host.test(u.hostname) || u.pathname.length < 2) return null;
+  const link = `https://${u.hostname}${u.pathname}${u.search}`;
+  return link.length <= 200 ? link : null;
+}
+
+// A small outbound link to someone's Hardcover or Goodreads profile.
+const linkChip = (site, href, key) => el("a", { class: "profile-link", href, target: "_blank", rel: "noopener noreferrer", "data-key": key },
+  el("span", { text: site.label }), svgIcon("M6 3.5H3.5v9h9V10M9 3h4v4M13 3L7.5 8.5", 12, 1.5, "profile-link-icon"));
+
+let linksOpen = false;
+function linksSection() {
+  const links = state.profile.links;
+  if (!links) return null;
+  const have = PROFILE_SITES.filter((s) => links[s.key]);
+  if (!linksOpen) {
+    const edit = () => { linksOpen = true; renderProfile(); byId("link-hardcover")?.focus(); };
+    // Right under your photo, small and quiet: where someone looking at your profile sees them first.
+    return el("div", { class: "profile-links links-top" },
+      ...have.map((s) => linkChip(s, links[s.key], `link-${s.key}`)),
+      el("button", { class: "link-edit", type: "button", "data-key": "links-edit", onclick: edit }, have.length ? "Edit" : "Add Hardcover or Goodreads"));
+  }
+  const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  const inputs = PROFILE_SITES.map((s) => el("input", { id: `link-${s.key}`, type: "text", inputmode: "url", autocomplete: "off", autocapitalize: "none", spellcheck: "false",
+    maxlength: "200", placeholder: s.example, "aria-label": `${s.label} profile link`, value: links[s.key] ? links[s.key].replace(/^https:\/\//, "") : "" }));
+  const save = el("button", { class: "btn btn-primary", type: "button", "data-key": "links-save" }, "Save");
+  inputs.forEach((i) => i.addEventListener("input", () => { msg.textContent = ""; }));
+  const done = () => { linksOpen = false; renderProfile(); byId("club-body").querySelector('[data-key="links-edit"]')?.focus({ preventScroll: true }); };
+  const run = async () => {
+    const clean = PROFILE_SITES.map((s, i) => cleanProfileLink(s, inputs[i].value));
+    const bad = clean.findIndex((c) => c === null);
+    if (bad >= 0) { say(msg, `That doesn't look like a ${PROFILE_SITES[bad].label} profile link.`, true); flagField(inputs[bad]); inputs[bad].focus(); return; }
+    save.disabled = true;
+    const { data, error } = await db.rpc("set_profile_links", { p_hardcover: clean[0] || null, p_goodreads: clean[1] || null });
+    if (error || !data?.ok) {
+      save.disabled = false;
+      say(msg, data?.error === "BAD_LINK" ? "One of those links isn't one we can save." : "Couldn't save. Try again.", true);
+      return;
+    }
+    setProfileExtra({ links: data.links });
+    done();
+  };
+  save.addEventListener("click", run);
+  inputs.forEach((i) => i.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } }));
+  return el("div", { class: "member-field settle-in" },
+    el("span", { class: "member-label", text: "Links" }),
+    ...PROFILE_SITES.map((s, i) => el("label", { class: "link-field", for: `link-${s.key}` }, el("span", { class: "link-label", text: s.label }), inputs[i])),
+    msg,
+    el("div", { class: "pin-request-actions" },
+      el("button", { class: "btn btn-quiet", type: "button", onclick: done }, "Cancel"), save));
+}
+
+// What a person adds to their profile (About, favourite books, links) is shown to the people in their clubs,
+// through member_profile, and to nobody else. supabase/2026-12-14-profile-pages.sql. These parts stay out of
+// Profile until my_clubs returns them, so the page works before that file has been run.
+// My own About, favourite books and links, from my_profile (not from my_clubs, which other changes rewrite).
+// Kept in state.profileExtra so a fresh my_clubs answer doesn't drop them. Not in the last-seen copy: they
+// appear a moment after Your clubs, which is before anyone can open Profile.
+function setProfileExtra(extra) {
+  state.profileExtra = { ...(state.profileExtra || {}), ...extra };
+  state.profile = { ...state.profile, ...extra };
+}
+async function loadProfileExtra() {
+  const { data, error } = await db.rpc("my_profile");
+  if (error || !data) return; // the database doesn't have it yet: Profile leaves those parts out
+  const first = state.profileExtra === undefined;
+  setProfileExtra({ bio: data.bio, links: data.links, favourites: data.favourites });
+  // Only the first answer redraws an open Profile; later ones must not wipe what someone is typing.
+  if (first && clubTab === "profile" && !state.club && clubSheet.open) renderProfile();
+}
+
+// About: one line (160 characters) in your own words. Save fades in once it changes.
+const ABOUT_MAX = 160;
+function aboutSection() {
+  if (state.profile.bio === undefined) return null;
+  const was = state.profile.bio || "";
+  const box = el("textarea", { id: "profile-about", rows: "2", maxlength: String(ABOUT_MAX), placeholder: "A line about you and what you read", "aria-label": "About you", class: "about-input" });
+  box.value = was;
+  const count = el("span", { class: "about-count", "aria-hidden": "true" });
+  const save = el("button", { class: "btn btn-sm btn-primary is-idle", type: "button", "data-key": "about-save", disabled: true }, "Save");
+  const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  const sync = () => {
+    const now = box.value.trim();
+    save.disabled = now === was;
+    save.classList.toggle("is-idle", save.disabled);
+    count.textContent = box.value.length >= ABOUT_MAX - 30 ? String(ABOUT_MAX - box.value.length) : "";
+    msg.textContent = "";
+  };
+  box.addEventListener("input", sync);
+  sync();
+  save.addEventListener("click", async () => {
+    save.disabled = true;
+    const { data, error } = await db.rpc("set_profile_about", { p_bio: box.value });
+    if (error || !data?.ok) { save.disabled = false; say(msg, "Couldn't save. Try again.", true); return; }
+    setProfileExtra({ bio: data.bio });
+    box.value = data.bio || "";
+    renderProfile();
+    byId("profile-about")?.focus({ preventScroll: true });
+  });
+  return el("div", { class: "member-field" },
+    el("label", { class: "member-label", for: "profile-about", text: "About" }),
+    el("div", { class: "about-wrap" }, box, el("div", { class: "about-foot is-inside" }, count, save)),
+    msg);
+}
+
+// Three favourite books, each with a few words on why. Tap a slot to pick or change one.
+const FAV_SLOTS = [1, 2, 3];
+const FAV_NOTE_MAX = 140;
+function favCard(f, { onclick, key } = {}) {
+  const inner = [
+    coverNode(f.cover_url, f.title, "cover cover-md"),
+    el("span", { class: "fav-text" },
+      el("span", { class: "fav-title", text: f.title }),
+      f.author ? el("span", { class: "fav-author", text: f.author }) : null,
+      f.note ? el("span", { class: "fav-note", text: f.note }) : null),
+  ];
+  return onclick
+    ? el("button", { class: "fav-card", type: "button", "data-key": key, onclick }, ...inner, chevronIcon())
+    : el("div", { class: "fav-card is-static" }, ...inner);
+}
+// The three favourites as one row of covers. On your Profile a cover opens its editor, an empty one a picker.
+// On someone else's, the left cover is selected and shows its title and why they love it under the row; tapping another swaps to it.
+function favCover(f, { onclick, key, pressed } = {}) {
+  return el("button", { class: "fav-cover", type: "button", "data-key": key, onclick,
+    "aria-label": `${f.title}${f.author ? `, ${f.author}` : ""}`, ...(pressed === undefined ? {} : { "aria-pressed": String(pressed) }) },
+    coverNode(f.cover_url, f.title, "cover cover-fav"));
+}
+function favouritesSection() {
+  const favs = state.profile.favourites;
+  if (!favs) return null;
+  return el("div", { class: "member-field" },
+    el("span", { class: "member-label", text: "Favourite books" }),
+    el("div", { class: "fav-row" }, ...FAV_SLOTS.map((slot) => {
+      const f = favs.find((x) => x.slot === slot);
+      return f ? favCover(f, { key: `fav-${slot}`, onclick: () => openFavouritePick(slot) })
+        : el("button", { class: "fav-cover fav-empty", type: "button", "data-key": `fav-${slot}`, "aria-label": `Add favourite ${slot}`, onclick: () => openFavouritePick(slot) },
+            el("span", { class: "fav-plus" }, svgIcon(ICONS.plus, 16, 1.6)));
+    })),
+    favs.length ? null : el("p", { class: "fav-hint", text: "Pick up to three books you love. They show as covers on your profile." }));
+}
+function personFavourites(favs) {
+  // The leftmost cover is always selected, so its note shows without a tap; tapping another swaps to it.
+  let open = favs[0];
+  const caption = el("div", { class: "fav-caption open" }, el("div", { class: "fav-caption-in" }));
+  const inner = caption.firstChild;
+  const buttons = favs.map((f) => favCover(f, { key: `person-fav-${f.slot}`, pressed: f === open, onclick: () => pick(f) }));
+  const fill = (f) => inner.replaceChildren(
+    el("span", { class: "fav-title", text: f.title }),
+    f.author ? el("span", { class: "fav-author", text: f.author }) : null,
+    f.note ? el("span", { class: "fav-note", text: f.note }) : null);
+  fill(open);
+  function pick(f) {
+    if (f === open) return;
+    open = f;
+    favs.forEach((x, i) => buttons[i].setAttribute("aria-pressed", String(x === open)));
+    fill(f);
+    if (!reduceMotion.matches) inner.animate({ opacity: [0, 1] }, { duration: 160, easing: "ease-out" });
+  }
+  return el("div", { class: "member-field" },
+    el("span", { class: "member-label", text: "Favourite books" }),
+    el("div", { class: "fav-row" }, ...buttons),
+    caption);
+}
+
+let favDraft = null; // { slot, book, note, existing }
+let favTimer = 0;
+let favSeq = 0;
+function openFavouritePick(slot) {
+  const cur = (state.profile.favourites || []).find((f) => f.slot === slot);
+  favDraft = { slot, book: cur ? { title: cur.title, author: cur.author, cover_url: cur.cover_url } : null, note: cur?.note || "", existing: !!cur };
+  setClubTab("favourite");
+  renderFavourite();
+  slideView(1);
+  byId("club-body").querySelector(favDraft.book ? "textarea" : "input")?.focus({ preventScroll: true });
+}
+
+function renderFavourite() {
+  const d = favDraft;
+  if (!d) return;
+  if (!d.book) {
+    const input = el("input", { id: "fav-search", class: "fav-search", type: "text", enterkeyhint: "search", autocomplete: "off", autocapitalize: "off", spellcheck: "false",
+      placeholder: "Search by title or author", "aria-label": "Search for a book" });
+    const found = el("div", { class: "fav-results", "aria-live": "polite" });
+    const show = ({ busy, list, note }) => {
+      found.classList.toggle("busy", !!busy);
+      found.replaceChildren(...(list?.length
+        ? list.map((b, i) => el("button", { class: "fav-hit", type: "button", "data-key": `fav-hit-${i}`,
+            onclick: () => { d.book = { title: b.title, author: b.author, cover_url: isCoverUrl(b.cover_url) ? b.cover_url : null }; renderFavourite(); byId("club-body").querySelector("textarea")?.focus({ preventScroll: true }); } },
+            coverNode(b.cover_url, b.title, "cover cover-sm"),
+            el("span", { class: "fav-text" },
+              el("span", { class: "fav-title", text: b.title }),
+              b.author ? el("span", { class: "fav-author", text: b.author }) : null)))
+        : note && !busy ? [el("p", { class: "rank-note", text: note })] : []));
+    };
+    input.addEventListener("input", () => {
+      clearTimeout(favTimer);
+      const text = input.value.trim();
+      const seq = ++favSeq;
+      if (text.length < 3) { show({}); return; }
+      show({ busy: true, list: [] });
+      favTimer = setTimeout(async () => {
+        const r = await findBooks(text, { links: false });
+        if (seq === favSeq && favDraft === d && !d.book) show(r);
+      }, 350);
+    });
+    byId("club-body").replaceChildren(
+      el("p", { class: "fav-help", text: `Pick favourite ${d.slot} of 3. People in your clubs will see it on your profile.` }),
+      input, found);
+    return;
+  }
+  const note = el("textarea", { id: "fav-note", rows: "3", maxlength: String(FAV_NOTE_MAX), class: "about-input", placeholder: "Why do you love it? (optional)", "aria-label": "Why you love it" });
+  note.value = d.note;
+  const count = el("span", { class: "about-count", "aria-hidden": "true" });
+  const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  const save = el("button", { class: "btn btn-primary", type: "button", "data-key": "fav-save" }, "Save");
+  const left = () => { count.textContent = note.value.length >= FAV_NOTE_MAX - 30 ? String(FAV_NOTE_MAX - note.value.length) : ""; };
+  note.addEventListener("input", () => { d.note = note.value; msg.textContent = ""; left(); });
+  left();
+  save.addEventListener("click", async () => {
+    save.disabled = true;
+    const { data, error } = await db.rpc("set_favourite", { p_slot: d.slot, p_title: d.book.title, p_author: d.book.author, p_cover_url: d.book.cover_url, p_note: note.value });
+    if (error || !data?.ok) {
+      save.disabled = false;
+      say(msg, data?.error === "ALREADY_PICKED" ? "That book is already one of your three." : "Couldn't save. Try again.", true);
+      return;
+    }
+    doneFavourite(data.favourites);
+  });
+  const remove = d.existing ? el("button", { class: "btn btn-quiet danger", type: "button", "data-key": "fav-remove", onclick: async (e) => {
+    e.currentTarget.disabled = true;
+    const { data, error } = await db.rpc("remove_favourite", { p_slot: d.slot });
+    if (error || !data?.ok) { e.currentTarget.disabled = false; say(msg, "Couldn't remove it. Try again.", true); return; }
+    doneFavourite(data.favourites);
+  } }, "Remove") : null;
+  byId("club-body").replaceChildren(
+    el("div", { class: "fav-chosen" },
+      favCard({ ...d.book, note: "" }),
+      el("button", { class: "btn btn-sm btn-quiet", type: "button", "data-key": "fav-change", onclick: () => { d.book = null; renderFavourite(); byId("fav-search")?.focus({ preventScroll: true }); } }, "Change book")),
+    el("div", { class: "member-field" },
+      el("label", { class: "member-label", for: "fav-note", text: "Why you love it" }),
+      note,
+      el("div", { class: "about-foot" }, count),
+      msg),
+    el("div", { class: "pin-request-actions fav-actions" }, remove, save));
+}
+function doneFavourite(favourites) {
+  setProfileExtra({ favourites });
+  favDraft = null;
+  setClubTab("profile");
+  renderProfile();
+  slideView(-1);
+}
+
+// One person as their club sees them: opened from Members. Their About, favourite books and links, and
+// when they joined. Never their username, PIN or reading stats.
+const joinedMonth = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" });
+async function openPerson(m) {
+  setClubTab("person");
+  byId("club-body").replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
+  slideView(1);
+  byId("club-back").focus({ preventScroll: true });
+  const { data, error } = await db.rpc("member_profile", { p_club: clubId(), p_member: m.id });
+  if (clubTab !== "person") return;
+  if (error || !data) { byId("club-body").replaceChildren(el("p", { class: "rank-note", text: error ? "Couldn't load this profile." : "They're no longer in this club." })); return; }
+  renderPerson(data);
+}
+
+function renderPerson(p) {
+  const mine = p.id === state.account;
+  const links = PROFILE_SITES.filter((s) => p.links?.[s.key]);
+  const favs = p.favourites || [];
+  const nothing = !p.bio && !favs.length && !links.length;
+  const m = clubMembers.find((x) => x.id === p.id);
+  const since = p.joined ? `In the club since ${joinedMonth.format(new Date(p.joined))}` : "";
+  byId("club-body").replaceChildren(...[
+    el("div", { class: "person-hero" },
+      personAvatar({ id: p.id, name: p.name, colour: p.colour, photo: p.photo }, "avatar-xl"),
+      el("div", { class: "person-id" },
+        el("div", { class: "person-name-row" },
+          el("h3", { class: "person-name", text: p.name }),
+          m?.founder ? el("span", { class: "role-tag organiser", text: "Founder" })
+            : p.role !== "reader" ? el("span", { class: "role-tag " + p.role, text: ROLE_NAMES[p.role] }) : null),
+        since ? el("p", { class: "person-since", text: since }) : null,
+        links.length ? el("div", { class: "profile-links person-links" }, ...links.map((l) => linkChip(l, p.links[l.key], `person-${l.key}`))) : null)),
+    p.bio ? el("p", { class: "person-bio", text: p.bio }) : null,
+    favs.length ? personFavourites(favs) : null,
+    nothing ? el("p", { class: "person-empty", text: mine ? "You haven't added anything yet. Add an About line, favourite books or links from Profile." : `${p.name} hasn't added anything yet.` }) : null,
+    mine ? el("p", { class: "profile-note person-note", text: "This is how people in this club see you." }) : null,
+    isOrganiser() && !mine && m ? el("div", { class: "club-foot person-manage" }, el("button", { class: "btn btn-quiet", type: "button", "data-key": "person-manage", onclick: () => openMember(m) }, "Role and removal")) : null,
+  ].filter(Boolean));
 }
 
 // Your reading, under your photo: what the books you read with your clubs add up to.
@@ -5976,20 +6329,22 @@ async function openFavourite(f) {
   if (data && state.cardBook?.title === f.title && sheet.open) { state.cardBook = data; renderSheet(); }
 }
 
-// Delete my account: says what goes, asks for the PIN, then removes everything.
+// Delete my account lives behind the ⋯ in Profile's corner, since nobody needs it often. Choosing it opens
+// this panel above Log out: it says what goes, asks for the PIN, then removes everything.
+async function startDelete() {
+  setProfileMenu(false);
+  deleteOpen = true;
+  deleteInfo = null;
+  renderProfile();
+  byId("club-body").querySelector(".leave-field")?.scrollIntoView({ block: "nearest", behavior: reduceMotion.matches ? "auto" : "smooth" });
+  const { data } = await db.rpc("leave_info");
+  deleteInfo = data?.ok ? data : { blocking: [], solo: [] };
+  if (deleteOpen) renderProfile();
+}
+
 function deleteSection() {
   const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
-  if (!deleteOpen) {
-    return el("div", { class: "member-field leave-field" },
-      el("button", { class: "btn btn-quiet danger", type: "button", "data-key": "delete-open", onclick: async () => {
-        deleteOpen = true;
-        deleteInfo = null;
-        renderProfile();
-        const { data } = await db.rpc("leave_info");
-        deleteInfo = data?.ok ? data : { blocking: [], solo: [] };
-        if (deleteOpen) renderProfile();
-      } }, "Delete my account"));
-  }
+  if (!deleteOpen) return null;
   const cancel = el("button", { class: "btn btn-quiet", type: "button", onclick: () => { deleteOpen = false; renderProfile(); } }, "Cancel");
   if (!deleteInfo) return el("div", { class: "member-field leave-field" }, el("p", { class: "join-msg", text: "Checking…" }));
   if (deleteInfo.blocking.length) {
@@ -6189,6 +6544,7 @@ async function logOut() {
   state.adminUntil = 0;
   state.pinChecked = false;
   state.profile = { colour: null, photo: null };
+  state.profileExtra = undefined;
   state.tbr = null;
   tbrIds = "";
   state.clubs = [];
@@ -6886,13 +7242,13 @@ function membersList() {
   return (el("ul", { class: "lb-people club-list" }, ...clubMembers.map((m) =>
     el("li", {},
       el("button", { class: "lb-person club-person", type: "button", "data-key": `member-${m.id}`,
-        disabled: m.me || !isOrganiser(), onclick: () => openMember(m) },
+        onclick: () => openPerson(m) },
         personAvatar(m),
         el("span", { class: "lb-main" }, el("span", { class: "slot-title", text: m.me ? `${m.name} (you)` : m.name })),
         m.locked ? el("span", { class: "role-tag locked", text: "Locked" }) : null,
         m.founder ? el("span", { class: "role-tag organiser", text: "Founder" })
           : m.role !== "reader" ? el("span", { class: "role-tag " + m.role, text: ROLE_NAMES[m.role] }) : null,
-        m.me || !isOrganiser() ? null : chevronIcon(),
+        chevronIcon(),
       )))));
 }
 
@@ -8138,11 +8494,12 @@ function onTbrSearch() {
   tbrTimer = setTimeout(() => searchTbr(text, seq), 350);
 }
 
-async function searchTbr(text, seq) {
+// What a typed title or pasted link finds: { list, note }. Used by the TBR page and by Profile's favourites.
+async function findBooks(text, { links = true } = {}) {
   let list = [];
   let note = "";
   try {
-    if (isLinkText(text)) {
+    if (links && isLinkText(text)) {
       const url = text.match(/https?:\/\/\S+/)?.[0] || text;
       if (!BOOK_LINK.test(url)) note = "Only Goodreads and Hardcover links work here.";
       else {
@@ -8166,11 +8523,16 @@ async function searchTbr(text, seq) {
       }
       // The ones with a cover first: they are the editions people know. The rest keep their order.
       list = [...list.filter((b) => b.cover_url), ...list.filter((b) => !b.cover_url)].slice(0, 6);
-      if (!list.length) note = "No books found. Try the author's name, or paste a Goodreads or Hardcover link.";
+      if (!list.length) note = links ? "No books found. Try the author's name, or paste a Goodreads or Hardcover link." : "No books found. Try the author's name.";
     }
   } catch {
     note = "Couldn't search right now. Try again in a moment.";
   }
+  return { list, note };
+}
+
+async function searchTbr(text, seq) {
+  const { list, note } = await findBooks(text);
   if (seq !== tbrSeq || !tbrUi) return;
   tbrFound = { busy: false, list, note };
   paintTbrFound();
