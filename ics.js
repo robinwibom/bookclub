@@ -38,7 +38,7 @@ function icsFold(line) {
 // with the later time as the newer one.
 export function meetingEvent(m, i, list, { book, club, url }) {
   const range = meetRange(m, i, list).replace("–", "-");
-  const ask = [m.ask === "quote" ? "Bring a quote" : "", ...(m.tasks || []).map((t) => t.text), m.ask === "task" ? m.ask_text : ""].filter(Boolean).join("\n");
+  const ask = [m.ask === "quote" ? "Bring a quote" : "", ...(m.tasks || []).map((t) => t.text)].filter(Boolean).join("\n");
   return {
     uid: `meeting-${m.id}@next-read`,
     start: new Date(m.meets_at),
