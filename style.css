@@ -1589,19 +1589,24 @@ html.theme-fade::view-transition-new(root) {
 .club-more[hidden] { display: none; }
 .club-more .sheet-menu { z-index: 3; }
 .club-more .sheet-menu-item { white-space: nowrap; }
-/* Links to Hardcover and Goodreads: quiet chips, then an Edit button that opens two fields. */
-.profile-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.profile-links .btn-quiet { margin-left: -2px; }
+/* Links to Hardcover and Goodreads: small and quiet, up under the name, so they're seen first without shouting. */
+.profile-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.links-top { justify-content: center; margin: -10px 0 18px; }
+.person-links { margin-top: 8px; }
 .profile-link {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px;
-  font-size: 15px; font-weight: 500; color: var(--ink); text-decoration: none;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow-xs);
-  transition: transform 160ms var(--ease-out), background-color 150ms ease;
+  display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 10px;
+  font-size: 13px; font-weight: 500; color: var(--ink-2); text-decoration: none;
+  background: transparent; border: 1px solid var(--line); border-radius: 999px;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease;
 }
 .profile-link:active { transform: scale(0.97); }
-.profile-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.profile-link:focus-visible, .link-edit:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .profile-link-icon { flex: none; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; color: var(--ink-3); }
-@media (hover: hover) and (pointer: fine) { .profile-link:hover { background: var(--line); } }
+.link-edit {
+  min-height: 28px; padding: 0 8px; font: inherit; font-size: 13px; color: var(--ink-3); background: transparent; border: 0; border-radius: 8px; cursor: pointer;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+@media (hover: hover) and (pointer: fine) { .profile-link:hover { background: var(--line); color: var(--ink); } .link-edit:hover { color: var(--ink); background: var(--line); } }
 .link-field { display: flex; flex-direction: column; gap: 4px; }
 .link-label { font-size: 14px; font-weight: 500; color: var(--ink-2); }
 
@@ -1610,11 +1615,36 @@ html.theme-fade::view-transition-new(root) {
 .about-input { resize: none; min-height: 0; line-height: 1.45; }
 .about-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; margin-top: -2px; }
 .about-foot .btn-sm { padding: 5px 14px; }
+/* About: Save sits inside the field's bottom corner and fades in once the text changes, so nothing below moves. */
+.about-wrap { position: relative; }
+.about-wrap .about-input { padding-bottom: 40px; }
+.about-foot.is-inside { position: absolute; left: 12px; right: 8px; bottom: 6px; min-height: 0; margin: 0; pointer-events: none; }
+.about-foot.is-inside .btn { pointer-events: auto; }
+.about-foot.is-inside .btn.is-idle { pointer-events: none; }
 .about-foot .btn { margin-left: auto; transition: transform 160ms var(--ease-out), opacity 180ms ease, background-color 150ms ease; }
 .about-foot .btn.is-idle { opacity: 0; pointer-events: none; }
 .about-count { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink-3); }
 
-.fav-list { display: flex; flex-direction: column; gap: 10px; }
+/* Favourites: one row of three covers, nothing else. */
+.fav-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.fav-cover {
+  display: block; width: 100%; padding: 0; border: 0; background: transparent; border-radius: 4px 8px 8px 4px; cursor: pointer;
+  transition: transform 160ms var(--ease-out), box-shadow 160ms ease;
+}
+.fav-cover:active { transform: scale(0.97); }
+.fav-cover .cover-fav { width: 100%; height: auto; aspect-ratio: 2 / 3; }
+.fav-cover[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink-3); }
+.fav-cover:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.fav-empty {
+  display: grid; place-items: center; aspect-ratio: 2 / 3; color: var(--ink-3);
+  border: 1px dashed var(--line); border-radius: 6px; background: transparent;
+}
+.fav-hint { margin: 2px 0 0; font-size: 13px; line-height: 19px; color: var(--ink-3); }
+/* Someone's note opens under the row: the height eases from 0 so what's below moves with it. */
+.fav-caption { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 220ms var(--ease-out); }
+.fav-caption.open { grid-template-rows: 1fr; }
+.fav-caption-in { overflow: hidden; min-height: 0; display: flex; flex-direction: column; gap: 2px; }
+.fav-caption.open .fav-caption-in { padding-top: 6px; }
 .fav-card {
   display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px; text-align: left;
   font: inherit; color: var(--ink); background: var(--surface);
@@ -1663,12 +1693,15 @@ button.fav-card:active { transform: scale(0.98); }
 .person-note { margin-top: 18px; }
 .person-manage { margin-top: 24px; }
 @media (hover: hover) and (pointer: fine) {
+  .fav-cover:hover { transform: translateY(-2px); }
   button.fav-card:hover, .fav-hit:hover { background: var(--line); }
   button.fav-card:hover .card-chev { translate: 3px 0; stroke: var(--ink-2); }
 }
 button.fav-card:focus-visible, .fav-hit:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
-  button.fav-card:active, .fav-hit:active { transform: none; }
+  button.fav-card:active, .fav-hit:active, .fav-cover:active { transform: none; }
+  .fav-cover:hover { transform: none; }
+  .fav-caption { transition: none; }
 }
 .club-navs { display: flex; flex-direction: column; margin: 6px 0 0; border-top: 1px solid var(--line); }
 .club-nav {

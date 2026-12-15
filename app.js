@@ -5519,10 +5519,10 @@ function renderProfile() {
 
   byId("club-body").replaceChildren(...[
     el("div", { class: "profile-hero" }),
+    linksSection(),
     state.profile.bio !== undefined ? el("p", { class: "profile-note profile-visible", text: "Your photo, About, favourite books and links are shown to the people in your clubs." }) : null,
     aboutSection(),
     favouritesSection(),
-    linksSection(),
     statsSection(),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "Colour" }),
@@ -5596,20 +5596,21 @@ function cleanProfileLink(site, raw) {
   return link.length <= 200 ? link : null;
 }
 
+// A small outbound link to someone's Hardcover or Goodreads profile.
+const linkChip = (site, href, key) => el("a", { class: "profile-link", href, target: "_blank", rel: "noopener noreferrer", "data-key": key },
+  el("span", { text: site.label }), svgIcon("M6 3.5H3.5v9h9V10M9 3h4v4M13 3L7.5 8.5", 12, 1.5, "profile-link-icon"));
+
 let linksOpen = false;
 function linksSection() {
   const links = state.profile.links;
   if (!links) return null;
   const have = PROFILE_SITES.filter((s) => links[s.key]);
   if (!linksOpen) {
-    return el("div", { class: "member-field" },
-      el("span", { class: "member-label", text: "Links" }),
-      have.length
-        ? el("div", { class: "profile-links" },
-            ...have.map((s) => el("a", { class: "profile-link", href: links[s.key], target: "_blank", rel: "noopener noreferrer", "data-key": `link-${s.key}` },
-              el("span", { text: s.label }), svgIcon("M6 3.5H3.5v9h9V10M9 3h4v4M13 3L7.5 8.5", 13, 1.5, "profile-link-icon"))),
-            el("button", { class: "btn btn-sm btn-quiet", type: "button", "data-key": "links-edit", onclick: () => { linksOpen = true; renderProfile(); byId("link-hardcover")?.focus(); } }, "Edit"))
-        : el("button", { class: "btn", type: "button", "data-key": "links-edit", onclick: () => { linksOpen = true; renderProfile(); byId("link-hardcover")?.focus(); } }, "Add Hardcover or Goodreads"));
+    const edit = () => { linksOpen = true; renderProfile(); byId("link-hardcover")?.focus(); };
+    // Right under your photo, small and quiet: where someone looking at your profile sees them first.
+    return el("div", { class: "profile-links links-top" },
+      ...have.map((s) => linkChip(s, links[s.key], `link-${s.key}`)),
+      el("button", { class: "link-edit", type: "button", "data-key": "links-edit", onclick: edit }, have.length ? "Edit" : "Add Hardcover or Goodreads"));
   }
   const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
   const inputs = PROFILE_SITES.map((s) => el("input", { id: `link-${s.key}`, type: "text", inputmode: "url", autocomplete: "off", autocapitalize: "none", spellcheck: "false",
@@ -5690,8 +5691,7 @@ function aboutSection() {
   });
   return el("div", { class: "member-field" },
     el("label", { class: "member-label", for: "profile-about", text: "About" }),
-    box,
-    el("div", { class: "about-foot" }, count, save),
+    el("div", { class: "about-wrap" }, box, el("div", { class: "about-foot is-inside" }, count, save)),
     msg);
 }
 
@@ -5710,18 +5710,50 @@ function favCard(f, { onclick, key } = {}) {
     ? el("button", { class: "fav-card", type: "button", "data-key": key, onclick }, ...inner, chevronIcon())
     : el("div", { class: "fav-card is-static" }, ...inner);
 }
+// The three favourites as one row of covers. On your Profile a cover opens its editor, an empty one a picker.
+// On someone else's, tapping a cover shows its title and why they love it under the row.
+function favCover(f, { onclick, key, pressed } = {}) {
+  return el("button", { class: "fav-cover", type: "button", "data-key": key, onclick,
+    "aria-label": `${f.title}${f.author ? `, ${f.author}` : ""}`, ...(pressed === undefined ? {} : { "aria-pressed": String(pressed) }) },
+    coverNode(f.cover_url, f.title, "cover cover-fav"));
+}
 function favouritesSection() {
   const favs = state.profile.favourites;
   if (!favs) return null;
   return el("div", { class: "member-field" },
     el("span", { class: "member-label", text: "Favourite books" }),
-    el("div", { class: "fav-list" }, ...FAV_SLOTS.map((slot) => {
+    el("div", { class: "fav-row" }, ...FAV_SLOTS.map((slot) => {
       const f = favs.find((x) => x.slot === slot);
-      return f ? favCard(f, { key: `fav-${slot}`, onclick: () => openFavourite(slot) })
-        : el("button", { class: "fav-card fav-empty", type: "button", "data-key": `fav-${slot}`, onclick: () => openFavourite(slot) },
-            el("span", { class: "fav-plus" }, svgIcon(ICONS.plus, 16, 1.6)),
-            el("span", { class: "fav-text" }, el("span", { class: "fav-title", text: slot === 1 && !favs.length ? "Pick a favourite" : "Add another favourite" })));
-    })));
+      return f ? favCover(f, { key: `fav-${slot}`, onclick: () => openFavourite(slot) })
+        : el("button", { class: "fav-cover fav-empty", type: "button", "data-key": `fav-${slot}`, "aria-label": `Add favourite ${slot}`, onclick: () => openFavourite(slot) },
+            el("span", { class: "fav-plus" }, svgIcon(ICONS.plus, 16, 1.6)));
+    })),
+    favs.length ? null : el("p", { class: "fav-hint", text: "Pick up to three books you love. They show as covers on your profile." }));
+}
+function personFavourites(favs) {
+  let open = null;
+  const hint = favs.some((f) => f.note) ? el("p", { class: "fav-hint", text: "Tap a cover to see why." }) : null;
+  const caption = el("div", { class: "fav-caption" }, el("div", { class: "fav-caption-in" }));
+  const inner = caption.firstChild;
+  const buttons = favs.map((f) => favCover(f, { key: `person-fav-${f.slot}`, pressed: false, onclick: () => pick(f) }));
+  function pick(f) {
+    const same = open === f;
+    open = same ? null : f;
+    hint?.remove();
+    favs.forEach((x, i) => buttons[i].setAttribute("aria-pressed", String(x === open)));
+    caption.classList.toggle("open", !!open);
+    if (!open) return;
+    inner.replaceChildren(
+      el("span", { class: "fav-title", text: f.title }),
+      f.author ? el("span", { class: "fav-author", text: f.author }) : null,
+      f.note ? el("span", { class: "fav-note", text: f.note }) : el("span", { class: "fav-author", text: "No note." }));
+    if (!reduceMotion.matches) inner.animate({ opacity: [0, 1] }, { duration: 160, easing: "ease-out" });
+  }
+  return el("div", { class: "member-field" },
+    el("span", { class: "member-label", text: "Favourite books" }),
+    el("div", { class: "fav-row" }, ...buttons),
+    caption,
+    hint);
 }
 
 let favDraft = null; // { slot, book, note, existing }
@@ -5841,15 +5873,10 @@ function renderPerson(p) {
         el("div", { class: "person-name-row" },
           el("h3", { class: "person-name", text: p.name }),
           p.role !== "reader" ? el("span", { class: "role-tag " + p.role, text: ROLE_NAMES[p.role] }) : null),
-        since ? el("p", { class: "person-since", text: since }) : null)),
+        since ? el("p", { class: "person-since", text: since }) : null,
+        links.length ? el("div", { class: "profile-links person-links" }, ...links.map((l) => linkChip(l, p.links[l.key], `person-${l.key}`))) : null)),
     p.bio ? el("p", { class: "person-bio", text: p.bio }) : null,
-    favs.length ? el("div", { class: "member-field" },
-      el("span", { class: "member-label", text: "Favourite books" }),
-      el("div", { class: "fav-list" }, ...favs.map((f) => favCard(f)))) : null,
-    links.length ? el("div", { class: "member-field" },
-      el("span", { class: "member-label", text: "Find them on" }),
-      el("div", { class: "profile-links" }, ...links.map((s) => el("a", { class: "profile-link", href: p.links[s.key], target: "_blank", rel: "noopener noreferrer", "data-key": `person-${s.key}` },
-        el("span", { text: s.label }), svgIcon("M6 3.5H3.5v9h9V10M9 3h4v4M13 3L7.5 8.5", 13, 1.5, "profile-link-icon"))))) : null,
+    favs.length ? personFavourites(favs) : null,
     nothing ? el("p", { class: "person-empty", text: mine ? "You haven't added anything yet. Add an About line, favourite books or links from Profile." : `${p.name} hasn't added anything yet.` }) : null,
     mine ? el("p", { class: "profile-note person-note", text: "This is how people in this club see you." }) : null,
     isOrganiser() && !mine && m ? el("div", { class: "club-foot person-manage" }, el("button", { class: "btn btn-quiet", type: "button", "data-key": "person-manage", onclick: () => openMember(m) }, "Role and removal")) : null,
