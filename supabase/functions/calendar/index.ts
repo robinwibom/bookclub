@@ -21,7 +21,7 @@ const plain = (body: string, status: number) =>
 
 type Row = {
   id: string; book_id: string; book: string; club: string; slug: string;
-  meets_at: string; unit: string; from_n: number | null; to_n: number; ask: string; tasks: { text: string }[]; updated_at: string;
+  meets_at: string; unit: string; from_n: number | null; to_n: number; ask: string; place: string | null; tasks: { text: string }[]; updated_at: string;
 };
 
 Deno.serve(async (req) => {

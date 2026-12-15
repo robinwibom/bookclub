@@ -3360,3 +3360,14 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .sheet-bring { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
 .sheet-bring:disabled { opacity: 0.4; cursor: default; }
 .sheet-remove-past { color: var(--ink-3); }
+
+/* Where the meeting is: a link under the pages that opens it in a map. */
+.mt-place {
+  display: inline-flex; align-items: flex-start; gap: 8px; max-width: 100%; margin: 8px 0 0 -6px; padding: 6px 8px; border-radius: 10px;
+  color: var(--m-ink-2); font-size: 15px; line-height: 1.35; text-decoration: none; -webkit-tap-highlight-color: transparent;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease;
+}
+.mt-place svg { flex: none; margin-top: 2px; color: var(--m-gold); }
+.mt-place-text { min-width: 0; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--m-track); text-underline-offset: 3px; }
+.mt-place:active { transform: scale(0.97); }
+@media (hover: hover) and (pointer: fine) { .mt-place:hover { background: var(--m-faint); } }

@@ -310,7 +310,20 @@ async function loadMeetings() {
   state.meetings = data.sessions || [];
   state.memberCount = data.members || 0;
   await loadMeetingPages(now.id);
+  await loadMeetingPlaces(now.id);
 }
+// Where each meeting is (supabase/2026-12-15-meeting-place.sql), read from the table like the pages.
+// Left out if the column isn't there yet.
+let placeReady = true;
+async function loadMeetingPlaces(bookId) {
+  if (!placeReady || !state.meetings.length) return;
+  const { data, error } = await db.from("sessions").select("id,place").eq("book_id", bookId);
+  if (error) { if (error.code === "42703") placeReady = false; return; }
+  const byId = new Map(data.map((r) => [r.id, r.place]));
+  for (const m of state.meetings) m.place = byId.get(m.id) || null;
+}
+// A map search for a place, which opens the maps app on a phone.
+const mapsUrl = (place) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`;
 // The pages a chapters meeting reads (supabase/2026-12-14-meeting-pages.sql), read from the table so
 // book_sessions stays as it is. Left out if the columns aren't there yet.
 let pagesReady = true;
@@ -2501,6 +2514,12 @@ const bookShare = (m, book) => {
 };
 
 // One calendar button. With more than one meeting still to come it asks: this one, or all of them.
+// Where it is, as a link that opens the place in a map.
+function placeLine(m) {
+  if (!m.place) return null;
+  return el("a", { class: "mt-place", href: mapsUrl(m.place), target: "_blank", rel: "noopener", "data-key": "meet-place-link" },
+    svgIcon(ICONS.pin, 16, 1.4), el("span", { class: "mt-place-text", text: m.place }), el("span", { class: "sr-only", text: " (opens in maps)" }));
+}
 function calendarButton(m, sel, list, book) {
   if (daysUntil(m.meets_at) < 0) return null;
   const when = new Date(m.meets_at);
@@ -2914,6 +2933,7 @@ function renderMeeting() {
       el("h1", { id: "meeting-title", class: "mt-date" }, meetDate.format(when), el("span", { class: "mt-time", text: ` · ${meetTime.format(when)}` })),
       sub,
       pagesLine,
+      placeLine(m),
       calendarButton(m, sel, list, book),
       subNudge && !subNudgeDone() && daysUntil(m.meets_at) >= 0 ? subscribeNudge() : null),
     ...(today ? [liveEntry(m)] : askBlocks(m, today, past, plan)),
@@ -3268,6 +3288,8 @@ function planDefaults(book, editing) {
     from,
     to,
     pFrom,
+    // Where: its own, or where the last meeting was (a club tends to meet in the same place).
+    place: editing ? editing.place || "" : [...list].reverse().find((x) => x.place)?.place || "",
     pTo: editing ? editing.to_page ?? "" : "",
     // How far To sits from From while the person leaves To alone; an existing meeting keeps its own.
     span: typeof to === "number" ? to - from : null,
@@ -3552,6 +3574,9 @@ function renderPlanSheet(book, view) {
       el("h2", { id: "sheet-title", tabindex: "-1", text: editing ? "Meeting" : "Next meeting" }),
       el("label", {}, "When", el("input", { type: "datetime-local", required: true, value: d.when,
         oninput: (e) => { d.when = e.target.value; showRun(); } })),
+      placeReady ? el("label", {}, el("span", {}, "Where ", el("span", { class: "optional", text: "(optional)" })),
+        el("input", { type: "text", class: "meet-place", "data-key": "meet-place", maxlength: "120", autocomplete: "off", enterkeyhint: "done",
+          placeholder: "Sara's flat, or Café Rosa, Storgatan 4", value: d.place, oninput: (e) => { d.place = e.target.value; } })) : null,
       editing ? null : el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Repeat" }), repeatSeg),
       el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Read" }),
         seg([["pages", "Pages"], ["chapters", "Chapters"]], "unit", () => { unitPicked(); showPages(); showRun(); }),
@@ -3600,11 +3625,20 @@ async function saveMeeting(book, editing, view) {
   const rows = run?.rows || [{ at: when, from, to }];
   const have = (r) => state.meetings.some((m) => +new Date(m.meets_at) === +r.at && m.unit === d.unit && m.to_n === r.to_n);
   let error = null, done = 0, sid = null;
+  const saved = [];
   for (const [i, r] of rows.entries()) {
     if (run && have(r)) { done++; continue; }
     ({ error, data: sid } = await save(run ? { at: r.at, from: r.from_n, to: r.to_n } : r, i === 0));
     if (error) break;
+    saved.push(sid);
     done++;
+  }
+  // The place goes on separately, to every meeting that was just saved (a repeat meets in one place).
+  let placeLost = false;
+  const place = d.place.trim();
+  if (placeReady && saved.length && (place || editing?.place)) {
+    const results = await Promise.all(saved.map((id) => db.rpc("set_session_place", { p_session: id, p_place: place || null })));
+    placeLost = results.some((r) => r.error) && !!place;
   }
   // The pages a chapters meeting reads go on separately (a changed meeting that no longer reads chapters clears them).
   let pagesLost = false;
@@ -3622,6 +3656,7 @@ async function saveMeeting(book, editing, view) {
   }
   await loadMeetings();
   if (pagesLost) toast("Saved the meeting, but not its pages. Try again from Change.");
+  else if (placeLost) toast("Saved the meeting, but not where it is. Try again from Change.");
   if (run) {
     const first = state.meetings.findIndex((m) => +new Date(m.meets_at) === +rows[0].at);
     if (first >= 0) state.meetSel = first;
@@ -5126,6 +5161,7 @@ const ICONS = {
   plus: "M8 3v10M3 8h10",
   link: "M7 9a2.5 2.5 0 003.5 0l2-2A2.5 2.5 0 009 3.5l-.7.7M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l.7-.7",
   person: "M8 7.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM3 13.5c.6-2.4 2.6-4 5-4s4.4 1.6 5 4",
+  pin: "M8 14s4.5-4 4.5-7.5a4.5 4.5 0 00-9 0C3.5 10 8 14 8 14zM8 8.5a2 2 0 100-4 2 2 0 000 4z",
   calendar: "M3 4.5h10v9H3zM3 7.5h10M5.5 2.5v3M10.5 2.5v3",
   sync: "M13 8a5 5 0 01-9 3M3 8a5 5 0 019-3M12.5 2.5V5H10M3.5 13.5V11H6",
   trophy: "M5 2.5h6v3.5a3 3 0 01-6 0zM5 4H3a2 2 0 002 2.5M11 4h2a2 2 0 01-2 2.5M8 9v2.5M5.5 13.5h5",
