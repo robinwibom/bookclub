@@ -406,6 +406,30 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
 
+/* Series and genres, from Hardcover. Series: on the sheets and the Book screen. Genres: on the suggestion sheet and at the foot of a
+   list card, one quiet row, whatever room the card has left. Once a book is being read or is read, they're not needed. */
+.series-line { margin: 2px 0 0; font-size: 13px; color: var(--ink-3); overflow-wrap: anywhere; }
+.genres { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.genres li {
+  padding: 2px 9px; border-radius: 999px; font-size: 12px; line-height: 18px; color: var(--ink-2);
+  background: color-mix(in srgb, var(--ink) 7%, transparent); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sheet-meta .series-line { margin-top: 4px; }
+.sheet-meta .genres { margin-top: 10px; }
+.bk-series { margin: 4px 0 0; font-size: 14px; color: var(--m-ink-3); overflow-wrap: anywhere; }
+
+/* A card in the list is never taller than its cover: the title stops at two lines, the author at one
+   (its name gives way, the page count stays), and the description fills what is left. */
+.board > .book:not(.skeleton) .book-body { max-height: 132px; overflow: hidden; }
+.board > .book:not(.skeleton) h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.board > .book:not(.skeleton) .author { display: flex; white-space: nowrap; }
+.board > .book:not(.skeleton) .author-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.board > .book:not(.skeleton) .author .pages { flex: none; }
+.board > .book:not(.skeleton) .pitch { margin-top: 6px; flex: 0 1 auto; min-height: 0; }
+.board > .book.long-title:not(.skeleton) .pitch { -webkit-line-clamp: 1; }
+.board > .book:not(.skeleton) .card-genres { flex: none; height: 24px; box-sizing: content-box; overflow: hidden; margin-top: auto; padding-top: 6px; }
+.board > .book:not(.skeleton) .author .sep { flex: none; margin-inline: 0.4em; }
+
 /* The whole card is one button underneath; the star sits above it. */
 .card-open {
   position: absolute; inset: 0; z-index: 1; padding: 0; border: 0; background: transparent;
@@ -1169,6 +1193,17 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
   .top h1 { font-size: 30px; }
   .form-grid { grid-template-columns: 1fr; }
   .cover-pick { flex-direction: row; text-align: left; align-items: center; gap: 16px; }
+  /* The cover row below the title is one tinted panel, so the space beside the cover reads as part of it. */
+  .cover-pick.choosable { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .cover-pick.choosable .cover-status { min-height: 0; }
+  .cover-hint { font-size: 14px; line-height: 20px; margin-bottom: 4px; }
+  /* With the details open the cover sits beside Author and Pages, as tall as the two fields together. */
+  .book-fields-inner:has(> .cover-pick) { display: grid; grid-template-columns: 100px minmax(0, 1fr); column-gap: 16px; align-items: stretch; }
+  .book-fields-inner > .cover-pick { grid-column: 1; grid-row: 1; padding: 0; border: 0; background: none; align-items: stretch; min-width: 0; }
+  .book-fields-inner > .cover-pick .cover-lg { width: 100%; height: 100%; }
+  .book-fields-inner > .author-pages { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; gap: 12px; }
+  .book-fields-inner > :not(.cover-pick):not(.author-pages) { grid-column: 1 / -1; }
+  .book-fields-inner > .cover-pick .cover-side { display: none; }
   .cover-match { align-items: flex-start; }
   .cover-match .btn { margin-left: -10px; }
   .cover-lg { width: 80px; height: 120px; }
@@ -1251,7 +1286,8 @@ body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
 .rate-you .trio-value { color: var(--star); }
 .trio-none { color: var(--ink-3); }
 .trio-label { display: block; margin: 2px 0 0; font-size: 12px; color: var(--ink-3); }
-a.trio-label { width: fit-content; text-decoration: underline; text-underline-offset: 3px; }
+/* The linked label shrinks to its text, so it needs auto margins to sit under its number like the others. */
+a.trio-label { width: fit-content; margin-inline: auto; text-decoration: underline; text-underline-offset: 3px; }
 
 .tile-hint { color: var(--ink-3); }
 .tile-blurb {
@@ -2169,6 +2205,7 @@ button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .mt-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; font-size: 17px; color: var(--m-ink-2); font-variant-numeric: tabular-nums; }
 .mt-sub b { color: var(--m-ink); font-weight: 600; }
 .mt-sub-dot { color: var(--m-ink-3); }
+.mt-sub-pages { margin: 2px 0 0; font-size: 15px; color: var(--m-ink-3); font-variant-numeric: tabular-nums; }
 .mt-ring { width: 18px; height: 18px; flex: none; margin-right: -2px; }
 .mt-ring-bg { fill: none; stroke: var(--m-track); stroke-width: 3; }
 .mt-ring-fg { fill: none; stroke: var(--m-gold); stroke-width: 3; stroke-linecap: round; }
@@ -3041,6 +3078,59 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .admin-card .pin-request-actions { flex-wrap: wrap; justify-content: flex-start; }
 .admin-card .pin-request-actions .btn { white-space: nowrap; }
 .club-suspended .member-field { margin: 0; padding: 0; }
+
+/* ---------- series, genres, chapters and covers in the book form ---------- */
+.field-hint { display: block; margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--ink-3); font-weight: 400; }
+#f-chapters { font-variant-numeric: tabular-nums; }
+/* Tap the cover (or Change cover) to choose another: a window with the covers side by side to swipe through. */
+.cover-pick.choosable #cover-preview {
+  cursor: pointer; position: relative;
+  transition: transform 160ms var(--ease-out);
+}
+.cover-pick.choosable #cover-preview:active { transform: scale(0.97); }
+.cover-pick.choosable #cover-preview:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.cover-hint { margin: 0 0 6px; font-size: 13px; line-height: 18px; color: var(--ink-2); }
+.cover-hint[hidden] { display: none; }
+.cover-viewer { width: min(420px, calc(100vw - 32px)); overflow: hidden; }
+.cv-track {
+  display: flex; margin: 14px -22px 0; padding: 8px 0 12px; overflow-x: auto; overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory; scrollbar-width: none; outline: none; -webkit-overflow-scrolling: touch;
+}
+.cv-track::-webkit-scrollbar { display: none; }
+.cv-track:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 8px; }
+/* Each slide is a bit narrower than the window, so the next cover peeks in from the side. */
+.cv-slide { flex: none; width: 58%; display: flex; justify-content: center; scroll-snap-align: center; scroll-snap-stop: always; }
+.cv-track::before, .cv-track::after { content: ""; flex: none; width: 21%; }
+.cv-cover { width: 100%; height: auto; aspect-ratio: 2 / 3; font-size: 16px; transform: scale(0.86); opacity: 0.55; transition: transform 220ms var(--ease-out), opacity 220ms var(--ease-out); }
+.cv-slide.on .cv-cover { transform: none; opacity: 1; }
+.cv-nav { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.cv-count { margin: 0; min-width: 72px; text-align: center; font-size: 14px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.cv-arrow { width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--ink-2); font-size: 20px; line-height: 1; cursor: pointer; transition: transform 160ms var(--ease-out), opacity 150ms ease; }
+.cv-arrow:active:not(:disabled) { transform: scale(0.94); }
+.cv-arrow:disabled { opacity: 0.35; cursor: default; }
+.cv-arrow:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .cv-cover { transition: opacity 150ms ease; transform: none; } }
+
+/* ---------- drawn covers: five looks for a book with no cover picture ---------- */
+/* Everything is sized from the cover's own width (cqw), so the same drawing works from the tiny bar to the book screen. */
+.cover.drawn { position: relative; container-type: inline-size; padding: 0; overflow: hidden; isolation: isolate; color: #f6efe0; }
+.cover.drawn::before, .cover.drawn::after { content: ""; position: absolute; z-index: -1; }
+.drawn-in { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 12cqw 8cqw 10cqw; }
+.cover.drawn .drawn-title { margin: auto 0; max-width: 100%; font-family: var(--serif); font-weight: 600; font-size: calc(var(--s, 1) * 12.5cqw); line-height: 1.18; text-transform: uppercase; text-wrap: balance; overflow-wrap: break-word; -webkit-line-clamp: 5; }
+.cover.drawn .drawn-author { max-width: 100%; font-family: var(--serif); font-style: normal; font-size: 7.5cqw; line-height: 1.25; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.8; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.cover.drawn-1 { background: linear-gradient(170deg, #3f6a52, #274436); }
+.drawn-1::before { inset: 5cqw; border: 1px solid rgb(255 255 255 / 0.28); border-radius: 2px; }
+.cover.drawn-2 { background: linear-gradient(170deg, #c4623a, #8c3f27); }
+.drawn-2::before { top: 10%; left: 50%; width: 26%; aspect-ratio: 1; transform: translateX(-50%); border-radius: 50%; background: rgb(255 255 255 / 0.22); }
+.drawn-2 .drawn-in { padding-top: 38cqw; }
+.cover.drawn-3 { background: linear-gradient(170deg, #34507a, #1f3050); }
+.drawn-3::before { left: -20%; right: -20%; top: 20%; height: 14%; transform: rotate(-14deg); background: rgb(255 255 255 / 0.2); }
+.cover.drawn-4 { background: linear-gradient(175deg, #e8d3a2, #cfb274); color: #3a2a14; }
+.drawn-4::before { left: 50%; bottom: 0; width: 60%; height: 26%; transform: translateX(-50%); border-radius: 999px 999px 0 0; background: rgb(60 40 20 / 0.1); }
+.cover.drawn-5 { background: linear-gradient(170deg, #6d3d62, #432440); }
+.drawn-5::before, .drawn-5::after { left: 8cqw; right: 8cqw; height: 3px; border-block: 1px solid rgb(255 255 255 / 0.35); }
+.drawn-5::before { top: 9cqw; }
+.drawn-5::after { bottom: 20cqw; }
 
 /* ---------- club rules (Club settings) and finding a club ---------- */
 .settings-heading { margin: 26px 0 14px; font-family: var(--serif); font-size: 18px; font-weight: var(--title-weight); }

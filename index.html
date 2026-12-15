@@ -109,6 +109,7 @@
           <div id="cover-pick" class="cover-pick">
             <div id="cover-preview" class="cover cover-lg"><span>No cover</span></div>
             <div id="cover-side" class="cover-side">
+              <p id="cover-hint" class="cover-hint" hidden></p>
               <p id="cover-status" class="cover-status"></p>
               <div id="cover-match" class="cover-match" hidden>
                 <p class="cover-match-q">Is this the one?</p>
@@ -411,6 +412,22 @@
       <div class="confirm-actions">
         <button value="cancel" class="btn btn-quiet" type="submit" formnovalidate>Cancel</button>
         <button value="ok" class="btn btn-primary" type="submit">Use this book</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="cover-viewer" class="confirm cover-viewer" aria-labelledby="cover-viewer-title">
+    <form id="cover-viewer-form" method="dialog">
+      <h2 id="cover-viewer-title">Choose a cover</h2>
+      <div id="cover-viewer-track" class="cv-track" tabindex="0" role="group" aria-roledescription="carousel" aria-label="Covers"></div>
+      <div class="cv-nav">
+        <button id="cover-viewer-prev" class="cv-arrow" type="button" aria-label="Previous cover">‹</button>
+        <p id="cover-viewer-count" class="cv-count" aria-live="polite"></p>
+        <button id="cover-viewer-next" class="cv-arrow" type="button" aria-label="Next cover">›</button>
+      </div>
+      <div class="confirm-actions">
+        <button value="cancel" class="btn btn-quiet" type="submit" formnovalidate>Cancel</button>
+        <button value="ok" class="btn btn-primary" type="submit">Use this cover</button>
       </div>
     </form>
   </dialog>
