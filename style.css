@@ -1965,10 +1965,10 @@ html.theme-fade::view-transition-new(root) {
 
 /* After the last meeting, a moderator gets the next one ready to plan. */
 /* The reactions board under a meeting: a wall of short, spoiler-free notes for the stretch that leads up to it. */
-.rx { padding: 32px 20px 0; }
-.rx[hidden], .rx-form[hidden], .rx-note[hidden], .rx-more[hidden] { display: none; }
-.rx-sub { margin: 8px 0 0; font-size: 14px; line-height: 1.45; color: var(--m-ink-3); text-wrap: pretty; }
-.rx-form { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 14px; }
+.rx { padding: 32px 20px 0; min-height: calc(100dvh - 40px); /* tall enough that the session arrows can stay where they are when the page above them changes */ }
+.rx[hidden], .rx-sub[hidden], .rx-form[hidden], .rx-note[hidden], .rx-more[hidden] { display: none; }
+.rx-sub { margin: 14px 0 0; font-size: 14px; line-height: 1.45; color: var(--m-ink-3); text-wrap: pretty; }
+.rx-form { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 12px; }
 .rx-row { display: flex; gap: 8px; width: 100%; }
 .rx-field { position: relative; flex: 1; min-width: 0; }
 .rx-input {
@@ -2018,22 +2018,60 @@ html.theme-fade::view-transition-new(root) {
 .rx-reveal small { font: 500 12px var(--sans); color: var(--m-ink-2); }
 .rx-reveal:active { transform: scale(0.98); }
 .rx-reveal:focus-visible { outline: 2px solid var(--m-gold); outline-offset: -2px; }
-.rx-foot { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-top: 6px; min-height: 40px; }
+.rx-foot { display: flex; align-items: center; margin-top: 10px; padding-bottom: 8px; }
 .rx-who { min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--m-ink); }
 .rx-who b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .rx-ini { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--m-card) 70%, transparent); font: 600 11px var(--sans); }
-.rx-tools { flex: none; display: flex; margin-right: -10px; }
-.rx-tool {
-  width: 36px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--m-ink-2); cursor: pointer;
-  transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease;
+/* Your notes (and any note, for a moderator) have three dots at the top right. A long press opens the same menu. */
+.rx-note-card.can-edit { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.rx-note-card.can-edit:not(.is-hidden) .rx-text { padding-right: 22px; }
+.rx-note-card.menu-open { z-index: 5; }
+.rx-dots {
+  position: absolute; z-index: 2; top: 2px; right: 2px; width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 50%;
+  background: none; color: var(--m-ink-2); cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease;
 }
-.rx-tool svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
-.rx-tool.on { color: var(--m-ink); background: var(--m-soft); }
-.rx-tool:active { transform: scale(0.92); }
-.rx-tool:focus-visible { outline: 2px solid var(--m-gold); outline-offset: -2px; }
-@media (hover: hover) and (pointer: fine) { .rx-tool:hover { background: var(--m-soft); color: var(--m-ink); } }
+.rx-dots svg { width: 20px; height: 20px; }
+.rx-dots:active { transform: scale(0.92); }
+.rx-dots[aria-expanded="true"] { background: var(--m-soft); color: var(--m-ink); }
+.rx-dots:focus-visible { outline: 2px solid var(--m-gold); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { .rx-dots:hover { background: var(--m-soft); color: var(--m-ink); } }
+.rx-menu {
+  position: absolute; z-index: 6; top: 40px; right: 6px; min-width: 176px; padding: 6px; display: flex; flex-direction: column;
+  border: 1px solid var(--m-line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-md);
+  transform-origin: top right; opacity: 0; transform: scale(0.96); transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+}
+.rx-menu.up { top: auto; bottom: 40px; transform-origin: bottom right; }
+.rx-menu.open { opacity: 1; transform: none; }
+.rx-menu button { min-height: 44px; padding: 0 12px; display: flex; align-items: center; border: 0; border-radius: 8px; background: none; color: var(--ink); font: 500 15px var(--sans); text-align: left; cursor: pointer; }
+.rx-menu button.danger { color: #b3261e; }
+.rx-menu button:active { background: var(--m-soft); }
+.rx-menu button:focus-visible { outline: 2px solid var(--m-gold); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { .rx-menu button:hover { background: var(--m-soft); } }
+/* Editing a note in place. */
+.rx-note-card.editing { padding-bottom: 10px; }
+.rx-edit-area {
+  width: 100%; box-sizing: border-box; padding: 8px 10px; resize: none; border-radius: 8px; border: 1px solid var(--m-edge);
+  background: color-mix(in srgb, var(--m-card) 70%, transparent); color: var(--m-ink); font: 16px/1.35 var(--sans);
+}
+.rx-edit-area:focus-visible { outline: 2px solid var(--m-gold); outline-offset: 1px; }
+.rx-edit-actions { display: flex; justify-content: flex-end; gap: 4px; margin-top: 8px; }
+.rx-edit-btn { min-height: 40px; padding: 0 12px; font-size: 14px; }
+.rx-edit-btn:disabled { opacity: 0.4; cursor: default; }
+/* The session switch above the wall: back through earlier sessions without going to the date tabs. */
+.rx-switch { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; }
+.rx-switch-text { flex: 1; min-width: 0; text-align: center; }
+.rx-title { margin: 0; font: 600 22px/1.2 var(--serif); color: var(--m-head); }
+.rx-when { margin: 2px 0 0; font-size: 14px; color: var(--m-ink-2); font-variant-numeric: tabular-nums; }
+.rx-step {
+  flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--m-edge); border-radius: 50%; background: none; color: var(--m-ink);
+  cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease, opacity 150ms ease;
+}
+.rx-step:active:not(:disabled) { transform: scale(0.94); }
+.rx-step:disabled { opacity: 0.35; cursor: default; }
+.rx-step:focus-visible { outline: 2px solid var(--m-gold); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .rx-step:hover:not(:disabled) { background: var(--m-soft); } }
 .rx-more { width: 100%; margin-top: 12px; }
-.rx-later { margin: 28px 20px 0; text-align: center; font-size: 14px; color: var(--m-ink-3); }
+.rx-later { margin: 24px 0 0; text-align: center; font-size: 14px; color: var(--m-ink-3); }
 .rx-skel { background: var(--m-soft); box-shadow: none; }
 
 .mt-offer { padding: 12px 16px 0; }
@@ -2159,9 +2197,10 @@ html.theme-fade::view-transition-new(root) {
   .mdeck-dot i { transition: none; }
   .mt-menu, .mt-menu.open { transform: none; }
   .hq-q { animation: none; }
-  .rx-note-card, .rx-tool, .rx-input, .rx-flag svg, .rx-text { transition: none; }
+  .rx-note-card, .rx-dots, .rx-menu, .rx-step, .rx-input, .rx-flag svg, .rx-text { transition: none; }
   .rx-note-card.leaving { transform: none; }
-  .rx-tool:active, .rx-flag:active svg, .rx-reveal:active { transform: none; }
+  .rx-menu { transform: none; }
+  .rx-dots:active, .rx-step:active, .rx-flag:active svg, .rx-reveal:active { transform: none; }
 }
 
 /* Planning a meeting, and writing a quote: the sheet's body turns into a form. */

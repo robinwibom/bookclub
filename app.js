@@ -1956,17 +1956,29 @@ function mtButton(label, { cls = "", key = null, onclick, icon = null } = {}) {
 const MEET_SLIDE = "cubic-bezier(0.23, 1, 0.32, 1)";
 
 // Change meeting from the date tabs (or a swipe): the page slides the way you moved.
-function pickMeeting(i) {
+// Stepping between sessions from the reactions board keeps its arrows where they were on the screen, even while
+// the part of the page above them (the quotes, say) is still loading, until the person scrolls.
+let switchPin = null; // { top, until }
+function holdSwitch() {
+  if (!switchPin || performance.now() > switchPin.until) { switchPin = null; return; }
+  const arrows = meetingBody.querySelector(".rx-switch");
+  if (arrows) meetingBody.scrollTop += arrows.getBoundingClientRect().top - switchPin.top;
+}
+for (const ev of ["wheel", "touchstart"]) meetingBody.addEventListener(ev, () => { switchPin = null; }, { passive: true });
+
+function pickMeeting(i, { board = false } = {}) {
   const list = state.meetings;
   meetLive = false;
   if (i === state.meetSel || i < 0 || i >= list.length) return;
   const dir = i > state.meetSel ? 1 : -1;
+  // From the reactions board the page stays where it is, so its arrows stay under the thumb.
+  const switchTop = board ? meetingBody.querySelector(".rx-switch")?.getBoundingClientRect().top : null;
   state.meetSel = i;
   reactionStale.add(list[i].id);
   state.quoteIx = 0;
   renderMeeting();
-  meetingBody.scrollTop = 0;
-  meetingBody.querySelector('.mt-tab[aria-selected="true"]')?.focus({ preventScroll: true });
+  if (switchTop != null && meetingBody.querySelector(".rx-switch")) { switchPin = { top: switchTop, until: performance.now() + 2000 }; holdSwitch(); }
+  else { switchPin = null; meetingBody.scrollTop = 0; meetingBody.querySelector('.mt-tab[aria-selected="true"]')?.focus({ preventScroll: true }); }
   const page = meetingBody.querySelector(".mt-main");
   if (page && !reduceMotion.matches) page.animate({ opacity: [0, 1], transform: [`translateX(${dir * 24}px)`, "none"] }, { duration: 240, easing: MEET_SLIDE });
 }
@@ -2005,7 +2017,7 @@ function meetTabs(list, sel, plan) {
 // A sideways swipe on the page goes to the meeting before or after.
 function meetSwipe(page, sel) {
   let x0 = null, y0 = 0;
-  page.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !e.target.closest(".mdeck-stage, button, input")) { x0 = e.clientX; y0 = e.clientY; } });
+  page.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !e.target.closest(".mdeck-stage, button, input, textarea")) { x0 = e.clientX; y0 = e.clientY; } });
   page.addEventListener("pointerup", (e) => {
     if (x0 == null) return;
     const dx = e.clientX - x0, dy = e.clientY - y0;
@@ -2117,18 +2129,30 @@ function loadReactions(m) {
 
 const reactionShown = new Set();   // spoiler notes someone has tapped open (this visit)
 const REACTION_TINTS = 4;
+const DOTS = "M3.5 8h.01M8 8h.01M12.5 8h.01";
+let reactionEdit = null;           // { id, text }: the note being edited, and what is typed so far
+let reactionMenuClose = null;      // closes the note menu that is open, if any
+const LONG_PRESS = 450;
 // The same person always gets the same tint, so a wall of notes reads as people, not as a pile.
 const reactionTint = (name) => [...String(name || "")].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % REACTION_TINTS;
 
 function reactionBoard(m, i, list) {
   if (!state.member) return null;
   const at = nextMeetingIndex();
-  if (at >= 0 && i > at) {
-    return el("p", { class: "rx-later", text: `Reactions open after ${meetDate.format(new Date(list[i - 1].meets_at))}.` });
-  }
   const past = daysUntil(m.meets_at) < 0;
   const range = meetRange(m, i, list);
   const label = el("h2", { class: "mt-label", id: `rx-h-${m.id}`, text: "Reactions" });
+  // Between sessions: the arrows keep the board where it is on the screen, so you can tap back through them.
+  const step = (to, name, icon) => el("button", { class: "rx-step", type: "button", "data-key": `rx-${name}`, "aria-label": `${name === "prev" ? "Earlier" : "Later"} session`,
+    disabled: to < 0 || to >= list.length, onclick: () => pickMeeting(to, { board: true }) }, icon);
+  const switcher = el("div", { class: "rx-switch" },
+    step(i - 1, "prev", svgIcon(ICONS.back, 16, 1.7)),
+    el("div", { class: "rx-switch-text" }, el("p", { class: "rx-title", text: `Session ${i + 1}` }), el("p", { class: "rx-when", text: `${range} · ${meetDate.format(new Date(m.meets_at))}` })),
+    step(i + 1, "next", svgIcon("M6 3.5L10.5 8 6 12.5", 16, 1.7)));
+  if (at >= 0 && i > at) {
+    return el("section", { class: "rx", "aria-labelledby": label.id }, label, switcher,
+      el("p", { class: "rx-later", text: `Opens after ${meetDate.format(new Date(list[i - 1].meets_at))}.` }));
+  }
   const sub = el("p", { class: "rx-sub" });
   const input = el("input", { class: "rx-input", type: "text", maxlength: REACTION_MAX, enterkeyhint: "send", autocomplete: "off",
     placeholder: "How's it going?", "aria-label": "Your reaction", "data-key": "rx-input" });
@@ -2141,7 +2165,7 @@ function reactionBoard(m, i, list) {
   const note = el("p", { class: "rx-note" });
   const wall = el("div", { class: "rx-wall", "aria-live": "polite" });
   const more = el("button", { class: "mt-btn quiet rx-more", type: "button", "data-key": "rx-more" });
-  const section = el("section", { class: "rx", "aria-labelledby": label.id }, label, sub, form, note, wall, more);
+  const section = el("section", { class: "rx", "aria-labelledby": label.id }, label, switcher, sub, form, note, wall, more);
   let shown = REACTIONS_SHOWN;
   let drawn = false;     // has been drawn at least once
   let skeleton = false;  // the last draw was the placeholder: the wall fades in over it
@@ -2157,32 +2181,99 @@ function reactionBoard(m, i, list) {
   spoilerBtn.onclick = () => { asSpoiler = !asSpoiler; spoilerBtn.setAttribute("aria-pressed", String(asSpoiler)); };
 
   // Your own notes, and any note for a moderator or organiser.
-  const canEdit = (r) => r.mine || (isModerator() && state.canWrite);
+  const canEdit = (r) => !r.pending && (r.mine || (isModerator() && state.canWrite));
+  const tintOf = (r) => `tint-${reactionTint(r.name)}`;
+
   function card(r) {
+    if (reactionEdit?.id === r.id) return editCard(r);
     const hidden = r.spoiler && !reactionShown.has(r.id);
+    const editable = canEdit(r);
     const text = el("p", { class: "rx-text", text: r.text, "aria-hidden": hidden ? "true" : null });
     const body = el("div", { class: "rx-card-body" }, text);
-    const li = el("div", { class: `rx-note-card tint-${reactionTint(r.name)}` + (hidden ? " is-hidden" : ""), "data-id": r.id }, body);
+    const li = el("div", { class: `rx-note-card ${tintOf(r)}` + (hidden ? " is-hidden" : "") + (editable ? " can-edit" : ""), "data-id": r.id }, body);
+    let reveal = null;
     if (hidden) {
-      body.append(el("button", { class: "rx-reveal", type: "button", "aria-label": `Spoiler from ${r.mine ? "you" : r.name}. Show it`,
+      reveal = el("button", { class: "rx-reveal", type: "button", "aria-label": `Spoiler from ${r.mine ? "you" : r.name}. Show it`,
         onclick: () => { reactionShown.add(r.id); li.classList.remove("is-hidden"); text.removeAttribute("aria-hidden"); reveal.remove(); } },
-        svgIcon(EYE_OFF, 16, 1.5), el("span", { text: "Spoiler" }), el("small", { text: "Tap to show" })));
+        svgIcon(EYE_OFF, 16, 1.5), el("span", { text: "Spoiler" }), el("small", { text: "Tap to show" }));
+      body.append(reveal);
     }
-    const reveal = body.querySelector(".rx-reveal");
-    const name = r.mine ? "You" : r.name;
     li.append(el("div", { class: "rx-foot" },
-      el("span", { class: "rx-who" }, el("span", { class: "rx-ini", "aria-hidden": "true", text: initials(r.name || "?") }), el("b", { text: name })),
-      canEdit(r) ? el("span", { class: "rx-tools" },
-        el("button", { class: "rx-tool" + (r.spoiler ? " on" : ""), type: "button", "aria-pressed": String(!!r.spoiler),
-          "aria-label": r.spoiler ? "Not a spoiler" : "Mark as spoiler", title: r.spoiler ? "Not a spoiler" : "Mark as spoiler",
-          onclick: () => toggleSpoiler(r) }, svgIcon(EYE_OFF, 16, 1.5)),
-        el("button", { class: "rx-tool", type: "button", "aria-label": r.mine ? "Remove your note" : `Remove ${r.name}'s note`, title: "Remove",
-          onclick: () => remove(r, li) }, svgIcon("M4.5 4.5l7 7M11.5 4.5l-7 7", 16, 1.6))) : null));
+      el("span", { class: "rx-who" }, el("span", { class: "rx-ini", "aria-hidden": "true", text: initials(r.name || "?") }), el("b", { text: r.mine ? "You" : r.name }))));
+    if (editable) {
+      const dots = el("button", { class: "rx-dots", type: "button", "aria-haspopup": "menu", "aria-expanded": "false", "data-key": `rx-dots-${r.id}`,
+        "aria-label": r.mine ? "Options for your note" : `Options for ${r.name}'s note` }, svgIcon(DOTS, 20, 2.4));
+      li.append(dots);
+      const toggle = () => (li.classList.contains("menu-open") ? reactionMenuClose?.() : openMenu(r, li, dots));
+      dots.onclick = (e) => { e.stopPropagation(); toggle(); };
+      // A long press (or a right click) opens the same menu.
+      let timer = 0, fired = false, x0 = 0, y0 = 0;
+      const stop = () => clearTimeout(timer);
+      li.addEventListener("pointerdown", (e) => {
+        if (e.button || e.target.closest(".rx-menu, .rx-dots")) return;
+        fired = false; x0 = e.clientX; y0 = e.clientY;
+        stop();
+        timer = setTimeout(() => { fired = true; if (!li.classList.contains("menu-open")) openMenu(r, li, dots); navigator.vibrate?.(8); }, LONG_PRESS);
+      });
+      li.addEventListener("pointermove", (e) => { if (Math.hypot(e.clientX - x0, e.clientY - y0) > 8) stop(); });
+      for (const ev of ["pointerup", "pointercancel", "pointerleave"]) li.addEventListener(ev, stop);
+      // The lift after a long press must not tap the spoiler open.
+      li.addEventListener("click", (e) => { if (fired) { e.preventDefault(); e.stopPropagation(); fired = false; } }, true);
+      li.addEventListener("contextmenu", (e) => { e.preventDefault(); if (!li.classList.contains("menu-open")) openMenu(r, li, dots); });
+    }
     if (r.fresh) {
       r.fresh = false;
       if (!reduceMotion.matches) li.animate({ opacity: [0, 1], transform: ["translateY(6px) scale(0.98)", "none"] }, { duration: 220, easing: MEET_SLIDE });
     }
     return li;
+  }
+
+  // The note's menu: Edit (your own words only), Spoiler on or off, Delete.
+  function openMenu(r, li, dots) {
+    reactionMenuClose?.();
+    const items = [];
+    if (r.mine) items.push(["Edit", () => { reactionEdit = { id: r.id, text: r.text }; draw(); }]);
+    items.push([r.spoiler ? "Not a spoiler" : "Mark as spoiler", () => toggleSpoiler(r)]);
+    items.push(["Delete", () => remove(r, li), "danger"]);
+    const close = (refocus = true) => {
+      menu.remove(); li.classList.remove("menu-open"); dots.setAttribute("aria-expanded", "false");
+      document.removeEventListener("pointerdown", outside, true);
+      if (reactionMenuClose === close) reactionMenuClose = null;
+      if (refocus && dots.isConnected) dots.focus({ preventScroll: true });
+    };
+    const outside = (e) => { if (!menu.contains(e.target) && !dots.contains(e.target)) close(false); };
+    const menu = el("div", { class: "rx-menu", role: "menu", "aria-label": "Note options", onkeydown: (e) => {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          const btns = [...menu.querySelectorAll("button")];
+          btns[(btns.indexOf(document.activeElement) + (e.key === "ArrowDown" ? 1 : btns.length - 1)) % btns.length].focus();
+        }
+      } },
+      ...items.map(([name, run, cls]) => el("button", { role: "menuitem", type: "button", class: cls || null, text: name, onclick: () => { close(false); run(); } })));
+    li.append(menu);
+    li.classList.add("menu-open");
+    dots.setAttribute("aria-expanded", "true");
+    document.addEventListener("pointerdown", outside, true);
+    reactionMenuClose = close;
+    if (menu.getBoundingClientRect().bottom > innerHeight - 8) menu.classList.add("up"); // not off the bottom of the screen
+    requestAnimationFrame(() => menu.classList.add("open"));
+    menu.querySelector("button").focus({ preventScroll: true });
+  }
+
+  function editCard(r) {
+    const area = el("textarea", { class: "rx-edit-area", rows: 4, maxlength: REACTION_MAX, "aria-label": "Edit your note", "data-key": "rx-edit" });
+    area.value = reactionEdit.text;
+    const save = el("button", { class: "mt-btn pri rx-edit-btn", type: "submit", text: "Save", disabled: !area.value.trim() });
+    const cancel = el("button", { class: "mt-btn quiet rx-edit-btn", type: "button", text: "Cancel", onclick: () => { reactionEdit = null; draw(); } });
+    const f = el("form", { class: "rx-edit", onsubmit: (e) => { e.preventDefault(); saveEdit(r); } }, area, el("div", { class: "rx-edit-actions" }, cancel, save));
+    area.addEventListener("input", () => { reactionEdit.text = area.value; save.disabled = !area.value.trim(); });
+    area.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); reactionEdit = null; draw(); }
+      else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); f.requestSubmit(); }
+    });
+    requestAnimationFrame(() => { if (area.isConnected) { area.focus({ preventScroll: true }); area.setSelectionRange(area.value.length, area.value.length); } });
+    return el("div", { class: `rx-note-card editing ${tintOf(r)}` }, f);
   }
 
   function draw() {
@@ -2194,8 +2285,8 @@ function reactionBoard(m, i, list) {
     const loading = board === undefined;
     section.setAttribute("aria-busy", String(loading));
     const open = !!board?.open && !past && i === at;
-    sub.textContent = open ? `Short thoughts on ${range.toLowerCase()}. Anything that gives something away is a spoiler. The real talking is at the meeting.`
-      : `How ${range.toLowerCase()} felt.`;
+    sub.textContent = open ? "Short thoughts on this stretch. Mark anything that gives something away as a spoiler. The real talking is at the meeting." : "";
+    sub.hidden = !open;
     form.hidden = !open;
     note.textContent = !loading && !board.list.some((r) => !r.gone) ? (open ? "Nothing yet. Be the first." : "No reactions this time.") : "";
     note.hidden = !note.textContent;
@@ -2244,13 +2335,24 @@ function reactionBoard(m, i, list) {
       return;
     }
     mine.id = data.id; mine.at = data.at; mine.pending = false;
-    if (flagged) reactionShown.add(data.id); // you can read what you wrote
+    if (flagged) reactionShown.add(data.id);
     if (here) here.list = here.list.filter((r) => r === mine || r.id !== data.id);
+    reactionDraw.get(m.id)?.(); // the note now has its menu
   }
   form.addEventListener("submit", submit);
 
+  async function saveEdit(r) {
+    const text = (reactionEdit?.text || "").trim();
+    reactionEdit = null;
+    if (!text || text === r.text) { draw(); return; }
+    const was = r.text;
+    r.text = text;
+    draw();
+    const { error } = await db.rpc("edit_reaction", { p_id: r.id, p_text: text });
+    if (error) { r.text = was; toast("Couldn't save that. Try again."); reactionDraw.get(m.id)?.(); }
+  }
+
   async function toggleSpoiler(r) {
-    if (r.pending) return;
     const next = !r.spoiler;
     r.spoiler = next;
     reactionShown.delete(r.id);
@@ -2262,7 +2364,7 @@ function reactionBoard(m, i, list) {
 
   async function remove(r, li) {
     const board = reactionBoards.get(m.id);
-    if (!board || r.pending) return;
+    if (!board) return;
     li.classList.add("leaving");
     r.gone = true;
     setTimeout(() => { board.list = board.list.filter((x) => x !== r); reactionDraw.get(m.id)?.(); }, reduceMotion.matches ? 0 : 160);
@@ -2341,6 +2443,7 @@ function renderMeeting() {
   meetingBody.replaceChildren(top(change), bookLine, meetTabs(list, sel, plan), page);
   meetSwipe(page, sel);
   restoreFocus(focusKey);
+  holdSwitch();
 }
 function restoreFocus(key) {
   if (key) meetingBody.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
