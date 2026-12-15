@@ -5357,7 +5357,7 @@ const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   return false;
 });
 const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", organiser: "Organiser" };
-const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", invite: "menu", crop: "settings", admin: "profile" };
+const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", crop: "settings", admin: "profile" };
 let clubTab = "profile";
 let crop = null; // the photo being framed in Club settings, see openCrop
 let clubMembers = [];
@@ -5369,7 +5369,7 @@ function setClubTab(tab) {
   if (tab !== "crop" && crop) { crop.done(); crop = null; }
   clubTab = tab;
   byId("club-title").textContent = {
-    profile: "Profile", admin: "Admin", menu: state.club?.name || "", members: "Members", history: "History", settings: "Club settings", invite: "Invite",
+    profile: "Profile", admin: "Admin", menu: state.club?.name || "", members: "Invite and members", history: "History", settings: "Club settings",
     crop: crop?.key === "badge" ? "Badge photo" : "Banner photo",
   }[tab];
   byId("club-back").hidden = !TAB_PARENT[tab];
@@ -5403,7 +5403,7 @@ function goTo(tab) {
   if (tab === "members" || tab === "history") {
     byId("club-body").replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
     (tab === "members" ? loadMembers() : loadHistory());
-  } else if (tab === "invite") renderInvite();
+  }
   else if (tab === "admin") renderAdmin();
   else if (tab === "settings") { clubDraft = null; settingsPane = "details"; renderSettings(); }
   byId("club-back").focus({ preventScroll: true });
@@ -5585,8 +5585,7 @@ function renderClubMenu() {
   byId("club-body").replaceChildren(...[
     el("div", { class: "club-navs" },
       navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); openResults(); }),
-      navRow("invite", "Invite", ICONS.link),
-      navRow("members", "Members", ICONS.person),
+      navRow("members", "Invite and members", ICONS.person),
       ...(isOrganiser() ? [navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
     el("div", { class: "member-field club-name-field" },
       el("label", { class: "member-label", for: "profile-name", text: "Your name here" }),
@@ -6170,16 +6169,13 @@ byId("force-pin-form").addEventListener("submit", async (e) => {
   toast("New PIN saved");
 });
 
-/* Invite: a link anyone in the club can share */
+/* Invite: a link anyone in the club can share. It sits at the top of Members. */
 
 let inviteArmed = false;
-async function renderInvite() {
-  const body = byId("club-body");
-  body.replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
-  const { data: code, error } = await db.rpc("club_invite", { p_club: clubId() });
-  if (clubTab !== "invite") return;
-  if (error || !code) { body.replaceChildren(el("p", { class: "rank-note", text: "Couldn't load the invite." })); return; }
-  const url = `${location.origin}${location.pathname}?join=${code}`;
+let inviteCode = null;
+function inviteBlock() {
+  if (!inviteCode) return [];
+  const url = `${location.origin}${location.pathname}?join=${inviteCode}`;
   const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
   const copy = el("button", { class: "btn btn-primary", type: "button", "data-key": "invite-copy", onclick: async () => {
     try { await navigator.clipboard.writeText(url); say(msg, "Copied"); } catch { say(msg, "Couldn't copy. Select the link and copy it.", true); }
@@ -6188,23 +6184,25 @@ async function renderInvite() {
     navigator.share({ title: state.club.name, url }).catch(() => {});
   } }, "Share") : null;
   const renew = isOrganiser() ? el("button", { class: "btn btn-quiet btn-sm" + (inviteArmed ? " sheet-remove armed" : ""), type: "button", "data-key": "invite-renew", onclick: async () => {
-    if (!inviteArmed) { inviteArmed = true; renderInvite(); return; }
+    if (!inviteArmed) { inviteArmed = true; renderMembers(); return; }
     inviteArmed = false;
-    const { error: err } = await db.rpc("renew_invite", { p_club: clubId() });
-    if (err) { toast("Couldn't make a new link. Try again."); return; }
-    await renderInvite();
+    const { data, error: err } = await db.rpc("renew_invite", { p_club: clubId() });
+    if (err) { toast("Couldn't make a new link. Try again."); renderMembers(); return; }
+    const fresh = await db.rpc("club_invite", { p_club: clubId() });
+    if (clubTab !== "members") return;
+    inviteCode = fresh.data || inviteCode;
+    renderMembers();
     say(byId("club-body").querySelector(".profile-msg"), "New link made. The old one stopped working.");
   } }, inviteArmed ? "The old link stops working. New link?" : "New link") : null;
-  body.replaceChildren(...[
+  return [
     el("div", { class: "member-field" },
-      el("label", { class: "member-label", for: "invite-link", text: "Link" }),
+      el("label", { class: "member-label", for: "invite-link", text: "Invite link" }),
       el("input", { id: "invite-link", class: "invite-link", readonly: true, value: url, onfocus: (e) => e.target.select() }),
       el("div", { class: "invite-actions" }, copy, share), msg),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "Code" }),
-      el("p", { class: "invite-code", text: code })),
-    renew ? el("div", { class: "club-foot" }, renew) : null,
-  ].filter(Boolean));
+      el("div", { class: "invite-code-row" }, el("p", { class: "invite-code", text: inviteCode }), renew)),
+  ];
 }
 
 /* Club settings, for people who manage the club: a Details pane (name, about, colour, badge, banner) and a Rules pane. One draft, one Save. */
@@ -6352,8 +6350,8 @@ function renderSettings() {
   about.addEventListener("input", () => { d.description = about.value; sync(); });
 
   const detailsOnly = settingsPane === "details";
-  const panes = el("div", { class: "seg rule-seg pane-seg", role: "group", style: "--n: 2" }, ...[["details", "Details"], ["rules", "Rules"]].map(([v, label]) =>
-    el("button", { type: "button", "aria-pressed": String(settingsPane === v), "data-key": `pane-${v}`,
+  const panes = el("div", { class: "pane-tabs", role: "tablist" }, ...[["details", "Details"], ["rules", "Rules"]].map(([v, label]) =>
+    el("button", { type: "button", role: "tab", "aria-selected": String(settingsPane === v), "data-key": `pane-${v}`,
       onclick: () => { settingsPane = v; renderSettings(); byId("club-body").querySelector(`[data-key="pane-${v}"]`)?.focus({ preventScroll: true }); } }, label)));
   const details = [
     preview,
@@ -6645,14 +6643,16 @@ function renderCrop() {
 // People who forgot their PIN and asked: an organiser says whether it's really them.
 let pinRequests = [];
 async function loadMembers() {
-  const [{ data, error }, asked] = await Promise.all([
+  const [{ data, error }, asked, invite] = await Promise.all([
     db.rpc("list_members", { p_club: clubId() }),
     isOrganiser() ? db.rpc("list_pin_requests", { p_club: clubId() }) : Promise.resolve({ data: [] }),
+    db.rpc("club_invite", { p_club: clubId() }),
   ]);
   if (clubTab !== "members") return;
   if (error) { byId("club-body").replaceChildren(el("p", { class: "rank-note", text: "Couldn't load the members." })); return; }
   clubMembers = data || [];
   pinRequests = asked.data || [];
+  inviteCode = invite.error ? null : invite.data || null;
   renderMembers();
 }
 
@@ -6667,6 +6667,7 @@ async function decidePinRequest(r, confirm) {
 
 function renderMembers() {
   byId("club-body").replaceChildren(...[
+    ...inviteBlock(),
     pinRequests.length ? el("div", { class: "pin-requests" },
       el("h3", { class: "rank-pool-title", text: "Forgot their PIN" }),
       ...pinRequests.map((r) => el("div", { class: "pin-request" },
@@ -6674,6 +6675,7 @@ function renderMembers() {
         el("div", { class: "pin-request-actions" },
           el("button", { class: "btn btn-quiet", type: "button", "data-key": `pin-no-${r.id}`, onclick: () => decidePinRequest(r, false) }, "Not them"),
           el("button", { class: "btn btn-primary", type: "button", "data-key": `pin-yes-${r.id}`, onclick: () => decidePinRequest(r, true) }, "It's them"))))) : null,
+    el("h3", { class: "settings-heading members-heading", text: `Members · ${clubMembers.length}` }),
     membersList()].filter(Boolean));
 }
 
