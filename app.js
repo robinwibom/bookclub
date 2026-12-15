@@ -1591,15 +1591,21 @@ const rsvpCounts = (m) => [m.going > 0 ? `${m.going} coming` : null,
 // The names behind the counts, for club members: loaded the first time they are wanted and kept for the
 // visit. Says null while loading and false when the database can't tell (before its function exists).
 const rsvpNames = new Map(); // meeting id -> [{ name, going, mine }]
+const rsvpAsked = new Map(); // meeting id -> the request that may fill rsvpNames
 function ensureRsvpNames(m, done) {
   if (rsvpNames.has(m.id)) return rsvpNames.get(m.id);
   rsvpNames.set(m.id, null);
+  const asked = {};
+  rsvpAsked.set(m.id, asked);
   db.rpc("session_rsvp_names", { p_session: m.id }).then(({ data, error }) => {
+    // An answer changed meanwhile: this list is out of date and a newer one is coming.
+    if (rsvpAsked.get(m.id) !== asked) return;
     rsvpNames.set(m.id, error ? false : data || []);
     done();
   });
   return null;
 }
+function forgetRsvpNames(m) { rsvpNames.delete(m.id); rsvpAsked.delete(m.id); }
 
 // What each meeting's Can you come? is showing: whether the person is changing their answer, and whether
 // the names are open. Kept apart from the row so a live update that redraws the screen doesn't close them.
@@ -1618,8 +1624,6 @@ function rsvpRow(m) {
   const pick = (going) => {
     if (m.rsvp === going) { ui.changing = false; draw(true, "rsvp-change"); return; }
     ui.changing = false;
-    // The names are out of date the moment an answer changes.
-    rsvpNames.delete(m.id);
     answerRsvp(m, going, () => draw(true, "rsvp-change"));
   };
   const buttons = () => el("div", { class: "rsvp-btns" }, ...choices.map(([going, label]) => el("button", {
@@ -1627,15 +1631,40 @@ function rsvpRow(m) {
     "aria-pressed": String(m.rsvp === going), onclick: () => pick(going),
   })));
 
+  // Faces for the pile and the list: the person's initials, "You" for yourself.
+  const face = (p, cls = "") => el("span", { class: "rsvp-face " + cls, "aria-hidden": "true", text: initials(p.name) });
+  const names = () => ensureRsvpNames(m, () => { if (box.isConnected) draw(false); });
+
+  // The summary row: a pile of the faces going, and the counts. It opens the names.
+  const pile = () => {
+    const list = names();
+    const going = Array.isArray(list) ? list.filter((p) => p.going) : null;
+    const shown = going ? going.slice(0, 4) : Array.from({ length: Math.min(m.going, 4) }, () => null);
+    const more = (going ? going.length : m.going) - shown.length;
+    const counts = [m.going > 0 ? `${m.going} coming` : "No one coming yet",
+      m.cant > 0 ? `${m.cant} ${daysUntil(m.meets_at) === 0 ? "couldn't" : "can't"} make it` : null];
+    return el("button", { class: "rsvp-pile", type: "button", "data-key": "rsvp-who", "aria-expanded": String(ui.who),
+      "aria-label": `${rsvpCounts(m) || "No one else has said yet"}. ${ui.who ? "Hide" : "Show"} who`,
+      onclick: () => { ui.who = !ui.who; draw(true, "rsvp-who"); } },
+      el("span", { class: "rsvp-pile-main" },
+        el("span", { class: "rsvp-faces", "aria-hidden": "true" },
+          ...shown.map((p) => (p ? face(p) : el("span", { class: "rsvp-face ghost" }))),
+          more > 0 ? el("span", { class: "rsvp-more", text: `+${more}` }) : null),
+        el("span", { class: "rsvp-pile-text" }, el("b", { text: counts[0] }), counts[1] ? el("small", { text: counts[1] }) : null)),
+      svgIcon("M6 3.5L10.5 8 6 12.5", 18, 1.8, "rsvp-chev"));
+  };
+
+  // The names behind the counts, as faces: who is going, then who can't.
   const people = () => {
-    const list = ensureRsvpNames(m, () => { if (box.isConnected) draw(false); });
+    const list = names();
     if (list === null) return el("p", { class: "rsvp-loading", text: "Loading…" });
     if (list === false) return el("p", { class: "rsvp-loading", text: "Couldn't load the names." });
-    const group = (label, rows) => rows.length ? el("div", { class: "rsvp-group" },
+    const group = (label, rows, cls) => rows.length ? el("div", { class: "rsvp-group" },
       el("p", { class: "rsvp-group-label", text: `${label} · ${rows.length}` }),
-      el("p", { class: "rsvp-group-names", text: rows.map((p) => (p.mine ? "You" : p.name)).join(", ") })) : null;
+      el("ul", { class: "rsvp-grid" }, ...rows.map((p) => el("li", { class: "rsvp-person " + cls },
+        face(p, cls), el("span", { text: p.mine ? "You" : firstName(p.name) }))))) : null;
     const going = list.filter((p) => p.going), no = list.filter((p) => !p.going);
-    return going.length || no.length ? el("div", { class: "rsvp-people" }, group("Going", going), group(cant, no))
+    return going.length || no.length ? el("div", { class: "rsvp-people" }, group("Going", going, ""), group(cant, no, "no"))
       : el("p", { class: "rsvp-loading", text: "No one has said yet." });
   };
 
@@ -1643,14 +1672,11 @@ function rsvpRow(m) {
     if (m.rsvp == null || ui.changing) {
       return [el("p", { class: "rsvp-label", text: "Can you come?" }), buttons()];
     }
-    const counts = rsvpCounts(m);
-    const toggle = el("button", { class: "rsvp-whobtn", type: "button", "data-key": "rsvp-who", "aria-expanded": String(ui.who),
-      onclick: () => { ui.who = !ui.who; draw(true, "rsvp-who"); } }, ui.who ? "Hide who" : "See who");
     return [
       el("div", { class: "rsvp-answer" },
         el("p", { class: "rsvp-said", "aria-live": "polite", text: m.rsvp ? "You're going" : "You can't make it" }),
         mtButton("Change", { cls: "quiet rsvp-change", key: "rsvp-change", onclick: () => { ui.changing = true; draw(true, "rsvp-yes"); } })),
-      el("div", { class: "rsvp-summary" }, el("p", { class: "rsvp-counts", text: counts || "No one else has said yet." }), toggle),
+      pile(),
       ui.who ? people() : null,
     ];
   }
@@ -1684,9 +1710,12 @@ async function answerRsvp(m, next, sync) {
     const list = state.meetings;
     if (list[nextMeetingIndex()] === m) document.querySelectorAll(".meet-strip-sub").forEach((n) => { n.textContent = meetStripSub(m, list.indexOf(m), list); });
   };
+  // The names are out of date the moment an answer changes, and again once it is saved.
+  forgetRsvpNames(m);
   apply(prev, next);
   const { error } = await db.rpc("set_rsvp", { p_session: m.id, p_going: next });
-  if (error && m.rsvp === next) { rsvpNames.delete(m.id); apply(next, prev); toast("Couldn't save that. Try again."); }
+  forgetRsvpNames(m);
+  if (error && m.rsvp === next) { apply(next, prev); toast("Couldn't save that. Try again."); } else sync();
 }
 
 

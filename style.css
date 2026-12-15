@@ -1975,19 +1975,37 @@ html.theme-fade::view-transition-new(root) {
 .rsvp-answer { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
 .rsvp-said { margin: 0; font-size: 18px; font-weight: 600; color: var(--m-head); }
 .rsvp-change { flex: none; }
-.rsvp-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.mt-rsvp .rsvp-summary .rsvp-counts { min-height: 0; }
-.rsvp-whobtn {
-  flex: none; min-height: 44px; margin: 0 -8px 0 0; padding: 0 8px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
-  color: var(--m-ink-2); background: none; border: 0; border-radius: 8px; text-decoration: underline; text-underline-offset: 3px;
-  transition: color 150ms ease;
+/* The pile: the faces going, the counts, and a chevron that opens the names. */
+.rsvp-pile {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px;
+  font: inherit; text-align: left; cursor: pointer; color: var(--m-ink); background: var(--m-card); border: 0; border-radius: 14px;
+  box-shadow: var(--shadow-xs); transition: transform 160ms var(--ease-out);
 }
-.rsvp-whobtn:focus-visible { outline: 2px solid var(--m-gold); outline-offset: 0; }
-@media (hover: hover) and (pointer: fine) { .rsvp-whobtn:hover { color: var(--m-head); } }
-.rsvp-people { display: flex; flex-direction: column; gap: 14px; padding: 4px 0 4px; }
+.rsvp-pile:active { transform: scale(0.99); }
+.rsvp-pile:focus-visible { outline: 2px solid var(--m-gold); outline-offset: 2px; }
+.rsvp-pile-main { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.rsvp-faces { display: flex; align-items: center; min-height: 32px; }
+.rsvp-face {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; margin-left: -8px; border-radius: 50%;
+  background: var(--m-soft); color: var(--m-head); font: 600 13px var(--sans); box-shadow: 0 0 0 2px var(--m-card);
+}
+.rsvp-face:first-child { margin-left: 0; }
+.rsvp-face.ghost { opacity: 0.6; }
+.rsvp-more { margin-left: -8px; display: inline-grid; place-items: center; height: 32px; padding: 0 9px; border-radius: 16px; background: var(--m-soft); font: 600 12px var(--sans); color: var(--m-ink-2); box-shadow: 0 0 0 2px var(--m-card); }
+.rsvp-pile-text { display: flex; flex-direction: column; min-width: 0; }
+.rsvp-pile-text b { font-size: 15px; font-weight: 600; color: var(--m-head); }
+.rsvp-pile-text small { font-size: 13px; color: var(--m-ink-3); }
+.rsvp-chev { flex: none; color: var(--m-ink-3); transition: transform 200ms var(--ease-out); }
+.rsvp-pile[aria-expanded="true"] .rsvp-chev { transform: rotate(90deg); }
+.rsvp-people { display: flex; flex-direction: column; gap: 18px; padding: 8px 0 4px; }
 .rsvp-group-label { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--m-ink-3); }
-.rsvp-group-names { margin: 4px 0 0; color: var(--m-ink); overflow-wrap: anywhere; }
+.rsvp-grid { display: flex; flex-wrap: wrap; gap: 14px 10px; margin: 12px 0 0; padding: 0; list-style: none; }
+.rsvp-person { width: 56px; display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 12px; color: var(--m-ink-2); }
+.rsvp-person > span:last-child { max-width: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rsvp-person .rsvp-face { width: 44px; height: 44px; margin: 0; font-size: 15px; box-shadow: none; }
+.rsvp-person .rsvp-face.no { background: transparent; border: 1px dashed var(--m-edge-2); color: var(--m-ink-3); }
 .rsvp-loading { margin: 0; font-size: 14px; color: var(--m-ink-3); }
+@media (prefers-reduced-motion: reduce) { .rsvp-pile, .rsvp-chev { transition: none; } .rsvp-pile:active { transform: none; } }
 
 /* After the last meeting, a moderator gets the next one ready to plan. */
 .mt-offer { padding: 12px 16px 0; }
