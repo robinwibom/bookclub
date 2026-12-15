@@ -1462,10 +1462,18 @@ function fitSheetMeta() {
   for (const head of sheetEl.querySelectorAll(".sheet-head")) {
     head.classList.remove("tight");
     if (!over(head)) continue;
-    const parts = [...head.querySelectorAll(".sheet-meta > [data-extra]")];
-    if (parts.length) {
+    const meta = head.querySelector(".sheet-meta");
+    const parts = [...meta.querySelectorAll(":scope > [data-extra]")];
+    parts.forEach((p) => p.remove());
+    // Fill the space beside the cover first; only what no longer fits goes below it.
+    let fits = true; const rest = [];
+    for (const p of parts) {
+      if (fits) { meta.append(p); if (over(head)) { p.remove(); fits = false; } }
+      if (!fits) rest.push(p);
+    }
+    if (rest.length) {
       const row = el("div", { class: "sheet-extras" });
-      row.append(...parts);
+      row.append(...rest);
       head.after(row);
     }
     if (over(head)) head.classList.add("tight");
