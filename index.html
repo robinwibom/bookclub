@@ -18,13 +18,13 @@
     // the code has asked the database which club it is, so the page doesn't start blank.
     if (/[?&]club=/.test(location.search)) document.documentElement.classList.add("club-link");
   </script>
-  <link rel="modulepreload" href="app.js?v=20261214-2100">
+  <link rel="modulepreload" href="app.js?v=20261215-0640">
   <link rel="modulepreload" href="vendor/supabase.js?v=2.120.0">
   <link rel="modulepreload" href="config.js">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261214-2100">
+  <link rel="stylesheet" href="style.css?v=20261215-0640">
 </head>
 <body>
   <!-- Your clubs: every club you're in, then a way to start or join one. -->
@@ -117,6 +117,9 @@
             </div>
           </div>
         </div>
+        <label id="pitch-field" class="pitch-field"><span>Pitch <span class="optional">(optional)</span></span>
+          <textarea id="f-pitch" name="pitch" maxlength="300" rows="2" placeholder="Why should the club read this next?"></textarea>
+        </label>
         <div class="form-actions">
           <button id="cancel-form" class="btn btn-quiet" type="button">Cancel</button>
           <button id="save-form" class="btn btn-primary" type="submit" disabled>Suggest</button>
@@ -178,6 +181,17 @@
             <p class="pitch"><span class="sk">A short pitch for the group about why this one is worth reading next month</span></p>
           </div>
         </article>
+      </div>
+    </section>
+
+    <section id="past-section" class="section past-section" aria-labelledby="past-title" hidden>
+      <div class="section-head">
+        <h2 id="past-title" class="section-title">Past suggestions <span id="past-count" class="section-count">0</span></h2>
+        <div class="section-tools"><button id="past-toggle" class="btn btn-quiet btn-sm" type="button" aria-expanded="false" aria-controls="past">Show</button></div>
+      </div>
+      <div id="past" class="past-list" hidden>
+        <p id="past-note" class="past-note">Suggestions from earlier rounds.</p>
+        <div id="past-grid" class="past-grid"></div>
       </div>
     </section>
 
@@ -346,6 +360,7 @@
       <h2 id="picker-title">Choose the next book</h2>
       <div id="picker-list" class="picker-list" role="radiogroup" aria-labelledby="picker-title"></div>
       <span id="picker-error" class="field-error" hidden>Pick a book first.</span>
+      <p class="picker-note">The other suggestions move to Past suggestions, where anyone can bring one back. Everyone’s top 3 is cleared.</p>
       <div class="confirm-actions">
         <button value="cancel" class="btn btn-quiet" type="submit" formnovalidate>Cancel</button>
         <button id="picker-ok" value="ok" class="btn btn-primary" type="submit">Start reading</button>
@@ -380,6 +395,6 @@
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261214-2100"></script>
+  <script type="module" src="app.js?v=20261215-0640"></script>
 </body>
 </html>

@@ -213,7 +213,7 @@ async function load() {
   const club = clubId();
   const [booksRes, marksRes, whoRes, ranksRes, scoresRes, ratingsRes] = await Promise.all([
     db.from("books")
-      .select("id,title,author,pages,description,link,cover_url,cover_color,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url")
+      .select("id,title,author,pages,description,pitch,link,cover_url,cover_color,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url")
       .eq("club_id", club)
       .is("deleted_at", null)
       .order("created_at", { ascending: true }),
@@ -321,6 +321,10 @@ document.addEventListener("visibilitychange", () => {
 /* ---------- derived ---------- */
 
 const suggestions = () => state.books.filter((b) => b.status === "suggested");
+// Suggestions of earlier rounds: starting a book moves the others here. Anyone can bring one back.
+const pastSuggestions = () => state.books
+  .filter((b) => b.status === "past")
+  .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
 const current = () => state.books.find((b) => b.status === "reading") || null;
 const finished = () => state.books
   .filter((b) => b.status === "read")
@@ -424,6 +428,7 @@ function render() {
   placeNodes($("shelf"), done.map((b) => (state.formOpen && state.editingId === b.id ? formCard : readTile(b))));
 
   if (focusKey) document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+  renderPast();
   if (!fromSkeleton) for (const c of containers) animateNodes(c, before, rankOf);
   prevCounts = rankOf;
   firstPaint = false;
@@ -672,7 +677,8 @@ function card(book, rank, readCount) {
     el("div", { class: "book-body" },
       el("h3", { class: "fit-title", text: book.title }),
       authorLine(book),
-      book.description ? el("p", { class: "pitch", text: book.description }) : null,
+      // The suggester's pitch says why to pick it, so it stands in for the blurb while the book is a suggestion.
+      book.pitch ? pitchNote(book) : book.description ? el("p", { class: "pitch", text: book.description }) : null,
     ),
     rankBtn,
     swipeMark(),
@@ -680,6 +686,9 @@ function card(book, rank, readCount) {
   cardGestures(node, book);
   return node;
 }
+
+// Why the suggester thinks the club should read it. Shown only while the book is a suggestion.
+const pitchNote = (book) => el("div", { class: "pitch-note" }, el("span", { class: "pitch-label", text: "Pitch" }), el("p", { class: "pitch-text", text: book.pitch }));
 
 const readByText = (n) => `Read by ${n} ${n === 1 ? "person" : "people"}`;
 
@@ -984,7 +993,7 @@ function renderSheet() {
   // Your private status, as matching buttons: filled with a check when on,
   // outlined when off. "I've read it" toggles. The top 3 button leads to the
   // Top 3 screen, where the list is arranged and books are taken out.
-  const actions = state.canWrite
+  const actions = book.status === "past" ? pastActions(book, !!mySuggestion()) : state.canWrite
     ? el("div", { class: "sheet-actions" },
         isMine(book) ? el("div", { class: "sheet-btn sheet-own" }, "Your suggestion") : el("button", {
           class: "sheet-btn sheet-star" + (rank ? " on" : ""), type: "button", "data-key": "sheet-rank",
@@ -1002,7 +1011,7 @@ function renderSheet() {
 
   // Edit and Remove are rare, so they wait behind the corner menu: your own
   // suggestion, or any for a moderator. Remove asks twice.
-  const more = canEdit(book)
+  const more = canEdit(book) && book.status !== "past"
     ? moreMenu([
         { key: "sheet-edit", label: "Edit", onclick: () => { const b = book; sheetMenuOpen = false; closeSheet(); setTimeout(() => openForm(b), reduceMotion.matches ? 0 : 230); } },
         { key: "sheet-remove", label: sheetArmedRemove ? "Remove?" : "Remove", danger: true, armed: sheetArmedRemove,
@@ -1031,6 +1040,9 @@ function renderSheet() {
         hardcoverNode(book, "more"),
       ),
     ),
+    book.pitch && book.status === "suggested"
+      ? el("section", { class: "sheet-pitch", "aria-label": "Pitch" }, el("h3", { text: "Pitch" }), el("p", { text: book.pitch }))
+      : null,
     aboutBook(book, { lines: 4 }),
     actions,
   ].filter(Boolean));
@@ -1086,7 +1098,7 @@ function fitBrowseHeight() {
   if (browseNav.hidden) return;
   const keep = state.sheetId;
   let tallest = 0;
-  for (const id of boardOrder()) {
+  for (const id of browseOrder()) {
     state.sheetId = id;
     renderSheet();
     tallest = Math.max(tallest, sheetEl.offsetHeight);
@@ -1195,8 +1207,14 @@ function boardOrder() {
   return [...$("board").children].map((n) => n.dataset.id).filter((id) => open.has(id));
 }
 
+// What the sheet flips through: the suggestions in the board's order, or the past suggestions in the grid's.
+function browseOrder() {
+  const book = state.books.find((b) => b.id === state.sheetId);
+  return book?.status === "past" ? pastSuggestions().map((b) => b.id) : boardOrder();
+}
+
 function syncBrowse(book) {
-  const order = book.status === "suggested" && !state.sheetSolo ? boardOrder() : [];
+  const order = (book.status === "suggested" || book.status === "past") && !state.sheetSolo ? browseOrder() : [];
   const i = order.indexOf(book.id);
   browseNav.hidden = i < 0 || order.length < 2;
   sheetEl.classList.toggle("browsing", !browseNav.hidden);
@@ -1301,7 +1319,7 @@ function resizeSheet(change) {
 
 function browseTo(dir, fromX = 0) {
   if (!canBrowse()) return false;
-  const order = boardOrder();
+  const order = browseOrder();
   const next = order[order.indexOf(state.sheetId) + dir];
   if (!next) return false;
   return slideSheetContent(dir, () => {
@@ -1347,7 +1365,7 @@ function browseKey(e, dir) {
       for (const a of body.getAnimations()) a.finish();
     }
     // Follows the finger, but less so where there's nothing to flip to.
-    const order = boardOrder();
+    const order = browseOrder();
     const edge = !order[order.indexOf(state.sheetId) + (dx < 0 ? 1 : -1)];
     drag.dx = edge ? Math.sign(dx) * Math.sqrt(Math.abs(dx)) * 3 : dx * 0.6;
     body.style.transform = `translateX(${drag.dx}px)`;
@@ -3011,6 +3029,77 @@ function chooseCard() {
   );
 }
 
+/* ---------- past suggestions ---------- */
+
+// Starting a book moves the other suggestions here (`supabase/2026-12-14-past-suggestions.sql`).
+// Anyone can bring one back: it becomes their own suggestion again, so it needs a free one.
+let pastOpen = false;
+let pastSig = "";
+function renderPast() {
+  const list = pastSuggestions();
+  $("past-section").hidden = list.length === 0;
+  if (!list.length) { pastSig = ""; return; }
+  $("past-count").textContent = String(list.length);
+  const toggle = $("past-toggle");
+  toggle.textContent = pastOpen ? "Hide" : "Show";
+  toggle.setAttribute("aria-expanded", String(pastOpen));
+  $("past").hidden = !pastOpen;
+  // The covers are only rebuilt when one changed, so a redraw for another reason doesn't blink them.
+  const sig = JSON.stringify(list.map((b) => [b.id, b.title, b.cover_url]));
+  if (sig === pastSig) return;
+  pastSig = sig;
+  $("past-grid").replaceChildren(...list.map((book) => el("button", {
+    class: "past-cover", type: "button", "data-id": book.id, "data-key": `open-${book.id}`,
+    "aria-label": book.title, "aria-haspopup": "dialog",
+    onclick: () => openSheet(book.id),
+  }, coverNode(book.cover_url, book.title, "cover cover-md", `past-${book.id}`))));
+}
+
+// What the book's sheet offers for a past suggestion. Bring back is open to any member; Remove only to
+// whoever suggested it first and to moderators and organisers.
+function pastActions(book, taken) {
+  if (!state.canWrite && !canEdit(book)) return null;
+  return el("div", { class: "sheet-actions past-sheet-actions" },
+    taken && state.canWrite ? el("p", { class: "past-taken", text: "You've already suggested a book. Remove it to bring this one back." }) : null,
+    state.canWrite
+      ? el("button", { class: "sheet-btn sheet-bring", type: "button", "data-key": "past-bring", disabled: taken,
+          onclick: () => { closeSheet(); bringBack(book); } }, "Bring back as my suggestion")
+      : null,
+    canEdit(book)
+      ? el("button", { class: "sheet-btn sheet-remove-past", type: "button", "data-key": "past-remove",
+          onclick: () => { closeSheet(); removeBook(book); } }, "Remove")
+      : null);
+}
+
+$("past-toggle").addEventListener("click", () => {
+  pastOpen = !pastOpen;
+  pastSig = "";
+  renderPast();
+  if (pastOpen) $("past").animate?.({ opacity: [0, 1], transform: ["translateY(-4px)", "none"] }, { duration: reduceMotion.matches ? 0 : 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+});
+
+async function bringBack(book) {
+  if (!state.canWrite || book.status !== "past") return;
+  if (mySuggestion()) { toast("You've already suggested a book. Remove it to bring one back."); return; }
+  const snapshot = state.books;
+  // Optimistic: it is yours at once, as the database makes it.
+  state.books = state.books.map((b) => (b.id === book.id ? { ...b, status: "suggested", added_by: state.me, created_at: new Date().toISOString(), pitch: isMine(b) ? b.pitch : null } : b));
+  render();
+  const { error } = await db.rpc("bring_back", { p_book: book.id });
+  if (error) {
+    state.books = snapshot;
+    render();
+    const msg = String(error.message);
+    toast(msg.includes("ALREADY_SUGGESTED") ? "You've already suggested a book. Remove it to bring one back."
+      : msg.includes("NOT_PAST") ? "That book isn't in the past suggestions anymore."
+      : "Couldn't bring the book back. Try again.");
+    scheduleReload();
+    return;
+  }
+  toast(`“${book.title}” is a suggestion again.`);
+  scheduleReload();
+}
+
 function readTile(book) {
   const club = state.scores.get(book.id);
   const mine = state.myRatings.get(book.id);
@@ -3523,8 +3612,10 @@ async function startReading(book) {
   if (!isModerator() || current()) return;
   const snapshot = { books: state.books, ranking: state.ranking };
   const stamp = new Date().toISOString();
+  // The other suggestions move to Past suggestions.
   state.books = state.books.map((b) =>
-    b.id === book.id ? { ...b, status: "reading", started_at: stamp, finished_at: null } : b);
+    b.id === book.id ? { ...b, status: "reading", started_at: stamp, finished_at: null }
+      : b.status === "suggested" ? { ...b, status: "past" } : b);
   state.ranking = [];
   render();
 
@@ -3540,7 +3631,7 @@ async function startReading(book) {
     scheduleReload();
     return;
   }
-  toast(`Now reading “${book.title}”. Everyone's top 3 is cleared for the next round.`);
+  toast(`Now reading “${book.title}”. The other suggestions moved to Past suggestions.`);
 }
 
 async function finishReading(book, { confirmed: held = false } = {}) {
@@ -3615,6 +3706,7 @@ async function unstartReading(book) {
       meetings
         ? `Its ${meetings === 1 ? "meeting stays" : `${meetings} meetings stay`} saved and come${meetings === 1 ? "s" : ""} back if you start it again.`
         : "Anyone can put it in their top 3 again.",
+      "The suggestions that moved to Past suggestions when it started come back, unless their suggester has put another book forward since.",
       "Top 3 lists cleared when it started stay cleared.",
     ],
     ok: "Move back",
@@ -3645,6 +3737,8 @@ async function moveBack(book, to) {
     return;
   }
   toast(to === "reading" ? `“${book.title}” is back in Reading now.` : `“${book.title}” is back in the suggestions.`);
+  // Moving the book being read back brings its Past suggestions with it; the reload shows them.
+  if (to === "suggested") scheduleReload();
 }
 
 /* ---------- your top 3 ---------- */
@@ -6915,6 +7009,7 @@ function historyText(r) {
     restored: ["put back", book],
     started: ["started reading", book],
     finished: ["finished", book],
+    brought_back: ["brought back", book, "from the past suggestions"],
     moved_back: ["moved", book, d.to === "reading" ? "back to Reading now" : "back to the suggestions"],
     top3: (d.books || []).length ? ["changed their top 3", null, d.books.map((t, i) => `${i + 1}. ${t}`).join(" · ")] : ["emptied their top 3"],
     rated: ["rated", d.score != null ? `${book} ${scoreText(Number(d.score))}` : book],
@@ -7080,6 +7175,7 @@ const form = {
   author: $("f-author"),
   pages: $("f-pages"),
   description: $("f-description"),
+  pitch: $("f-pitch"),
   hcRating: $("f-hc-rating"),
   hcLink: $("f-hc-link"),
   cover: null,
@@ -7219,6 +7315,9 @@ function openForm(book = null, { fromScreen = false } = {}) {
   form.author.value = book?.author || "";
   form.pages.value = book?.pages ? String(book.pages) : "";
   form.description.value = book?.description || "";
+  form.pitch.value = book?.pitch || "";
+  // A pitch belongs to a suggestion: a book being read or already read has none to write.
+  $("pitch-field").hidden = !!book && book.status !== "suggested";
   form.cover = book?.cover_url || null;
   form.coverKey = null;
   form.match = null;
@@ -7311,7 +7410,8 @@ function showMatch() {
   $("cover-match-info").textContent = m.author ? `by ${m.author}` : "";
   const yes = $("cover-match-yes");
   yes.disabled = false;
-  yes.textContent = "Yes, use it";
+  // For a new book a yes is the whole confirmation: it goes straight into the suggestions.
+  yes.textContent = state.editingId ? "Yes, use it" : "Yes, suggest it";
 }
 
 function clearFilled() {
@@ -7381,6 +7481,16 @@ async function useMatch() {
   form.pickedBy = "match";
   showCover(m.author ? `by ${m.author}` : "");
   syncForm();
+  if (state.editingId) return;
+  // "Yes" is the confirmation, so there's no second Suggest to press. Only a missing page count
+  // stops it: the details open on the Pages field instead.
+  if (canSubmit()) {
+    $("cover-match-yes").textContent = "Suggesting…";
+    $("book-form").requestSubmit();
+  } else if (parsePages().missing) {
+    setDetails(true);
+    form.pages.focus({ preventScroll: true });
+  }
 }
 
 // Search once the typing has settled: a pause, or leaving the field.
@@ -7581,7 +7691,8 @@ function sameBook(a, b) {
   return !x || !y || x === y || x.endsWith(y) || y.endsWith(x);
 }
 
-const where = (b) => b.status === "reading" ? "being read" : b.status === "read" ? "on the Read shelf" : "suggested";
+const where = (b) => b.status === "reading" ? "being read" : b.status === "read" ? "on the Read shelf"
+  : b.status === "past" ? "among the past suggestions" : "suggested";
 
 // The book already in this club, if any. Asks the database for the club's books
 // and falls back to the ones on screen if that fails (the insert is still allowed then).
@@ -7625,6 +7736,7 @@ async function saveForm(event) {
     link: link || null,
     cover_url: isCoverUrl(form.cover) ? form.cover : null,
   };
+  if (!editing || editing.status === "suggested") row.pitch = form.pitch.value.trim() || null;
   // A pasted link names the exact Hardcover book, so the rating lookup at Read
   // won't have to search for it. A read book's link is set in its own field.
   if (form.hcUrl && editing?.status !== "read") row.hc_url = form.hcUrl;
@@ -7665,7 +7777,13 @@ async function saveForm(event) {
     if (String(error.message).includes("ALREADY_SUGGESTED")) scheduleReload();
     return;
   }
-  toast(state.editingId ? "Changes saved" : `Suggested “${title}”`);
+  if (state.editingId) toast("Changes saved");
+  // Without a pitch the toast offers one, since Yes suggests the book before there is a chance to write it.
+  else if (!row.pitch) toast(`Suggested “${title}”`, { label: "Add a pitch", run: () => {
+    const mine = state.books.find((b) => b.status === "suggested" && isMine(b) && sameBook(b, { title, author: row.author }));
+    if (mine) openForm(mine);
+  } });
+  else toast(`Suggested “${title}”`);
   closeForm();
   scheduleReload();
 }
