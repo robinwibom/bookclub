@@ -8,6 +8,7 @@
 - **Display name**: what a person is called in one club. Unique within the club, and the person can change it whenever. Not the username.
 - **Role**: four in all. Reader (the default), moderator and organiser are per club. Admin is not per club: only the service owner (Robin) is one, across the whole app.
 - **Organiser**: the top role in one club. Runs the club: members, settings, invite link, history and results. Called admin before ADR 0002.
+- **Founder**: the person who started a club, for as long as they are one of its organisers. Nobody else can remove them or change their role; they step down by leaving. Not a fifth role.
 - **Admin**: the service owner. Resets PINs, renames usernames, deletes accounts and suspends clubs from the Admin screen. Cannot see PINs or anyone's picks and ratings, and is not an organiser of any club.
 - **Forgot PIN request**: a person's request, made with their username, that an organiser of one of their clubs confirms or declines. A confirmed request lets the admin reset the PIN.
 - **Report**: a club member's note to the admin about their club (a photo, its name or content, spam, something else). One open report per person per club; the admin sees counts and notes, never who sent them.
@@ -15,6 +16,8 @@
 - **Temporary PIN**: a random PIN the admin hands over after a reset. The person must choose a new one at the next sign-in.
 - **Badge**: a symbol on the club colour, or a photo outlined in the club colour. With no colour, a symbol sits on plain charcoal and a photo has no outline.
 - **Suggestion**: a book someone put forward for the club to read next. One open suggestion per person per club; another can be suggested once the first is read, started or removed.
+- **Pitch**: an optional note (up to 300 characters) the suggester writes on a suggestion, saying why the club should pick it. Shown on the card and the book's sheet only while the book is a suggestion.
+- **Past suggestions**: the suggestions a club had when a book was started. Starting a book moves the other open suggestions here (`status = 'past'`). Any member can bring one back; it then becomes theirs and counts as their one open suggestion. Moving the book being read back to the suggestions brings its past suggestions back with it, except those whose suggester has since put another book forward.
 - **Banner**: the club's header. Tinted covers (read, then reading, then suggested), the plain colour, or a photo.
 - **Your clubs**: the first screen, listing your clubs.
 - **TBR** (to be read, `tbr_books`): a person's own list of books they want to read. It belongs to the account, not a club, and only its owner can see it. Books come from a search, a pasted Goodreads or Hardcover link, or a club's suggestions. When suggesting a book, Pick from my TBR fills in the Suggest form.
@@ -25,4 +28,6 @@
 - **Tonight's meeting**: on the meeting's day, the screen the Meeting screen's gold button opens. It shows the tasks and the quotes (hidden until a moderator taps Show quotes, and Hide quotes puts them back), Here tonight (the names of who said they're coming) and Couldn't make it (who said they can't).
 - **Book screen**: the full-screen page for the book being read, opened from the book part of the Reading now card. It has the cover, description, the next meeting row, and for moderators Edit and the hold to finish. It and the Meeting screen swap places.
 - **Finish book**: in the plan form, a switch that sets To to the book's last page, for the last meeting. It reads as on whenever To already is the last page. Not the same as the hold to finish on the Book screen, which moves the book to Read; that one also cancels the book's meetings that haven't started, after asking.
+- **Profile page**: what a person shows the people in their clubs, opened by tapping their name in Members: an About line, up to three **favourite books** (each with a few words on why), and **profile links** to their own Hardcover and Goodreads. They add it on their own Profile. It never includes the username, PIN or reading stats.
 - **Reading stats**: the numbers under your photo on Profile: books read, pages, the stars you gave, your top rated book. Only you see them. A book counts only if its club finished it after you joined.
+- **Book card**: the sheet with a book's cover, facts and description. A suggestion's card (opened from the board or from a row of the Top 3 screen) has Add to top 3, I've read it and Add to TBR; with a full top 3, Add to top 3 asks whether to replace number 3. A book outside the open club (a row of your TBR, your top rated book on Profile) opens the same card with only Add to TBR.
