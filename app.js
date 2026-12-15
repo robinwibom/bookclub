@@ -1,6 +1,6 @@
 import { createClient } from "./vendor/supabase.js?v=2.120.0";
 import { CONFIG } from "./config.js";
-import { meetFrom, meetRange as meetRangeText, meetingEvent, icsFile } from "./ics.js?v=20261215-0930";
+import { meetFrom, meetRange as meetRangeText, meetingEvent, icsFile } from "./ics.js?v=20261215-1015";
 
 // How many places a list has, and the other settings a club's organisers choose (Club settings).
 // Clubs saved before the settings existed have none: they read as the old fixed rules.
