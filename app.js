@@ -1,6 +1,6 @@
 import { createClient } from "./vendor/supabase.js?v=2.120.0";
 import { CONFIG } from "./config.js";
-import { meetFrom, meetRange as meetRangeText, meetingEvent, icsFile } from "./ics.js?v=20261215-1115";
+import { meetFrom, meetRange as meetRangeText, meetingEvent, icsFile } from "./ics.js?v=20261215-1130";
 
 // How many places a list has, and the other settings a club's organisers choose (Club settings).
 // Clubs saved before the settings existed have none: they read as the old fixed rules.
@@ -893,6 +893,45 @@ let lastInputWasKey = false;
 addEventListener("keydown", () => { lastInputWasKey = true; }, true);
 addEventListener("pointerdown", () => { lastInputWasKey = false; }, true);
 const focusForKeyboard = (node) => { if (lastInputWasKey) node?.focus({ preventScroll: true }); };
+
+// The on-screen keyboard on phones. Android Chrome and iPhone Safari both leave
+// the page's layout size alone and let the keyboard cover the bottom of it, so a
+// sheet sitting at the bottom, a full-screen page or a centred dialog ends up with
+// its input under the keys. While a text field has focus and the keyboard is up, we
+// hand the CSS the part of the screen that is still visible (--vvt: where it starts,
+// --kb: how much is covered) and it fits the open dialog into that; then the field
+// is scrolled into view inside whatever scrolls it.
+const kbRoot = document.documentElement;
+const kbView = window.visualViewport;
+const EDITABLE = 'input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="button"]):not([type="submit"]), textarea, [contenteditable=""], [contenteditable="true"]';
+let kbBase = innerHeight; // the window's height with no keyboard up
+function syncKeyboard() {
+  if (!kbView) return;
+  const field = document.activeElement?.matches?.(EDITABLE) ? document.activeElement : null;
+  if (!field) { kbBase = Math.max(innerHeight, kbView.height); }
+  // A pinch zoom also shrinks the visual viewport, so it only counts at normal scale.
+  const covered = field && kbView.scale < 1.05 && kbBase - kbView.height > 120;
+  kbRoot.classList.toggle("kb-open", !!covered);
+  kbRoot.style.setProperty("--vvt", covered ? `${Math.round(kbView.offsetTop)}px` : "0px");
+  kbRoot.style.setProperty("--kb", covered ? `${Math.max(0, Math.round(innerHeight - kbView.height - kbView.offsetTop))}px` : "0px");
+  return covered ? field : null;
+}
+let kbScrollTimer = 0;
+function keepFieldInView(delay = 0) {
+  clearTimeout(kbScrollTimer);
+  kbScrollTimer = setTimeout(() => {
+    const field = syncKeyboard();
+    if (field) field.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+  }, delay);
+}
+if (kbView) {
+  kbView.addEventListener("resize", () => keepFieldInView(0));
+  kbView.addEventListener("scroll", syncKeyboard);
+  addEventListener("orientationchange", () => { kbBase = 0; setTimeout(syncKeyboard, 400); });
+  // The keyboard slides up over about 300 ms after focus; look again once it is there.
+  document.addEventListener("focusin", (e) => { if (e.target.matches?.(EDITABLE)) { syncKeyboard(); keepFieldInView(350); } });
+  document.addEventListener("focusout", () => setTimeout(syncKeyboard, 0));
+}
 
 // A bottom sheet on phones and a centred panel on larger screens: the book
 // details, your top 3 and the organiser results all use it. Swipe down, tap
