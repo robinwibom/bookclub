@@ -376,3 +376,195 @@ export async function extrasOf(token: string, slug: string, { covers = true } = 
   ]);
   return { series, genres, covers: covs, missed };
 }
+
+/* ---------- the To be read search: authors, and an author's books ---------- */
+
+// A book as the To be read search and the author page show it. Everything here is for looking at:
+// what gets saved when it is added is only title, author, pages, description, cover and link.
+export type Listed = {
+  title: string;
+  author: string | null;
+  pages: number | null;
+  rating: number | null;
+  genre: string | null;
+  cover_url: string | null;
+  description: string | null;
+  hc_url: string | null;
+};
+
+const oneDecimal = (n: unknown) => (typeof n === "number" && n > 0 && n <= 5 ? Math.round(n * 100) / 100 : null);
+
+// The search index lists genres as plain names, most-tagged first. "Fiction" alone says little.
+function firstGenre(genres: unknown): string | null {
+  if (!Array.isArray(genres)) return null;
+  const names = genres.filter((g): g is string => typeof g === "string" && !!g.trim() && g.length <= 40);
+  return (names.find((g) => g.toLowerCase() !== "fiction") ?? names[0] ?? null);
+}
+
+type BookHit = Hit & { genres?: string[] };
+
+// Books for the words typed, the ones most people have shelved first (Hardcover's own order).
+export async function searchBooks(token: string, q: string, limit = 8): Promise<Listed[]> {
+  const data = await hardcover(token,
+    `query Find($q: String!) { search(query: $q, query_type: "Book", per_page: 15, page: 1) { results } }`, { q });
+  const hits: BookHit[] = (data?.search?.results?.hits ?? []).map((h: { document: BookHit }) => h.document).filter((d: BookHit) => d?.id && d.title);
+  const seen = new Set<string>();
+  const out: Listed[] = [];
+  for (const h of hits) {
+    const key = `${norm(h.title)}|${norm(h.author_names?.[0] ?? "")}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      title: h.title,
+      author: h.author_names?.[0] ?? null,
+      pages: pagesOf(h.pages),
+      rating: oneDecimal(h.rating),
+      genre: firstGenre(h.genres),
+      cover_url: coverOf(h.image?.url),
+      description: plain(h.description),
+      hc_url: bookUrl(h.slug ?? null),
+    });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+export type AuthorCard = {
+  name: string;
+  slug: string;
+  image: string | null;
+  books_count: number | null;
+  top_books: string[];
+};
+
+type AuthorHit = {
+  name?: string; slug?: string; books_count?: number; books?: string[];
+  alternate_names?: string[]; image?: { url?: string };
+};
+
+// Authors whose name holds every word typed ("ishiguro", "kazuo ishig"). Hardcover also matches an
+// author by their book titles, which would put an author card under a title search, so those are dropped.
+export async function searchAuthors(token: string, q: string, limit = 2): Promise<AuthorCard[]> {
+  const words = norm(q).split(" ").filter(Boolean);
+  if (!words.length) return [];
+  const data = await hardcover(token,
+    `query Authors($q: String!) { search(query: $q, query_type: "Author", per_page: 6, page: 1) { results } }`, { q });
+  const hits: AuthorHit[] = (data?.search?.results?.hits ?? []).map((h: { document: AuthorHit }) => h.document);
+  const named = (a: AuthorHit) => {
+    const names = [a.name, ...(a.alternate_names ?? [])].filter((n): n is string => typeof n === "string").map(norm);
+    // Each typed word starts a word of the name, so "ishig" finds "Kazuo Ishiguro".
+    return names.some((n) => { const parts = n.split(" "); return words.every((w) => parts.some((p) => p.startsWith(w))); });
+  };
+  return hits
+    .filter((a) => typeof a?.name === "string" && typeof a.slug === "string" && /^[\w-]+$/.test(a.slug) && named(a))
+    .sort((a, b) => (b.books_count ?? 0) - (a.books_count ?? 0))
+    .slice(0, limit)
+    .map((a) => ({
+      name: a.name!.slice(0, 200),
+      slug: a.slug!,
+      image: coverOf(a.image?.url),
+      books_count: asCount(a.books_count),
+      top_books: (a.books ?? []).filter((t) => typeof t === "string").slice(0, 3).map((t) => t.slice(0, 200)),
+    }));
+}
+
+export type AuthorBook = Listed & { position: number | null };
+export type AuthorSeries = { name: string; books: AuthorBook[] };
+export type AuthorPage = {
+  name: string;
+  slug: string;
+  image: string | null;
+  books_count: number | null;
+  hc_url: string;
+  series: AuthorSeries[];
+  standalone: AuthorBook[];
+};
+
+type Work = {
+  title?: string; slug?: string; pages?: number; rating?: number; ratings_count?: number; description?: string;
+  image?: { url?: string } | null; cached_tags?: unknown;
+  featured_book_series?: SeriesRow | SeriesRow[] | null;
+};
+
+const WORK = (series: boolean) =>
+  `title slug pages rating ratings_count description image { url } cached_tags${series
+    ? " featured_book_series { position series { name books_count primary_books_count } }" : ""}`;
+
+async function works(token: string, slug: string): Promise<Work[]> {
+  const run = (order: string, series: boolean) => hardcover(token,
+    `query Works($slug: String!) { contributions(where: { author: { slug: { _eq: $slug } } }${order}, limit: 150) {
+      contribution book { ${WORK(series)} }
+    } }`, { slug });
+  // Each step asks for less, so a field Hardcover doesn't have takes away only its own part.
+  const attempts = [
+    () => run(", order_by: { book: { users_count: desc_nulls_last } }", true),
+    () => run("", true),
+    () => run(", order_by: { book: { users_count: desc_nulls_last } }", false),
+    () => run("", false),
+  ];
+  let last: unknown;
+  for (const attempt of attempts) {
+    try {
+      const rows = (await attempt())?.contributions ?? [];
+      // Writers only: translators, illustrators and editors have a role.
+      return rows.filter((r: { contribution?: string | null; book?: Work }) => r.book && (!r.contribution || r.contribution === "Author"))
+        .map((r: { book: Work }) => r.book);
+    } catch (e) { last = e; }
+  }
+  throw last;
+}
+
+// One author: who they are, their series (books in reading order) and the books outside any series,
+// the most read first.
+export async function authorPage(token: string, slug: string): Promise<AuthorPage | null> {
+  const who = await hardcover(token,
+    `query Who($slug: String!) { authors(where: { slug: { _eq: $slug } }, limit: 1) { name slug books_count image { url } } }`, { slug });
+  const a = who?.authors?.[0];
+  if (!a?.name) return null;
+  const author = String(a.name).slice(0, 200);
+  const list = await works(token, slug);
+
+  const seen = new Set<string>();
+  const groups = new Map<string, AuthorBook[]>();
+  const standalone: AuthorBook[] = [];
+  for (const w of list) {
+    if (typeof w.title !== "string" || !w.title) continue;
+    const key = norm(w.title);
+    if (seen.has(key)) continue;
+    // Box sets and stray entries with nothing to show for them are noise.
+    const cover = coverOf(w.image?.url);
+    if (!cover && !pagesOf(w.pages) && !(w.rating && w.rating > 0)) continue;
+    seen.add(key);
+    const row = Array.isArray(w.featured_book_series) ? w.featured_book_series[0] : w.featured_book_series;
+    const s = row ? seriesFrom([row]) : null;
+    const book: AuthorBook = {
+      title: w.title.slice(0, 200),
+      author,
+      pages: pagesOf(w.pages),
+      rating: oneDecimal(w.rating),
+      genre: topGenres(w.cached_tags, 1)[0] ?? null,
+      cover_url: cover,
+      description: plain(w.description),
+      hc_url: bookUrl(w.slug ?? null),
+      position: s?.position ?? null,
+    };
+    if (s) groups.set(s.name, [...(groups.get(s.name) ?? []), book]);
+    else standalone.push(book);
+  }
+  // A "series" with one of this author's books in it is just a book.
+  const series: AuthorSeries[] = [];
+  for (const [name, books] of groups) {
+    if (books.length < 2) { standalone.push(...books); continue; }
+    books.sort((x, y) => (x.position ?? 9999) - (y.position ?? 9999));
+    series.push({ name, books: books.slice(0, 15) });
+  }
+  return {
+    name: author,
+    slug,
+    image: coverOf(a.image?.url),
+    books_count: asCount(a.books_count),
+    hc_url: `https://hardcover.app/authors/${slug}`,
+    series: series.slice(0, 12),
+    standalone: standalone.slice(0, 30),
+  };
+}
