@@ -366,6 +366,10 @@ const suggestionsUsedUp = () => mySuggestions().length >= maxSuggestions();
 const suggestionLimitText = () => (maxSuggestions() === 1
   ? "You've already suggested a book. Remove it to suggest another."
   : `You've already suggested ${SUGGESTION_WORDS[maxSuggestions()].toLowerCase()} books. Remove one to suggest another.`);
+// The same limit, said for Bring back: "this one" on the book's sheet, "one" in the toast.
+const bringBackLimitText = (what) => (maxSuggestions() === 1
+  ? `You've already suggested a book. Remove it to bring ${what} back.`
+  : `You've already suggested ${SUGGESTION_WORDS[maxSuggestions()].toLowerCase()} books. Remove one to bring ${what} back.`);
 /* Fewer suggestions each than you have: the club's organiser lowered the number. You are asked which of
    yours to remove, one at a time, until you are back within it. Nothing is removed for you. "Not now"
    closes it until the page is opened again (or the number changes). */
@@ -1065,7 +1069,7 @@ function renderSheet() {
   // Your private status, as matching buttons: filled with a check when on,
   // outlined when off. "I've read it" toggles. The top 3 button leads to the
   // Top 3 screen, where the list is arranged and books are taken out.
-  const actions = book.status === "past" ? pastActions(book, !!mySuggestion()) : state.canWrite
+  const actions = book.status === "past" ? pastActions(book, suggestionsUsedUp()) : state.canWrite
     ? el("div", { class: "sheet-actions" },
         isMine(book) ? el("div", { class: "sheet-btn sheet-own" }, "Your suggestion") : el("button", {
           class: "sheet-btn sheet-star" + (rank ? " on" : ""), type: "button", "data-key": "sheet-rank",
@@ -3444,7 +3448,7 @@ function renderPast() {
 function pastActions(book, taken) {
   if (!state.canWrite && !canEdit(book)) return null;
   return el("div", { class: "sheet-actions past-sheet-actions" },
-    taken && state.canWrite ? el("p", { class: "past-taken", text: "You've already suggested a book. Remove it to bring this one back." }) : null,
+    taken && state.canWrite ? el("p", { class: "past-taken", text: bringBackLimitText("this one") }) : null,
     state.canWrite
       ? el("button", { class: "sheet-btn sheet-bring", type: "button", "data-key": "past-bring", disabled: taken,
           onclick: () => { closeSheet(); bringBack(book); } }, "Bring back as my suggestion")
@@ -3464,7 +3468,7 @@ $("past-toggle").addEventListener("click", () => {
 
 async function bringBack(book) {
   if (!state.canWrite || book.status !== "past") return;
-  if (mySuggestion()) { toast("You've already suggested a book. Remove it to bring one back."); return; }
+  if (suggestionsUsedUp()) { toast(bringBackLimitText("one")); return; }
   const snapshot = state.books;
   // Optimistic: it is yours at once, as the database makes it.
   state.books = state.books.map((b) => (b.id === book.id ? { ...b, status: "suggested", added_by: state.me, created_at: new Date().toISOString(), pitch: isMine(b) ? b.pitch : null } : b));
@@ -3474,7 +3478,7 @@ async function bringBack(book) {
     state.books = snapshot;
     render();
     const msg = String(error.message);
-    toast(msg.includes("ALREADY_SUGGESTED") ? "You've already suggested a book. Remove it to bring one back."
+    toast(msg.includes("ALREADY_SUGGESTED") ? bringBackLimitText("one")
       : msg.includes("NOT_PAST") ? "That book isn't in the past suggestions anymore."
       : "Couldn't bring the book back. Try again.");
     scheduleReload();
