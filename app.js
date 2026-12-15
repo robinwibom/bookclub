@@ -2474,7 +2474,7 @@ function calendarButton(m, sel, list, book) {
     return el("div", { class: "mt-cal" },
       el("button", { class: "mt-calbtn is-subscribed", type: "button", "data-key": "cal-subscribed", "aria-haspopup": "dialog",
         "aria-label": "Subscribed to all meetings. Open the calendar link", onclick: (e) => openSubscribe(e.currentTarget) },
-      checkIcon(), "Subscribed"));
+      checkIcon(), "Subscribed to all meetings"));
   }
   const when = new Date(m.meets_at);
   const coming = list.map((x, n) => ({ m: x, i: n })).filter((x) => daysUntil(x.m.meets_at) >= 0);
