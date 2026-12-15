@@ -422,12 +422,17 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
    (its name gives way, the page count stays), and the description fills what is left. */
 .board > .book:not(.skeleton) .book-body { max-height: 132px; overflow: hidden; }
 .board > .book:not(.skeleton) h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.board > .book:not(.skeleton) .author { display: flex; white-space: nowrap; }
+.board > .book:not(.skeleton) .author { display: flex; align-items: center; white-space: nowrap; }
 .board > .book:not(.skeleton) .author-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .board > .book:not(.skeleton) .author .pages { flex: none; }
-.board > .book:not(.skeleton) .pitch { margin-top: 6px; flex: 0 1 auto; min-height: 0; }
+.board > .book:not(.skeleton) .pitch { margin-top: 6px; margin-right: -44px; flex: 0 1 auto; min-height: 0; } /* runs under the rank button column: the button sits above it */
 .board > .book.long-title:not(.skeleton) .pitch { -webkit-line-clamp: 1; }
-.board > .book:not(.skeleton) .card-genres { flex: none; height: 24px; box-sizing: content-box; overflow: hidden; margin-top: auto; padding-top: 6px; }
+.board > .book:not(.skeleton) .card-genres { flex: none; flex-wrap: nowrap; height: 24px; box-sizing: content-box; overflow: hidden; margin-top: auto; padding-top: 6px; }
+/* The round button sits at the top right, so the genres at the foot can run under its column. */
+.board > .book:not(.skeleton) .card-genres { margin-right: -44px; }
+.board > .book:not(.skeleton) .card-genres { gap: 4px; }
+.board > .book:not(.skeleton) .card-genres li { flex: none; padding-inline: 8px; }
+.board > .book:not(.skeleton) .card-genres li[hidden] { display: none; }
 .board > .book:not(.skeleton) .author .sep { flex: none; margin-inline: 0.4em; }
 
 /* The whole card is one button underneath; the star sits above it. */
