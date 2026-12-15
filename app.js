@@ -26,6 +26,7 @@ const state = {
   stats: undefined,    // your reading stats for Profile (my_reading_stats); undefined: not loaded yet, null: not available
   profile: { colour: null, photo: null }, // your own avatar: a chosen colour (null: picked from your id) and a photo URL
   tbr: null,         // your TBR list (null until it is loaded)
+  readList: null,    // your Read list (null until it is loaded)
   clubs: [],         // every club this account is in (my_clubs), with your name and role there
   club: null,        // the club open now, or null on Your clubs
   member: null,      // { id, name, role, own_books } once this browser has a name
@@ -214,7 +215,7 @@ async function load() {
   const club = clubId();
   const [booksRes, marksRes, whoRes, ranksRes, scoresRes, ratingsRes] = await Promise.all([
     db.from("books")
-      .select("id,title,author,pages,description,link,cover_url,cover_color,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url")
+      .select("id,title,author,pages,description,pitch,link,cover_url,cover_color,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url")
       .eq("club_id", club)
       .is("deleted_at", null)
       .order("created_at", { ascending: true }),
@@ -322,6 +323,10 @@ document.addEventListener("visibilitychange", () => {
 /* ---------- derived ---------- */
 
 const suggestions = () => state.books.filter((b) => b.status === "suggested");
+// Suggestions of earlier rounds: starting a book moves the others here. Anyone can bring one back.
+const pastSuggestions = () => state.books
+  .filter((b) => b.status === "past")
+  .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
 const current = () => state.books.find((b) => b.status === "reading") || null;
 const finished = () => state.books
   .filter((b) => b.status === "read")
@@ -425,6 +430,7 @@ function render() {
   placeNodes($("shelf"), done.map((b) => (state.formOpen && state.editingId === b.id ? formCard : readTile(b))));
 
   if (focusKey) document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+  renderPast();
   if (!fromSkeleton) for (const c of containers) animateNodes(c, before, rankOf);
   prevCounts = rankOf;
   firstPaint = false;
@@ -673,7 +679,8 @@ function card(book, rank, readCount) {
     el("div", { class: "book-body" },
       el("h3", { class: "fit-title", text: book.title }),
       authorLine(book),
-      book.description ? el("p", { class: "pitch", text: book.description }) : null,
+      // The suggester's pitch says why to pick it, so it stands in for the blurb while the book is a suggestion.
+      book.pitch ? pitchNote(book) : book.description ? el("p", { class: "pitch", text: book.description }) : null,
     ),
     rankBtn,
     swipeMark(),
@@ -681,6 +688,9 @@ function card(book, rank, readCount) {
   cardGestures(node, book);
   return node;
 }
+
+// Why the suggester thinks the club should read it. Shown only while the book is a suggestion.
+const pitchNote = (book) => el("div", { class: "pitch-note" }, el("span", { class: "pitch-label", text: "Pitch" }), el("p", { class: "pitch-text", text: book.pitch }));
 
 const readByText = (n) => `Read by ${n} ${n === 1 ? "person" : "people"}`;
 
@@ -985,7 +995,7 @@ function renderSheet() {
   // Your private status, as matching buttons: filled with a check when on,
   // outlined when off. "I've read it" toggles. The top 3 button leads to the
   // Top 3 screen, where the list is arranged and books are taken out.
-  const actions = state.canWrite
+  const actions = book.status === "past" ? pastActions(book, !!mySuggestion()) : state.canWrite
     ? el("div", { class: "sheet-actions" },
         isMine(book) ? el("div", { class: "sheet-btn sheet-own" }, "Your suggestion") : el("button", {
           class: "sheet-btn sheet-star" + (rank ? " on" : ""), type: "button", "data-key": "sheet-rank",
@@ -1003,7 +1013,7 @@ function renderSheet() {
 
   // Edit and Remove are rare, so they wait behind the corner menu: your own
   // suggestion, or any for a moderator. Remove asks twice.
-  const more = canEdit(book)
+  const more = canEdit(book) && book.status !== "past"
     ? moreMenu([
         { key: "sheet-edit", label: "Edit", onclick: () => { const b = book; sheetMenuOpen = false; closeSheet(); setTimeout(() => openForm(b), reduceMotion.matches ? 0 : 230); } },
         { key: "sheet-remove", label: sheetArmedRemove ? "Remove?" : "Remove", danger: true, armed: sheetArmedRemove,
@@ -1032,6 +1042,9 @@ function renderSheet() {
         hardcoverNode(book, "more"),
       ),
     ),
+    book.pitch && book.status === "suggested"
+      ? el("section", { class: "sheet-pitch", "aria-label": "Pitch" }, el("h3", { text: "Pitch" }), el("p", { text: book.pitch }))
+      : null,
     aboutBook(book, { lines: 4 }),
     actions,
   ].filter(Boolean));
@@ -1087,7 +1100,7 @@ function fitBrowseHeight() {
   if (browseNav.hidden) return;
   const keep = state.sheetId;
   let tallest = 0;
-  for (const id of boardOrder()) {
+  for (const id of browseOrder()) {
     state.sheetId = id;
     renderSheet();
     tallest = Math.max(tallest, sheetEl.offsetHeight);
@@ -1196,8 +1209,14 @@ function boardOrder() {
   return [...$("board").children].map((n) => n.dataset.id).filter((id) => open.has(id));
 }
 
+// What the sheet flips through: the suggestions in the board's order, or the past suggestions in the grid's.
+function browseOrder() {
+  const book = state.books.find((b) => b.id === state.sheetId);
+  return book?.status === "past" ? pastSuggestions().map((b) => b.id) : boardOrder();
+}
+
 function syncBrowse(book) {
-  const order = book.status === "suggested" && !state.sheetSolo ? boardOrder() : [];
+  const order = (book.status === "suggested" || book.status === "past") && !state.sheetSolo ? browseOrder() : [];
   const i = order.indexOf(book.id);
   browseNav.hidden = i < 0 || order.length < 2;
   sheetEl.classList.toggle("browsing", !browseNav.hidden);
@@ -1302,7 +1321,7 @@ function resizeSheet(change) {
 
 function browseTo(dir, fromX = 0) {
   if (!canBrowse()) return false;
-  const order = boardOrder();
+  const order = browseOrder();
   const next = order[order.indexOf(state.sheetId) + dir];
   if (!next) return false;
   return slideSheetContent(dir, () => {
@@ -1348,7 +1367,7 @@ function browseKey(e, dir) {
       for (const a of body.getAnimations()) a.finish();
     }
     // Follows the finger, but less so where there's nothing to flip to.
-    const order = boardOrder();
+    const order = browseOrder();
     const edge = !order[order.indexOf(state.sheetId) + (dx < 0 ? 1 : -1)];
     drag.dx = edge ? Math.sign(dx) * Math.sqrt(Math.abs(dx)) * 3 : dx * 0.6;
     body.style.transform = `translateX(${drag.dx}px)`;
@@ -2995,6 +3014,77 @@ function chooseCard() {
   );
 }
 
+/* ---------- past suggestions ---------- */
+
+// Starting a book moves the other suggestions here (`supabase/2026-12-14-past-suggestions.sql`).
+// Anyone can bring one back: it becomes their own suggestion again, so it needs a free one.
+let pastOpen = false;
+let pastSig = "";
+function renderPast() {
+  const list = pastSuggestions();
+  $("past-section").hidden = list.length === 0;
+  if (!list.length) { pastSig = ""; return; }
+  $("past-count").textContent = String(list.length);
+  const toggle = $("past-toggle");
+  toggle.textContent = pastOpen ? "Hide" : "Show";
+  toggle.setAttribute("aria-expanded", String(pastOpen));
+  $("past").hidden = !pastOpen;
+  // The covers are only rebuilt when one changed, so a redraw for another reason doesn't blink them.
+  const sig = JSON.stringify(list.map((b) => [b.id, b.title, b.cover_url]));
+  if (sig === pastSig) return;
+  pastSig = sig;
+  $("past-grid").replaceChildren(...list.map((book) => el("button", {
+    class: "past-cover", type: "button", "data-id": book.id, "data-key": `open-${book.id}`,
+    "aria-label": book.title, "aria-haspopup": "dialog",
+    onclick: () => openSheet(book.id),
+  }, coverNode(book.cover_url, book.title, "cover cover-md", `past-${book.id}`))));
+}
+
+// What the book's sheet offers for a past suggestion. Bring back is open to any member; Remove only to
+// whoever suggested it first and to moderators and organisers.
+function pastActions(book, taken) {
+  if (!state.canWrite && !canEdit(book)) return null;
+  return el("div", { class: "sheet-actions past-sheet-actions" },
+    taken && state.canWrite ? el("p", { class: "past-taken", text: "You've already suggested a book. Remove it to bring this one back." }) : null,
+    state.canWrite
+      ? el("button", { class: "sheet-btn sheet-bring", type: "button", "data-key": "past-bring", disabled: taken,
+          onclick: () => { closeSheet(); bringBack(book); } }, "Bring back as my suggestion")
+      : null,
+    canEdit(book)
+      ? el("button", { class: "sheet-btn sheet-remove-past", type: "button", "data-key": "past-remove",
+          onclick: () => { closeSheet(); removeBook(book); } }, "Remove")
+      : null);
+}
+
+$("past-toggle").addEventListener("click", () => {
+  pastOpen = !pastOpen;
+  pastSig = "";
+  renderPast();
+  if (pastOpen) $("past").animate?.({ opacity: [0, 1], transform: ["translateY(-4px)", "none"] }, { duration: reduceMotion.matches ? 0 : 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+});
+
+async function bringBack(book) {
+  if (!state.canWrite || book.status !== "past") return;
+  if (mySuggestion()) { toast("You've already suggested a book. Remove it to bring one back."); return; }
+  const snapshot = state.books;
+  // Optimistic: it is yours at once, as the database makes it.
+  state.books = state.books.map((b) => (b.id === book.id ? { ...b, status: "suggested", added_by: state.me, created_at: new Date().toISOString(), pitch: isMine(b) ? b.pitch : null } : b));
+  render();
+  const { error } = await db.rpc("bring_back", { p_book: book.id });
+  if (error) {
+    state.books = snapshot;
+    render();
+    const msg = String(error.message);
+    toast(msg.includes("ALREADY_SUGGESTED") ? "You've already suggested a book. Remove it to bring one back."
+      : msg.includes("NOT_PAST") ? "That book isn't in the past suggestions anymore."
+      : "Couldn't bring the book back. Try again.");
+    scheduleReload();
+    return;
+  }
+  toast(`“${book.title}” is a suggestion again.`);
+  scheduleReload();
+}
+
 function readTile(book) {
   const club = state.scores.get(book.id);
   const mine = state.myRatings.get(book.id);
@@ -3507,8 +3597,10 @@ async function startReading(book) {
   if (!isModerator() || current()) return;
   const snapshot = { books: state.books, ranking: state.ranking };
   const stamp = new Date().toISOString();
+  // The other suggestions move to Past suggestions.
   state.books = state.books.map((b) =>
-    b.id === book.id ? { ...b, status: "reading", started_at: stamp, finished_at: null } : b);
+    b.id === book.id ? { ...b, status: "reading", started_at: stamp, finished_at: null }
+      : b.status === "suggested" ? { ...b, status: "past" } : b);
   state.ranking = [];
   render();
 
@@ -3524,7 +3616,7 @@ async function startReading(book) {
     scheduleReload();
     return;
   }
-  toast(`Now reading “${book.title}”. Everyone's top 3 is cleared for the next round.`);
+  toast(`Now reading “${book.title}”. The other suggestions moved to Past suggestions.`);
 }
 
 async function finishReading(book, { confirmed: held = false } = {}) {
@@ -3599,6 +3691,7 @@ async function unstartReading(book) {
       meetings
         ? `Its ${meetings === 1 ? "meeting stays" : `${meetings} meetings stay`} saved and come${meetings === 1 ? "s" : ""} back if you start it again.`
         : "Anyone can put it in their top 3 again.",
+      "The suggestions that moved to Past suggestions when it started come back, unless their suggester has put another book forward since.",
       "Top 3 lists cleared when it started stay cleared.",
     ],
     ok: "Move back",
@@ -3629,6 +3722,8 @@ async function moveBack(book, to) {
     return;
   }
   toast(to === "reading" ? `“${book.title}” is back in Reading now.` : `“${book.title}” is back in the suggestions.`);
+  // Moving the book being read back brings its Past suggestions with it; the reload shows them.
+  if (to === "suggested") scheduleReload();
 }
 
 /* ---------- your top 3 ---------- */
@@ -4258,6 +4353,7 @@ function svgIcon(d, size, stroke = 1.5, cls = "", grid = 16) {
 }
 const ICONS = {
   back: "M10 3.5L5.5 8l4.5 4.5",
+  check: "M3.5 8.5l3 3 6-7",
   plus: "M8 3v10M3 8h10",
   link: "M7 9a2.5 2.5 0 003.5 0l2-2A2.5 2.5 0 009 3.5l-.7.7M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l.7-.7",
   person: "M8 7.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM3 13.5c.6-2.4 2.6-4 5-4s4.4 1.6 5 4",
@@ -4368,7 +4464,9 @@ async function loadClubs() {
   if (error) throw error;
   rememberClubs(data);
   applyClubs(data);
+  if (state.account) loadProfileExtra();
   if (state.account && state.tbr == null) loadTbr();
+  if (state.account && state.readList == null) loadReadList();
   // A temporary PIN from the admin has to be replaced, also when the page is reopened later.
   if (state.account && !state.pinChecked) {
     state.pinChecked = true;
@@ -4378,7 +4476,7 @@ async function loadClubs() {
 
 function applyClubs(data) {
   state.account = data?.account || null;
-  state.profile = data?.profile || { colour: null, photo: null };
+  state.profile = { ...(data?.profile || { colour: null, photo: null }), ...(state.profileExtra || {}) };
   state.clubs = data?.clubs || [];
   // The open club's name, look and covers stay fresh too.
   if (state.club) {
@@ -4455,6 +4553,7 @@ function renderHome() {
   const items = state.clubs.map(clubTile);
   if (signedIn) {
     items.push(tbrTile());
+    items.push(readListTile());
     items.push(el("button", { class: "club-cta", type: "button", "data-key": "club-start", onclick: openStart },
       svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Start or join a club" })));
   } else {
@@ -5493,7 +5592,7 @@ const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   return false;
 });
 const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", organiser: "Organiser" };
-const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", invite: "menu", crop: "settings", admin: "profile" };
+const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", invite: "menu", crop: "settings", admin: "profile", favourite: "profile", person: "members" };
 let clubTab = "profile";
 let crop = null; // the photo being framed in Club settings, see openCrop
 let clubMembers = [];
@@ -5506,13 +5605,21 @@ function setClubTab(tab) {
   clubTab = tab;
   byId("club-title").textContent = {
     profile: "Profile", admin: "Admin", menu: state.club?.name || "", members: "Members", history: "History", settings: "Club settings", invite: "Invite",
-    crop: crop?.key === "badge" ? "Badge photo" : "Banner photo",
+    crop: crop?.key === "badge" ? "Badge photo" : "Banner photo", favourite: "Favourite book", person: "Members",
   }[tab];
   byId("club-back").hidden = !TAB_PARENT[tab];
+  syncProfileMore();
 }
 byId("club-back").replaceChildren(chevronIcon());
 byId("club-back").addEventListener("click", () => {
   if (clubTab === "crop") { leaveCrop(); return; }
+  if (clubTab === "person") {
+    setClubTab("members");
+    renderMembers();
+    slideView(-1);
+    return;
+  }
+  if (clubTab === "favourite") favDraft = null;
   if (settingsOpen() && settingsChanged()) { askUnsaved(() => byId("club-back").click()); return; }
   const from = clubTab;
   setClubTab(TAB_PARENT[clubTab] || "menu");
@@ -5780,6 +5887,10 @@ function renderProfile() {
 
   byId("club-body").replaceChildren(...[
     el("div", { class: "profile-hero" }),
+    linksSection(),
+    state.profile.bio !== undefined ? el("p", { class: "profile-note profile-visible", text: "Your photo, About, favourite books and links are shown to the people in your clubs." }) : null,
+    aboutSection(),
+    favouritesSection(),
     statsSection(),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "Colour" }),
@@ -5798,6 +5909,375 @@ function renderProfile() {
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "log-out", onclick: logOut }, "Log out")),
   ].filter(Boolean));
   paintProfileHero();
+  syncProfileMore();
+}
+
+// Profile's corner menu (⋯): the rare things, tucked away. For now that's Delete my account.
+// It sits in the sheet's header and only shows on your own Profile, not on Admin.
+let profileMenuOpen = false;
+const profileMore = el("div", { class: "club-more", hidden: true });
+byId("club-title").after(profileMore);
+function syncProfileMore(enter = false) {
+  const show = clubTab === "profile" && !state.club && !!state.account && !deleteOpen;
+  profileMore.hidden = !show;
+  if (!show) { profileMenuOpen = false; profileMore.replaceChildren(); return; }
+  profileMore.replaceChildren(...[
+    el("button", { class: "sheet-more-btn", type: "button", "data-key": "profile-more", "aria-label": "More", "aria-haspopup": "menu",
+      "aria-expanded": String(profileMenuOpen), onclick: () => setProfileMenu(!profileMenuOpen) }, dotsIcon()),
+    profileMenuOpen
+      ? el("div", { class: "sheet-menu" + (enter ? " enter" : ""), role: "menu" },
+          el("button", { class: "sheet-menu-item sheet-remove", type: "button", role: "menuitem", "data-key": "delete-open", onclick: startDelete }, "Delete my account"))
+      : null,
+  ].filter(Boolean));
+}
+function setProfileMenu(open, { focus = true } = {}) {
+  if (open === profileMenuOpen) return;
+  profileMenuOpen = open;
+  syncProfileMore(open);
+  if (focus) profileMore.querySelector(open ? ".sheet-menu-item" : ".sheet-more-btn")?.focus({ preventScroll: true });
+}
+// Escape or a tap elsewhere closes the menu first, not the whole sheet.
+byId("club").addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !profileMenuOpen) return;
+  e.preventDefault();
+  e.stopPropagation();
+  setProfileMenu(false);
+}, true);
+byId("club").addEventListener("pointerdown", (e) => {
+  if (profileMenuOpen && !e.target.closest(".club-more")) setProfileMenu(false, { focus: false });
+});
+
+// Links to your Hardcover and Goodreads profiles. They're private for now: you see them on your own Profile,
+// and nobody else in a club does (members.hardcover_url and goodreads_url, supabase/2026-12-14-profile-links.sql).
+// A link has to be on that site and is saved as https. The section stays out until the database returns `links`.
+const PROFILE_SITES = [
+  { key: "hardcover", label: "Hardcover", host: /^(www\.)?hardcover\.app$/, example: "hardcover.app/@yourname" },
+  { key: "goodreads", label: "Goodreads", host: /^(www\.)?goodreads\.com$/, example: "goodreads.com/user/show/…" },
+];
+// "" for nothing typed, the tidy https link, or null when it isn't a profile on that site.
+function cleanProfileLink(site, raw) {
+  const text = raw.trim();
+  if (!text) return "";
+  let u;
+  try { u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol) || !site.host.test(u.hostname) || u.pathname.length < 2) return null;
+  const link = `https://${u.hostname}${u.pathname}${u.search}`;
+  return link.length <= 200 ? link : null;
+}
+
+// A small outbound link to someone's Hardcover or Goodreads profile.
+const linkChip = (site, href, key) => el("a", { class: "profile-link", href, target: "_blank", rel: "noopener noreferrer", "data-key": key },
+  el("span", { text: site.label }), svgIcon("M6 3.5H3.5v9h9V10M9 3h4v4M13 3L7.5 8.5", 12, 1.5, "profile-link-icon"));
+
+let linksOpen = false;
+function linksSection() {
+  const links = state.profile.links;
+  if (!links) return null;
+  const have = PROFILE_SITES.filter((s) => links[s.key]);
+  if (!linksOpen) {
+    const edit = () => { linksOpen = true; renderProfile(); byId("link-hardcover")?.focus(); };
+    // Right under your photo, small and quiet: where someone looking at your profile sees them first.
+    return el("div", { class: "profile-links links-top" },
+      ...have.map((s) => linkChip(s, links[s.key], `link-${s.key}`)),
+      el("button", { class: "link-edit", type: "button", "data-key": "links-edit", onclick: edit }, have.length ? "Edit" : "Add Hardcover or Goodreads"));
+  }
+  const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  const inputs = PROFILE_SITES.map((s) => el("input", { id: `link-${s.key}`, type: "text", inputmode: "url", autocomplete: "off", autocapitalize: "none", spellcheck: "false",
+    maxlength: "200", placeholder: s.example, "aria-label": `${s.label} profile link`, value: links[s.key] ? links[s.key].replace(/^https:\/\//, "") : "" }));
+  const save = el("button", { class: "btn btn-primary", type: "button", "data-key": "links-save" }, "Save");
+  inputs.forEach((i) => i.addEventListener("input", () => { msg.textContent = ""; }));
+  const done = () => { linksOpen = false; renderProfile(); byId("club-body").querySelector('[data-key="links-edit"]')?.focus({ preventScroll: true }); };
+  const run = async () => {
+    const clean = PROFILE_SITES.map((s, i) => cleanProfileLink(s, inputs[i].value));
+    const bad = clean.findIndex((c) => c === null);
+    if (bad >= 0) { say(msg, `That doesn't look like a ${PROFILE_SITES[bad].label} profile link.`, true); flagField(inputs[bad]); inputs[bad].focus(); return; }
+    save.disabled = true;
+    const { data, error } = await db.rpc("set_profile_links", { p_hardcover: clean[0] || null, p_goodreads: clean[1] || null });
+    if (error || !data?.ok) {
+      save.disabled = false;
+      say(msg, data?.error === "BAD_LINK" ? "One of those links isn't one we can save." : "Couldn't save. Try again.", true);
+      return;
+    }
+    setProfileExtra({ links: data.links });
+    done();
+  };
+  save.addEventListener("click", run);
+  inputs.forEach((i) => i.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } }));
+  return el("div", { class: "member-field settle-in" },
+    el("span", { class: "member-label", text: "Links" }),
+    ...PROFILE_SITES.map((s, i) => el("label", { class: "link-field", for: `link-${s.key}` }, el("span", { class: "link-label", text: s.label }), inputs[i])),
+    msg,
+    el("div", { class: "pin-request-actions" },
+      el("button", { class: "btn btn-quiet", type: "button", onclick: done }, "Cancel"), save));
+}
+
+// What a person adds to their profile (About, favourite books, links) is shown to the people in their clubs,
+// through member_profile, and to nobody else. supabase/2026-12-14-profile-pages.sql. These parts stay out of
+// Profile until my_clubs returns them, so the page works before that file has been run.
+// My own About, favourite books and links, from my_profile (not from my_clubs, which other changes rewrite).
+// Kept in state.profileExtra so a fresh my_clubs answer doesn't drop them. Not in the last-seen copy: they
+// appear a moment after Your clubs, which is before anyone can open Profile.
+function setProfileExtra(extra) {
+  state.profileExtra = { ...(state.profileExtra || {}), ...extra };
+  state.profile = { ...state.profile, ...extra };
+}
+async function loadProfileExtra() {
+  const { data, error } = await db.rpc("my_profile");
+  if (error || !data) return; // the database doesn't have it yet: Profile leaves those parts out
+  const first = state.profileExtra === undefined;
+  setProfileExtra({ bio: data.bio, links: data.links, favourites: data.favourites });
+  // Only the first answer redraws an open Profile; later ones must not wipe what someone is typing.
+  if (first && clubTab === "profile" && !state.club && clubSheet.open) renderProfile();
+}
+
+// About: one line (160 characters) in your own words. Save fades in once it changes.
+const ABOUT_MAX = 160;
+function aboutSection() {
+  if (state.profile.bio === undefined) return null;
+  const was = state.profile.bio || "";
+  const box = el("textarea", { id: "profile-about", rows: "2", maxlength: String(ABOUT_MAX), placeholder: "A line about you and what you read", "aria-label": "About you", class: "about-input" });
+  box.value = was;
+  const count = el("span", { class: "about-count", "aria-hidden": "true" });
+  const save = el("button", { class: "btn btn-sm btn-primary is-idle", type: "button", "data-key": "about-save", disabled: true }, "Save");
+  const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  const sync = () => {
+    const now = box.value.trim();
+    save.disabled = now === was;
+    save.classList.toggle("is-idle", save.disabled);
+    count.textContent = box.value.length >= ABOUT_MAX - 30 ? String(ABOUT_MAX - box.value.length) : "";
+    msg.textContent = "";
+  };
+  box.addEventListener("input", sync);
+  sync();
+  save.addEventListener("click", async () => {
+    save.disabled = true;
+    const { data, error } = await db.rpc("set_profile_about", { p_bio: box.value });
+    if (error || !data?.ok) { save.disabled = false; say(msg, "Couldn't save. Try again.", true); return; }
+    setProfileExtra({ bio: data.bio });
+    box.value = data.bio || "";
+    renderProfile();
+    byId("profile-about")?.focus({ preventScroll: true });
+  });
+  return el("div", { class: "member-field" },
+    el("label", { class: "member-label", for: "profile-about", text: "About" }),
+    el("div", { class: "about-wrap" }, box, el("div", { class: "about-foot is-inside" }, count, save)),
+    msg);
+}
+
+// Three favourite books, each with a few words on why. Tap a slot to pick or change one.
+const FAV_SLOTS = [1, 2, 3];
+const FAV_NOTE_MAX = 140;
+function favCard(f, { onclick, key } = {}) {
+  const inner = [
+    coverNode(f.cover_url, f.title, "cover cover-md"),
+    el("span", { class: "fav-text" },
+      el("span", { class: "fav-title", text: f.title }),
+      f.author ? el("span", { class: "fav-author", text: f.author }) : null,
+      f.note ? el("span", { class: "fav-note", text: f.note }) : null),
+  ];
+  return onclick
+    ? el("button", { class: "fav-card", type: "button", "data-key": key, onclick }, ...inner, chevronIcon())
+    : el("div", { class: "fav-card is-static" }, ...inner);
+}
+// The three favourites as one row of covers. On your Profile a cover opens its editor, an empty one a picker.
+// On someone else's, the left cover is selected and shows its title and why they love it under the row; tapping another swaps to it.
+function favCover(f, { onclick, key, pressed } = {}) {
+  return el("button", { class: "fav-cover", type: "button", "data-key": key, onclick,
+    "aria-label": `${f.title}${f.author ? `, ${f.author}` : ""}`, ...(pressed === undefined ? {} : { "aria-pressed": String(pressed) }) },
+    coverNode(f.cover_url, f.title, "cover cover-fav"));
+}
+function favouritesSection() {
+  const favs = state.profile.favourites;
+  if (!favs) return null;
+  return el("div", { class: "member-field" },
+    el("span", { class: "member-label", text: "Favourite books" }),
+    el("div", { class: "fav-row" }, ...FAV_SLOTS.map((slot) => {
+      const f = favs.find((x) => x.slot === slot);
+      return f ? favCover(f, { key: `fav-${slot}`, onclick: () => openFavouritePick(slot) })
+        : el("button", { class: "fav-cover fav-empty", type: "button", "data-key": `fav-${slot}`, "aria-label": `Add favourite ${slot}`, onclick: () => openFavouritePick(slot) },
+            el("span", { class: "fav-plus" }, svgIcon(ICONS.plus, 16, 1.6)));
+    })),
+    favs.length ? null : el("p", { class: "fav-hint", text: "Pick up to three books you love. They show as covers on your profile." }));
+}
+function personFavourites(favs) {
+  // The leftmost cover is always selected, so its note shows without a tap; tapping another swaps to it.
+  let open = favs[0];
+  const caption = el("div", { class: "fav-caption open" }, el("div", { class: "fav-caption-in" }));
+  const inner = caption.firstChild;
+  const buttons = favs.map((f) => favCover(f, { key: `person-fav-${f.slot}`, pressed: f === open, onclick: () => pick(f) }));
+  const fill = (f) => inner.replaceChildren(
+    el("span", { class: "fav-title", text: f.title }),
+    f.author ? el("span", { class: "fav-author", text: f.author }) : null,
+    f.note ? el("span", { class: "fav-note", text: f.note }) : null);
+  fill(open);
+  function pick(f) {
+    if (f === open) return;
+    open = f;
+    favs.forEach((x, i) => buttons[i].setAttribute("aria-pressed", String(x === open)));
+    fill(f);
+    if (!reduceMotion.matches) inner.animate({ opacity: [0, 1] }, { duration: 160, easing: "ease-out" });
+  }
+  return el("div", { class: "member-field" },
+    el("span", { class: "member-label", text: "Favourite books" }),
+    el("div", { class: "fav-row" }, ...buttons),
+    caption);
+}
+
+let favDraft = null; // { slot, book, note, existing }
+let favTimer = 0;
+let favSeq = 0;
+function openFavouritePick(slot) {
+  const cur = (state.profile.favourites || []).find((f) => f.slot === slot);
+  favDraft = { slot, book: cur ? { title: cur.title, author: cur.author, cover_url: cur.cover_url } : null, note: cur?.note || "", existing: !!cur };
+  setClubTab("favourite");
+  renderFavourite();
+  slideView(1);
+  byId("club-body").querySelector(favDraft.book ? "textarea" : "input")?.focus({ preventScroll: true });
+}
+
+function renderFavourite() {
+  const d = favDraft;
+  if (!d) return;
+  if (!d.book) {
+    const input = el("input", { id: "fav-search", class: "fav-search", type: "text", enterkeyhint: "search", autocomplete: "off", autocapitalize: "off", spellcheck: "false",
+      placeholder: "Search by title or author", "aria-label": "Search for a book" });
+    const found = el("div", { class: "fav-results", "aria-live": "polite" });
+    const show = ({ busy, list, note }) => {
+      found.classList.toggle("busy", !!busy);
+      found.replaceChildren(...(list?.length
+        ? list.map((b, i) => el("button", { class: "fav-hit", type: "button", "data-key": `fav-hit-${i}`,
+            onclick: () => { d.book = { title: b.title, author: b.author, cover_url: isCoverUrl(b.cover_url) ? b.cover_url : null }; renderFavourite(); byId("club-body").querySelector("textarea")?.focus({ preventScroll: true }); } },
+            coverNode(b.cover_url, b.title, "cover cover-sm"),
+            el("span", { class: "fav-text" },
+              el("span", { class: "fav-title", text: b.title }),
+              b.author ? el("span", { class: "fav-author", text: b.author }) : null)))
+        : note && !busy ? [el("p", { class: "rank-note", text: note })] : []));
+    };
+    input.addEventListener("input", () => {
+      clearTimeout(favTimer);
+      const text = input.value.trim();
+      const seq = ++favSeq;
+      if (text.length < 3) { show({}); return; }
+      show({ busy: true, list: [] });
+      favTimer = setTimeout(async () => {
+        const r = await findBooks(text, { links: false });
+        if (seq === favSeq && favDraft === d && !d.book) show(r);
+      }, 350);
+    });
+    byId("club-body").replaceChildren(
+      el("p", { class: "fav-help", text: `Pick favourite ${d.slot} of 3. People in your clubs will see it on your profile.` }),
+      input, found);
+    return;
+  }
+  const note = el("textarea", { id: "fav-note", rows: "3", maxlength: String(FAV_NOTE_MAX), class: "about-input", placeholder: "Why do you love it? (optional)", "aria-label": "Why you love it" });
+  note.value = d.note;
+  const count = el("span", { class: "about-count", "aria-hidden": "true" });
+  const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
+  const save = el("button", { class: "btn btn-primary", type: "button", "data-key": "fav-save" }, "Save");
+  const left = () => { count.textContent = note.value.length >= FAV_NOTE_MAX - 30 ? String(FAV_NOTE_MAX - note.value.length) : ""; };
+  note.addEventListener("input", () => { d.note = note.value; msg.textContent = ""; left(); });
+  left();
+  save.addEventListener("click", async () => {
+    save.disabled = true;
+    const { data, error } = await db.rpc("set_favourite", { p_slot: d.slot, p_title: d.book.title, p_author: d.book.author, p_cover_url: d.book.cover_url, p_note: note.value });
+    if (error || !data?.ok) {
+      save.disabled = false;
+      say(msg, data?.error === "ALREADY_PICKED" ? "That book is already one of your three." : "Couldn't save. Try again.", true);
+      return;
+    }
+    doneFavourite(data.favourites);
+  });
+  const remove = d.existing ? el("button", { class: "btn btn-quiet danger", type: "button", "data-key": "fav-remove", onclick: async (e) => {
+    e.currentTarget.disabled = true;
+    const { data, error } = await db.rpc("remove_favourite", { p_slot: d.slot });
+    if (error || !data?.ok) { e.currentTarget.disabled = false; say(msg, "Couldn't remove it. Try again.", true); return; }
+    doneFavourite(data.favourites);
+  } }, "Remove") : null;
+  byId("club-body").replaceChildren(
+    el("div", { class: "fav-chosen" },
+      favCard({ ...d.book, note: "" }),
+      el("button", { class: "btn btn-sm btn-quiet", type: "button", "data-key": "fav-change", onclick: () => { d.book = null; renderFavourite(); byId("fav-search")?.focus({ preventScroll: true }); } }, "Change book")),
+    el("div", { class: "member-field" },
+      el("label", { class: "member-label", for: "fav-note", text: "Why you love it" }),
+      note,
+      el("div", { class: "about-foot" }, count),
+      msg),
+    el("div", { class: "pin-request-actions fav-actions" }, remove, save));
+}
+function doneFavourite(favourites) {
+  setProfileExtra({ favourites });
+  favDraft = null;
+  setClubTab("profile");
+  renderProfile();
+  slideView(-1);
+}
+
+// One person as their club sees them: opened from Members. Their About, favourite books and links, and
+// when they joined. Never their username, PIN or reading stats.
+const joinedMonth = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" });
+async function openPerson(m) {
+  setClubTab("person");
+  byId("club-body").replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
+  slideView(1);
+  byId("club-back").focus({ preventScroll: true });
+  const { data, error } = await db.rpc("member_profile", { p_club: clubId(), p_member: m.id });
+  if (clubTab !== "person") return;
+  if (error || !data) { byId("club-body").replaceChildren(el("p", { class: "rank-note", text: error ? "Couldn't load this profile." : "They're no longer in this club." })); return; }
+  renderPerson(data);
+}
+
+function renderPerson(p) {
+  const mine = p.id === state.account;
+  const links = PROFILE_SITES.filter((s) => p.links?.[s.key]);
+  const favs = p.favourites || [];
+  const nothing = !p.bio && !favs.length && !links.length;
+  const m = clubMembers.find((x) => x.id === p.id);
+  const readBox = el("div", { class: "member-field person-read", hidden: true });
+  let emptyNote = null;
+  const since = p.joined ? `In the club since ${joinedMonth.format(new Date(p.joined))}` : "";
+  byId("club-body").replaceChildren(...[
+    el("div", { class: "person-hero" },
+      personAvatar({ id: p.id, name: p.name, colour: p.colour, photo: p.photo }, "avatar-xl"),
+      el("div", { class: "person-id" },
+        el("div", { class: "person-name-row" },
+          el("h3", { class: "person-name", text: p.name }),
+          m?.founder ? el("span", { class: "role-tag organiser", text: "Founder" })
+            : p.role !== "reader" ? el("span", { class: "role-tag " + p.role, text: ROLE_NAMES[p.role] }) : null),
+        since ? el("p", { class: "person-since", text: since }) : null,
+        links.length ? el("div", { class: "profile-links person-links" }, ...links.map((l) => linkChip(l, p.links[l.key], `person-${l.key}`))) : null)),
+    p.bio ? el("p", { class: "person-bio", text: p.bio }) : null,
+    favs.length ? personFavourites(favs) : null,
+    readBox,
+    nothing ? (emptyNote = el("p", { class: "person-empty", text: mine ? "You haven't added anything yet. Add an About line, favourite books or links from Profile." : `${p.name} hasn't added anything yet.` })) : null,
+    mine ? el("p", { class: "profile-note person-note", text: "This is how people in this club see you." }) : null,
+    isOrganiser() && !mine && m ? el("div", { class: "club-foot person-manage" }, el("button", { class: "btn btn-quiet", type: "button", "data-key": "person-manage", onclick: () => openMember(m) }, "Role and removal")) : null,
+  ].filter(Boolean));
+  loadPersonRead(p, readBox, () => emptyNote?.remove());
+}
+
+// Their Read list, under their favourites. It comes in its own call, after the rest of the page, and the
+// part stays out if there is nothing to show or the database doesn't have it yet.
+async function loadPersonRead(p, box, listed) {
+  const { data, error } = await db.rpc("member_read_list", { p_club: clubId(), p_member: p.id });
+  if (error || !data?.length || clubTab !== "person" || !box.isConnected) return;
+  listed();
+  const PREVIEW = 5;
+  const show = (all) => {
+    const rows = (all ? data : data.slice(0, PREVIEW)).map((b) => el("div", { class: "read-row" },
+      coverNode(b.cover_url, b.title, "cover cover-sm"),
+      el("span", { class: "fav-text" },
+        el("span", { class: "fav-title", text: b.title }),
+        [b.author, pagesText(b.pages)].filter(Boolean).length ? el("span", { class: "fav-author", text: [b.author, pagesText(b.pages)].filter(Boolean).join(" · ") }) : null)));
+    box.replaceChildren(...[
+      el("span", { class: "member-label", text: `Read list · ${tbrCount(data.length)}` }),
+      el("div", { class: "read-rows" }, ...rows),
+      !all && data.length > PREVIEW
+        ? el("button", { class: "btn btn-sm btn-quiet read-more", type: "button", "data-key": "person-read-all", onclick: () => { show(true); box.querySelectorAll(".read-row")[PREVIEW]?.focus({ preventScroll: true }); } }, `Show all ${tbrCount(data.length)}`)
+        : null].filter(Boolean));
+    box.querySelectorAll(".read-row").forEach((r, i) => { r.tabIndex = -1; if (all && i >= PREVIEW && !reduceMotion.matches) r.classList.add("settle-in"); });
+  };
+  show(false);
+  box.hidden = false;
 }
 
 // Your reading, under your photo: what the books you read with your clubs add up to.
@@ -5869,20 +6349,22 @@ async function openFavourite(f) {
   if (data && state.cardBook?.title === f.title && sheet.open) { state.cardBook = data; renderSheet(); }
 }
 
-// Delete my account: says what goes, asks for the PIN, then removes everything.
+// Delete my account lives behind the ⋯ in Profile's corner, since nobody needs it often. Choosing it opens
+// this panel above Log out: it says what goes, asks for the PIN, then removes everything.
+async function startDelete() {
+  setProfileMenu(false);
+  deleteOpen = true;
+  deleteInfo = null;
+  renderProfile();
+  byId("club-body").querySelector(".leave-field")?.scrollIntoView({ block: "nearest", behavior: reduceMotion.matches ? "auto" : "smooth" });
+  const { data } = await db.rpc("leave_info");
+  deleteInfo = data?.ok ? data : { blocking: [], solo: [] };
+  if (deleteOpen) renderProfile();
+}
+
 function deleteSection() {
   const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
-  if (!deleteOpen) {
-    return el("div", { class: "member-field leave-field" },
-      el("button", { class: "btn btn-quiet danger", type: "button", "data-key": "delete-open", onclick: async () => {
-        deleteOpen = true;
-        deleteInfo = null;
-        renderProfile();
-        const { data } = await db.rpc("leave_info");
-        deleteInfo = data?.ok ? data : { blocking: [], solo: [] };
-        if (deleteOpen) renderProfile();
-      } }, "Delete my account"));
-  }
+  if (!deleteOpen) return null;
   const cancel = el("button", { class: "btn btn-quiet", type: "button", onclick: () => { deleteOpen = false; renderProfile(); } }, "Cancel");
   if (!deleteInfo) return el("div", { class: "member-field leave-field" }, el("p", { class: "join-msg", text: "Checking…" }));
   if (deleteInfo.blocking.length) {
@@ -6082,8 +6564,11 @@ async function logOut() {
   state.adminUntil = 0;
   state.pinChecked = false;
   state.profile = { colour: null, photo: null };
+  state.profileExtra = undefined;
   state.tbr = null;
   tbrIds = "";
+  state.readList = null;
+  readIds = "";
   state.clubs = [];
   goHome();
   toast("Logged out");
@@ -6779,13 +7264,13 @@ function membersList() {
   return (el("ul", { class: "lb-people club-list" }, ...clubMembers.map((m) =>
     el("li", {},
       el("button", { class: "lb-person club-person", type: "button", "data-key": `member-${m.id}`,
-        disabled: m.me || !isOrganiser(), onclick: () => openMember(m) },
+        onclick: () => openPerson(m) },
         personAvatar(m),
         el("span", { class: "lb-main" }, el("span", { class: "slot-title", text: m.me ? `${m.name} (you)` : m.name })),
         m.locked ? el("span", { class: "role-tag locked", text: "Locked" }) : null,
         m.founder ? el("span", { class: "role-tag organiser", text: "Founder" })
           : m.role !== "reader" ? el("span", { class: "role-tag " + m.role, text: ROLE_NAMES[m.role] }) : null,
-        m.me || !isOrganiser() ? null : chevronIcon(),
+        chevronIcon(),
       )))));
 }
 
@@ -6902,6 +7387,7 @@ function historyText(r) {
     restored: ["put back", book],
     started: ["started reading", book],
     finished: ["finished", book],
+    brought_back: ["brought back", book, "from the past suggestions"],
     moved_back: ["moved", book, d.to === "reading" ? "back to Reading now" : "back to the suggestions"],
     top3: (d.books || []).length ? ["changed their top 3", null, d.books.map((t, i) => `${i + 1}. ${t}`).join(" · ")] : ["emptied their top 3"],
     rated: ["rated", d.score != null ? `${book} ${scoreText(Number(d.score))}` : book],
@@ -7067,6 +7553,7 @@ const form = {
   author: $("f-author"),
   pages: $("f-pages"),
   description: $("f-description"),
+  pitch: $("f-pitch"),
   hcRating: $("f-hc-rating"),
   hcLink: $("f-hc-link"),
   cover: null,
@@ -7206,6 +7693,9 @@ function openForm(book = null, { fromScreen = false } = {}) {
   form.author.value = book?.author || "";
   form.pages.value = book?.pages ? String(book.pages) : "";
   form.description.value = book?.description || "";
+  form.pitch.value = book?.pitch || "";
+  // A pitch belongs to a suggestion: a book being read or already read has none to write.
+  $("pitch-field").hidden = !!book && book.status !== "suggested";
   form.cover = book?.cover_url || null;
   form.coverKey = null;
   form.match = null;
@@ -7298,7 +7788,8 @@ function showMatch() {
   $("cover-match-info").textContent = m.author ? `by ${m.author}` : "";
   const yes = $("cover-match-yes");
   yes.disabled = false;
-  yes.textContent = "Yes, use it";
+  // For a new book a yes is the whole confirmation: it goes straight into the suggestions.
+  yes.textContent = state.editingId ? "Yes, use it" : "Yes, suggest it";
 }
 
 function clearFilled() {
@@ -7368,6 +7859,16 @@ async function useMatch() {
   form.pickedBy = "match";
   showCover(m.author ? `by ${m.author}` : "");
   syncForm();
+  if (state.editingId) return;
+  // "Yes" is the confirmation, so there's no second Suggest to press. Only a missing page count
+  // stops it: the details open on the Pages field instead.
+  if (canSubmit()) {
+    $("cover-match-yes").textContent = "Suggesting…";
+    $("book-form").requestSubmit();
+  } else if (parsePages().missing) {
+    setDetails(true);
+    form.pages.focus({ preventScroll: true });
+  }
 }
 
 // Search once the typing has settled: a pause, or leaving the field.
@@ -7568,7 +8069,8 @@ function sameBook(a, b) {
   return !x || !y || x === y || x.endsWith(y) || y.endsWith(x);
 }
 
-const where = (b) => b.status === "reading" ? "being read" : b.status === "read" ? "on the Read shelf" : "suggested";
+const where = (b) => b.status === "reading" ? "being read" : b.status === "read" ? "on the Read shelf"
+  : b.status === "past" ? "among the past suggestions" : "suggested";
 
 // The book already in this club, if any. Asks the database for the club's books
 // and falls back to the ones on screen if that fails (the insert is still allowed then).
@@ -7612,6 +8114,7 @@ async function saveForm(event) {
     link: link || null,
     cover_url: isCoverUrl(form.cover) ? form.cover : null,
   };
+  if (!editing || editing.status === "suggested") row.pitch = form.pitch.value.trim() || null;
   // A pasted link names the exact Hardcover book, so the rating lookup at Read
   // won't have to search for it. A read book's link is set in its own field.
   if (form.hcUrl && editing?.status !== "read") row.hc_url = form.hcUrl;
@@ -7652,7 +8155,13 @@ async function saveForm(event) {
     if (String(error.message).includes("ALREADY_SUGGESTED")) scheduleReload();
     return;
   }
-  toast(state.editingId ? "Changes saved" : `Suggested “${title}”`);
+  if (state.editingId) toast("Changes saved");
+  // Without a pitch the toast offers one, since Yes suggests the book before there is a chance to write it.
+  else if (!row.pitch) toast(`Suggested “${title}”`, { label: "Add a pitch", run: () => {
+    const mine = state.books.find((b) => b.status === "suggested" && isMine(b) && sameBook(b, { title, author: row.author }));
+    if (mine) openForm(mine);
+  } });
+  else toast(`Suggested “${title}”`);
   closeForm();
   scheduleReload();
 }
@@ -8117,11 +8626,12 @@ function onTbrSearch() {
   tbrTimer = setTimeout(() => searchTbr(text, seq), 350);
 }
 
-async function searchTbr(text, seq) {
+// What a typed title or pasted link finds: { list, note }. Used by the TBR page and by Profile's favourites.
+async function findBooks(text, { links = true } = {}) {
   let list = [];
   let note = "";
   try {
-    if (isLinkText(text)) {
+    if (links && isLinkText(text)) {
       const url = text.match(/https?:\/\/\S+/)?.[0] || text;
       if (!BOOK_LINK.test(url)) note = "Only Goodreads and Hardcover links work here.";
       else {
@@ -8145,11 +8655,16 @@ async function searchTbr(text, seq) {
       }
       // The ones with a cover first: they are the editions people know. The rest keep their order.
       list = [...list.filter((b) => b.cover_url), ...list.filter((b) => !b.cover_url)].slice(0, 6);
-      if (!list.length) note = "No books found. Try the author's name, or paste a Goodreads or Hardcover link.";
+      if (!list.length) note = links ? "No books found. Try the author's name, or paste a Goodreads or Hardcover link." : "No books found. Try the author's name.";
     }
   } catch {
     note = "Couldn't search right now. Try again in a moment.";
   }
+  return { list, note };
+}
+
+async function searchTbr(text, seq) {
+  const { list, note } = await findBooks(text);
   if (seq !== tbrSeq || !tbrUi) return;
   tbrFound = { busy: false, list, note };
   paintTbrFound();
@@ -8542,6 +9057,277 @@ onKey("Escape", () => closeCardMenu({ focus: true }));
 
 // A redraw that takes the card away (it was suggested, started or removed) takes its menu with it.
 afterRender.push(() => { if (cardMenu && !cardMenu.node.isConnected) closeCardMenu({ instant: true }); });
+
+/* ---------- your Read list ---------- */
+
+// Books you have already read, kept on your account, so they follow you into every club. It opens
+// from Your clubs as a page beside the TBR, filled the same way: search for a book, paste a
+// Goodreads or Hardcover link, or add one a club of yours has read. A book on it that one of your
+// clubs suggests shows as read for you; the database sets that mark (`supabase/2026-12-15-read-list.sql`).
+// People in your clubs see the list when they open you from Members.
+const readEl = byId("readlist");
+const readBody = byId("readlist-body");
+const readHas = (book) => (state.readList || []).some((b) => tbrKey(b.title, b.author) === tbrKey(book.title, book.author));
+
+let readUi = null;
+let readFound = null;     // null: nothing searched; else { busy, list, note }
+let readClubBooks = null; // books your clubs have read: { club, books } for each club
+let readFresh = new Set(); // ids that just joined the list, so they ease in
+let readSeq = 0;
+let readTimer = 0;
+let readIds = "";
+let readCloseTimer = 0;
+
+async function loadReadList() {
+  if (!state.account) return;
+  const { data, error } = await db.from("read_list_books").select(TBR_COLS).order("created_at", { ascending: false });
+  // Before the SQL has run (or offline) the list is simply not there.
+  if (error) return;
+  state.readList = data;
+  readChanged();
+}
+
+// The list changed: the row on Your clubs and the page follow.
+function readChanged() {
+  const ids = (state.readList || []).map((b) => b.id).join();
+  if (ids !== readIds) {
+    readIds = ids;
+    if (!state.club && !homeEl.hidden) renderHome();
+  }
+  if (readEl.open) paintRead();
+}
+
+// The row on Your clubs, under the TBR.
+function readListTile() {
+  const n = state.readList?.length;
+  return el("button", { class: "tbr-row", type: "button", "data-key": "read-open", "aria-haspopup": "dialog", onclick: openRead },
+    el("span", { class: "tbr-row-icon" }, svgIcon(ICONS.check, 18, 1.8)),
+    el("span", { class: "tbr-row-text" },
+      el("b", { text: "Read" }),
+      el("span", { text: n ? tbrCount(n) : "Books you've read" })),
+    chevronIcon());
+}
+
+// A full-screen page closing: the content goes, then the colour lifts off.
+function closePage(dialog, done) {
+  if (!dialog.open || dialog.classList.contains("closing")) return;
+  dialog.classList.add("closing");
+  return setTimeout(() => {
+    dialog.close();
+    dialog.classList.remove("closing");
+    done?.();
+  }, reduceMotion.matches ? 150 : 200);
+}
+
+function openRead() {
+  if (!state.account) return;
+  readFound = null;
+  readClubBooks = null;
+  readFresh = new Set();
+  clearTimeout(readTimer);
+  readSeq++;
+  readEl.classList.remove("closing");
+  buildRead();
+  if (!readEl.open) readEl.showModal();
+  readBody.scrollTop = 0;
+  paintRead();
+  loadReadList();
+  loadReadClubBooks();
+}
+
+function closeRead() {
+  clearTimeout(readTimer);
+  readSeq++;
+  const t = closePage(readEl, () => {
+    readUi = null;
+    document.querySelector('[data-key="read-open"]')?.focus({ preventScroll: true });
+  });
+  if (t) readCloseTimer = t;
+}
+readEl.addEventListener("cancel", (e) => { e.preventDefault(); closeRead(); });
+
+// Built once per visit; searching and adding repaint only their own part, so the field you are
+// typing in is never replaced.
+function buildRead() {
+  clearTimeout(readCloseTimer);
+  const input = el("input", { id: "read-search", class: "tbr-input", type: "text", enterkeyhint: "search", autocomplete: "off", autocapitalize: "off", spellcheck: "false",
+    maxlength: "300", placeholder: "Search by title or author, or paste a link", "aria-label": "Search for a book you've read" });
+  input.addEventListener("input", onReadSearch);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); onReadSearch(); } });
+  readUi = {
+    input,
+    sub: el("p", { class: "tbr-sub" }),
+    msg: el("p", { class: "tbr-msg", role: "status", "aria-live": "polite" }),
+    found: el("div", { class: "tbr-found" }),
+    list: el("section", { class: "tbr-section", "aria-labelledby": "read-list-label" }),
+    clubs: el("div", { class: "tbr-clubs" }),
+  };
+  const back = el("button", { class: "mt-back", type: "button", "data-key": "read-back", onclick: closeRead },
+    svgIcon(ICONS.back, 16, 1.7), el("span", { text: "Your clubs" }));
+  readBody.replaceChildren(
+    el("div", { class: "mt-top" }, back),
+    el("div", { class: "mt-main" },
+      el("div", { class: "tbr-hero" },
+        el("p", { class: "mt-label mt-gold", text: "Your list" }),
+        el("h1", { id: "readlist-title", class: "tbr-title", text: "Read" }),
+        readUi.sub,
+        el("p", { class: "tbr-note", text: "People in your clubs can see this list on your profile." })),
+      el("div", { class: "tbr-search" }, input, readUi.msg),
+      readUi.found,
+      readUi.list,
+      readUi.clubs));
+}
+
+function paintRead() {
+  if (!readUi) return;
+  const list = state.readList;
+  const focusKey = readBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
+  readUi.sub.textContent = list == null ? "" : list.length ? tbrCount(list.length) : "Nothing here yet";
+  paintReadFound();
+  paintReadList();
+  paintReadClubs();
+  readFresh = new Set();
+  if (focusKey) readBody.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
+
+function readSays(text, isError = false) {
+  if (!readUi) return;
+  readUi.msg.textContent = text;
+  readUi.msg.classList.toggle("error", isError);
+}
+
+function readAddButton(book, key) {
+  if (readHas(book)) return el("span", { class: "tbr-added" }, checkIcon(), el("span", { text: "On your list" }));
+  const b = mtButton("Add", { cls: "pri tbr-act", key, icon: svgIcon(ICONS.plus, 14, 1.8) });
+  b.addEventListener("click", () => addToReadList(book, b));
+  return b;
+}
+
+async function addToReadList(book, btn) {
+  btn.disabled = true;
+  readSays("");
+  const row = {
+    p_title: book.title.trim().slice(0, 200),
+    p_author: book.author?.trim().slice(0, 200) || null,
+    p_pages: Number.isInteger(book.pages) && book.pages >= 1 && book.pages <= 20000 ? book.pages : null,
+    p_description: book.description?.trim().slice(0, 5000) || null,
+    p_cover_url: isCoverUrl(book.cover_url) ? book.cover_url : null,
+    p_link: book.link && isHttps(book.link) && book.link.length <= 500 ? book.link : null,
+    p_hc_url: book.hc_url?.startsWith("https://hardcover.app/") && book.hc_url.length <= 500 ? book.hc_url : null,
+  };
+  const { data, error } = await db.rpc("add_to_read_list", row);
+  if (error || !data) {
+    btn.disabled = false;
+    readSays(String(error?.message || "").includes("TOO_MANY") ? "Your list is full: 1,000 books is the most." : "Couldn't add it. Try again.", true);
+    return;
+  }
+  state.readList = [{ id: data, title: row.p_title, author: row.p_author, pages: row.p_pages, description: row.p_description,
+    cover_url: row.p_cover_url, link: row.p_link, hc_url: row.p_hc_url, created_at: new Date().toISOString() },
+    ...(state.readList || []).filter((b) => b.id !== data)];
+  readFresh.add(data);
+  readChanged();
+  // The database has now marked any open book of yours in a club that matches; the club pages read it when opened.
+}
+
+// Take it off the list: two taps, since a list is slow to build. The row closes up behind it.
+function readRemoveButton(book) {
+  const label = "Remove";
+  const b = mtButton(label, { cls: "quiet tbr-act", key: `read-rm-${book.id}` });
+  b.setAttribute("aria-label", `Remove ${book.title} from your list`);
+  let timer = 0;
+  b.addEventListener("click", async () => {
+    if (!b.classList.contains("armed")) {
+      b.classList.add("armed");
+      b.firstElementChild.textContent = "Sure?";
+      timer = setTimeout(() => { b.classList.remove("armed"); b.firstElementChild.textContent = label; }, 3000);
+      return;
+    }
+    clearTimeout(timer);
+    b.disabled = true;
+    readSays("");
+    const { error } = await db.rpc("remove_from_read_list", { p_id: book.id });
+    if (error) {
+      b.disabled = false;
+      b.classList.remove("armed");
+      b.firstElementChild.textContent = label;
+      readSays("Couldn't remove it. Try again.", true);
+      return;
+    }
+    const row = b.closest(".tbr-item");
+    if (row && !reduceMotion.matches) {
+      row.style.overflow = "hidden";
+      const h = row.offsetHeight;
+      await row.animate({ height: [`${h}px`, "0px"], opacity: [1, 0], paddingTop: [null, "0px"], paddingBottom: [null, "0px"] },
+        { duration: 220, easing: CALM, fill: "forwards" }).finished.catch(() => {});
+    }
+    state.readList = (state.readList || []).filter((x) => x.id !== book.id);
+    readChanged();
+  });
+  return b;
+}
+
+function paintReadList() {
+  const list = state.readList;
+  const title = el("h2", { id: "read-list-label", class: "mt-label", text: "On your list" });
+  let body;
+  if (list == null) body = el("p", { class: "tbr-empty", text: "Loading…" });
+  else if (!list.length) {
+    body = el("p", { class: "tbr-empty", text: readClubBooks?.length
+      ? "Nothing here yet. Search for a book above, or add one your clubs have read."
+      : "Nothing here yet. Search for a book above to add it." });
+  } else body = el("div", { class: "tbr-items" }, ...list.map((b) => tbrBookRow(b, readRemoveButton(b), { fresh: readFresh.has(b.id) })));
+  readUi.list.replaceChildren(title, body);
+}
+
+// Books your clubs have read that aren't on your list yet, club by club, newest first.
+async function loadReadClubBooks() {
+  const { data, error } = await db.from("books")
+    .select("id,title,author,pages,description,link,cover_url,hc_url,club_id,finished_at")
+    .eq("status", "read").is("deleted_at", null).order("finished_at", { ascending: false });
+  if (error || !readUi) return;
+  readClubBooks = state.clubs.filter((c) => !c.suspended)
+    .map((club) => ({ club, books: data.filter((b) => b.club_id === club.id) }))
+    .filter((g) => g.books.length);
+  paintRead();
+}
+
+function paintReadClubs() {
+  const groups = (readClubBooks || [])
+    .map((g) => ({ club: g.club, books: g.books.filter((b) => !readHas(b)).slice(0, 8) }))
+    .filter((g) => g.books.length);
+  if (!groups.length) { readUi.clubs.replaceChildren(); return; }
+  readUi.clubs.replaceChildren(el("section", { class: "tbr-section", "aria-labelledby": "read-clubs-label" },
+    el("h2", { id: "read-clubs-label", class: "mt-label", text: "Read in your clubs" }),
+    ...groups.map((g) => el("div", { class: "tbr-club" },
+      el("p", { class: "tbr-club-name", text: g.club.name }),
+      el("div", { class: "tbr-items" }, ...g.books.map((b) => tbrBookRow(b, readAddButton(b, `read-add-${b.id}`))))))));
+}
+
+function onReadSearch() {
+  const text = readUi.input.value.trim();
+  clearTimeout(readTimer);
+  const seq = ++readSeq;
+  readSays("");
+  if (text.length < 3 && !isLinkText(text)) { readFound = null; paintReadFound(); return; }
+  readFound = { busy: true, list: readFound?.list || [], note: "" };
+  paintReadFound();
+  readTimer = setTimeout(async () => {
+    const { list, note } = await findBooks(text);
+    if (seq !== readSeq || !readUi) return;
+    readFound = { busy: false, list, note };
+    paintReadFound();
+  }, 350);
+}
+
+function paintReadFound() {
+  if (!readUi) return;
+  const f = readFound;
+  readUi.found.classList.toggle("busy", !!f?.busy);
+  if (!f) { readUi.found.replaceChildren(); return; }
+  const rows = f.list.map((b, i) => tbrBookRow(b, readAddButton(b, `read-found-${i}`)));
+  readUi.found.replaceChildren(...(rows.length ? [el("div", { class: "tbr-items tbr-results" }, ...rows)]
+    : f.note && !f.busy ? [el("p", { class: "tbr-empty", text: f.note })] : []));
+}
 
 /* ---------- sorting the suggestions ---------- */
 

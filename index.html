@@ -25,7 +25,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261215-0700">
+  <link rel="stylesheet" href="style.css?v=20261215-0100">
 </head>
 <body>
   <!-- Your clubs: every club you're in, then a way to start or join one. -->
@@ -118,6 +118,9 @@
             </div>
           </div>
         </div>
+        <label id="pitch-field" class="pitch-field"><span>Pitch <span class="optional">(optional)</span></span>
+          <textarea id="f-pitch" name="pitch" maxlength="300" rows="2" placeholder="Why should the club read this next?"></textarea>
+        </label>
         <div class="form-actions">
           <button id="cancel-form" class="btn btn-quiet" type="button">Cancel</button>
           <button id="save-form" class="btn btn-primary" type="submit" disabled>Suggest</button>
@@ -182,6 +185,17 @@
       </div>
     </section>
 
+    <section id="past-section" class="section past-section" aria-labelledby="past-title" hidden>
+      <div class="section-head">
+        <h2 id="past-title" class="section-title">Past suggestions <span id="past-count" class="section-count">0</span></h2>
+        <div class="section-tools"><button id="past-toggle" class="btn btn-quiet btn-sm" type="button" aria-expanded="false" aria-controls="past">Show</button></div>
+      </div>
+      <div id="past" class="past-list" hidden>
+        <p id="past-note" class="past-note">Suggestions from earlier rounds.</p>
+        <div id="past-grid" class="past-grid"></div>
+      </div>
+    </section>
+
     <section id="shelf-section" class="section" aria-labelledby="shelf-title" hidden>
       <div class="section-head">
         <h2 id="shelf-title" class="section-title">Read <span id="shelf-count" class="section-count">0</span></h2>
@@ -209,6 +223,11 @@
   <!-- Your TBR: books you want to read, kept on your account. Opens from Your clubs. -->
   <dialog id="tbr" class="meeting tbr" aria-labelledby="tbr-title">
     <div id="tbr-body" class="meeting-body"></div>
+  </dialog>
+
+  <!-- Your Read list: books you've read, kept on your account. Opens from Your clubs. -->
+  <dialog id="readlist" class="meeting tbr readlist" aria-labelledby="readlist-title">
+    <div id="readlist-body" class="meeting-body"></div>
   </dialog>
 
   <dialog id="sheet" class="sheet" aria-labelledby="sheet-title">
@@ -352,6 +371,7 @@
       <h2 id="picker-title">Choose the next book</h2>
       <div id="picker-list" class="picker-list" role="radiogroup" aria-labelledby="picker-title"></div>
       <span id="picker-error" class="field-error" hidden>Pick a book first.</span>
+      <p class="picker-note">The other suggestions move to Past suggestions, where anyone can bring one back. Everyone’s top 3 is cleared.</p>
       <div class="confirm-actions">
         <button value="cancel" class="btn btn-quiet" type="submit" formnovalidate>Cancel</button>
         <button id="picker-ok" value="ok" class="btn btn-primary" type="submit">Start reading</button>
@@ -386,6 +406,6 @@
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261215-0700"></script>
+  <script type="module" src="app.js?v=20261215-0100"></script>
 </body>
 </html>

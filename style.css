@@ -1700,6 +1700,125 @@ html.theme-fade::view-transition-new(root) {
 .profile-msg:empty { display: none; }
 .profile-username { font-size: 17px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; min-height: 1.4em; }
 .profile-note { margin: 0; min-height: 0; }
+/* Profile's corner menu: the ⋯ sits at the right end of the sheet's heading, the menu opens under it. */
+.club-more { position: relative; margin: -4px -8px -4px auto; } /* 44px tall, but takes no more room than the heading, so Profile and Admin keep the same height */
+.club-more[hidden] { display: none; }
+.club-more .sheet-menu { z-index: 3; }
+.club-more .sheet-menu-item { white-space: nowrap; }
+/* Links to Hardcover and Goodreads: small and quiet, up under the name, so they're seen first without shouting. */
+.profile-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.links-top { justify-content: center; margin: -10px 0 18px; }
+.person-links { margin-top: 8px; }
+.profile-link {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 10px;
+  font-size: 13px; font-weight: 500; color: var(--ink-2); text-decoration: none;
+  background: transparent; border: 1px solid var(--line); border-radius: 999px;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease;
+}
+.profile-link:active { transform: scale(0.97); }
+.profile-link:focus-visible, .link-edit:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.profile-link-icon { flex: none; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; color: var(--ink-3); }
+.link-edit {
+  min-height: 28px; padding: 0 8px; font: inherit; font-size: 13px; color: var(--ink-3); background: transparent; border: 0; border-radius: 8px; cursor: pointer;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+@media (hover: hover) and (pointer: fine) { .profile-link:hover { background: var(--line); color: var(--ink); } .link-edit:hover { color: var(--ink); background: var(--line); } }
+.link-field { display: flex; flex-direction: column; gap: 4px; }
+.link-label { font-size: 14px; font-weight: 500; color: var(--ink-2); }
+
+/* About, favourite books and the profile a club sees. Cards are quiet; the cover does the talking. */
+.profile-visible { margin: -8px 0 20px; font-size: 13px; line-height: 19px; color: var(--ink-3); text-align: center; }
+.about-input { resize: none; min-height: 0; line-height: 1.45; }
+.about-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; margin-top: -2px; }
+.about-foot .btn-sm { padding: 5px 14px; }
+/* About: Save sits inside the field's bottom corner and fades in once the text changes, so nothing below moves. */
+.about-wrap { position: relative; }
+.about-wrap .about-input { padding-bottom: 40px; }
+.about-foot.is-inside { position: absolute; left: 12px; right: 8px; bottom: 6px; min-height: 0; margin: 0; pointer-events: none; }
+.about-foot.is-inside .btn { pointer-events: auto; }
+.about-foot.is-inside .btn.is-idle { pointer-events: none; }
+.about-foot .btn { margin-left: auto; transition: transform 160ms var(--ease-out), opacity 180ms ease, background-color 150ms ease; }
+.about-foot .btn.is-idle { opacity: 0; pointer-events: none; }
+.about-count { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink-3); }
+
+/* Favourites: one row of three covers, nothing else. */
+.fav-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.fav-cover {
+  display: block; width: 100%; padding: 0; border: 0; background: transparent; border-radius: 4px 8px 8px 4px; cursor: pointer;
+  transition: transform 160ms var(--ease-out), box-shadow 160ms ease;
+}
+.fav-cover:active { transform: scale(0.97); }
+.fav-cover .cover-fav { width: 100%; height: auto; aspect-ratio: 2 / 3; }
+.fav-cover[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink-3); }
+.fav-cover:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.fav-empty {
+  display: grid; place-items: center; aspect-ratio: 2 / 3; color: var(--ink-3);
+  border: 1px dashed var(--line); border-radius: 6px; background: transparent;
+}
+.fav-hint { margin: 2px 0 0; font-size: 13px; line-height: 19px; color: var(--ink-3); }
+/* Someone's note opens under the row: the height eases from 0 so what's below moves with it. */
+.fav-caption { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 220ms var(--ease-out); }
+.fav-caption.open { grid-template-rows: 1fr; }
+.fav-caption-in { overflow: hidden; min-height: 0; display: flex; flex-direction: column; gap: 2px; }
+.fav-caption.open .fav-caption-in { padding-top: 6px; }
+.fav-card {
+  display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px; text-align: left;
+  font: inherit; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-xs);
+}
+button.fav-card { cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease; }
+button.fav-card:active { transform: scale(0.98); }
+.fav-card.is-static { box-shadow: none; align-items: flex-start; }
+.fav-card .cover { flex: none; }
+.fav-card .card-chev { position: static; translate: none; flex: none; }
+.fav-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fav-title { font-family: var(--serif); font-size: 17px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.fav-author { font-size: 14px; line-height: 19px; color: var(--ink-2); overflow-wrap: anywhere; }
+.fav-note {
+  margin-top: 6px; font-size: 14px; line-height: 20px; font-style: italic; color: var(--ink-2); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+.is-static .fav-note { -webkit-line-clamp: 5; }
+.fav-empty { min-height: 66px; background: transparent; border-style: dashed; box-shadow: none; color: var(--ink-3); }
+.fav-empty .fav-title { font-family: inherit; font-size: 15px; font-weight: 500; color: var(--ink-2); }
+.fav-plus { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 50%; background: var(--line); color: var(--ink-2); }
+.fav-plus svg { fill: none; stroke: currentColor; stroke-linecap: round; }
+.fav-help { margin: 0 0 12px; font-size: 14px; line-height: 20px; color: var(--ink-2); }
+.fav-results { margin-top: 8px; min-height: 120px; transition: opacity 180ms ease; }
+.fav-results.busy { opacity: 0.55; }
+.fav-hit {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 8px; margin: 0 -8px; text-align: left;
+  font: inherit; color: var(--ink); background: transparent; border: 0; border-radius: 12px; cursor: pointer;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease;
+}
+.fav-hit:active { background: var(--line); transform: scale(0.99); }
+.fav-hit .cover { flex: none; }
+.fav-chosen { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; }
+.fav-chosen .fav-card { flex: 1; min-width: 0; }
+.fav-actions { justify-content: space-between; }
+.fav-actions .btn-primary { margin-left: auto; }
+
+.avatar-xl { --ring: 3px; width: 76px; height: 76px; font-size: 30px; flex: none; }
+.person-hero { display: flex; align-items: center; gap: 16px; margin: 2px 0 20px; }
+.person-id { min-width: 0; }
+.person-name-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.person-name { margin: 0; font-family: var(--serif); font-size: 24px; font-weight: 600; line-height: 1.2; color: var(--ink); overflow-wrap: anywhere; }
+.person-since { margin: 2px 0 0; font-size: 13px; line-height: 19px; color: var(--ink-3); }
+.person-bio { margin: 0 0 22px; font-size: 17px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+.person-empty { margin: 8px 0 0; font-size: 15px; line-height: 22px; color: var(--ink-2); }
+.person-note { margin-top: 18px; }
+.person-manage { margin-top: 24px; }
+@media (hover: hover) and (pointer: fine) {
+  .fav-cover:hover { transform: translateY(-2px); }
+  button.fav-card:hover, .fav-hit:hover { background: var(--line); }
+  button.fav-card:hover .card-chev { translate: 3px 0; stroke: var(--ink-2); }
+}
+button.fav-card:focus-visible, .fav-hit:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  button.fav-card:active, .fav-hit:active, .fav-cover:active { transform: none; }
+  .fav-cover:hover { transform: none; }
+  .fav-caption { transition: none; }
+}
 .club-navs { display: flex; flex-direction: column; margin: 6px 0 0; border-top: 1px solid var(--line); }
 .club-nav {
   display: flex; align-items: center; justify-content: space-between; width: 100%;
@@ -1850,7 +1969,7 @@ button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .seg-3 button[aria-pressed="true"], .seg-slide button[aria-pressed="true"] { background: transparent; box-shadow: none; }
 .seg-3 button, .seg-slide button { transition: color 200ms ease; }
 @media (prefers-reduced-motion: reduce) {
-  .club-nav:active, .club-person:active, .club-back:active { transform: none; }
+  .club-nav:active, .club-person:active, .club-back:active, .profile-link:active { transform: none; }
   .settle-in { transform: none; @starting-style { opacity: 0; transform: none; } }
   .seg-3 .seg-thumb, .seg-slide .seg-thumb { transition: none; }
 }
@@ -2353,6 +2472,7 @@ button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .tbr-hero { padding: 20px 20px 0; }
 .tbr-title { margin: 10px 0 0; font-family: var(--serif); font-size: 36px; font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; color: var(--m-head); }
 .tbr-sub { min-height: 1.5em; margin: 8px 0 0; font-size: 16px; color: var(--m-ink-2); font-variant-numeric: tabular-nums; }
+.tbr-note { margin: 4px 0 0; font-size: 14px; line-height: 20px; color: var(--m-ink-3); }
 .tbr-search { margin: 14px 20px 0; }
 .tbr-input {
   display: block; width: 100%; min-height: 48px; padding: 0 14px; border-radius: 12px;
@@ -2424,6 +2544,14 @@ button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .tbr-added { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 6px; font-size: 14px; font-weight: 600; color: var(--m-ink-3); }
 .tbr-added .check-icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (prefers-reduced-motion: reduce) { .tbr-item.fresh { animation: none; } }
+
+.read-rows { display: flex; flex-direction: column; }
+.read-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.read-row:last-child { border-bottom: 0; }
+.read-row:focus { outline: none; }
+.read-row .cover { flex: none; }
+.read-row .fav-title { font-size: 16px; }
+.read-more { margin-left: -10px; }
 
 /* What the app is, for someone who has just arrived: a headline and a line. */
 .hello { grid-column: 1 / -1; max-width: 520px; margin: 4px 0 18px; }
@@ -2789,3 +2917,45 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .admin-card .pin-request-actions { flex-wrap: wrap; justify-content: flex-start; }
 .admin-card .pin-request-actions .btn { white-space: nowrap; }
 .club-suspended .member-field { margin: 0; padding: 0; }
+
+/* ---------- pitch note and past suggestions ---------- */
+
+/* The suggester's reason to pick the book. It stands in for the blurb on a suggestion's card. */
+.pitch-note {
+  margin: 10px 0 0; padding-left: 10px; font-size: 14px; line-height: 1.4; color: var(--ink);
+  border-left: 2px solid color-mix(in srgb, var(--ink-3) 55%, transparent); overflow-wrap: anywhere;
+}
+.pitch-text {
+  margin: 0; font-style: italic;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+.pitch-label {
+  display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--ink-3); margin-bottom: 1px;
+}
+.sheet-pitch { margin-top: 18px; padding-left: 12px; border-left: 2px solid color-mix(in srgb, var(--ink-3) 55%, transparent); }
+.sheet-pitch h3 { font-size: 13px; font-weight: 600; color: var(--ink-3); margin: 0 0 4px; }
+.sheet-pitch p { margin: 0; font-size: 15px; line-height: 1.5; font-style: italic; white-space: pre-line; overflow-wrap: anywhere; color: var(--ink); }
+.pitch-field textarea { min-height: 0; }
+
+.picker-note { margin: 12px 0 0; font-size: 13px; line-height: 1.4; color: var(--ink-3); text-wrap: balance; }
+
+.past-section .section-title { margin: 0; }
+.past-note { margin: 0 0 12px; font-size: 13px; color: var(--ink-3); }
+.past-grid { display: flex; flex-wrap: wrap; gap: 12px; }
+/* A cover you can tap: it presses in, and the picked one lifts out of the rest with a ring. */
+.past-cover {
+  position: relative; padding: 0; border: 0; background: none; border-radius: 6px; cursor: pointer; line-height: 0;
+  transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out);
+}
+.past-cover .cover { transition: box-shadow 160ms var(--ease-out); }
+.past-cover:active { transform: scale(0.96); }
+.past-cover:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.pitch-field { margin-top: 16px; }
+
+/* Past suggestions: the sheet's two buttons stack, and a note about a taken suggestion sits above them. */
+.past-sheet-actions { grid-template-columns: 1fr; }
+.past-taken { margin: 0; font-size: 13px; color: var(--ink-3); }
+.sheet-bring { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+.sheet-bring:disabled { opacity: 0.4; cursor: default; }
+.sheet-remove-past { color: var(--ink-3); }
