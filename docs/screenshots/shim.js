@@ -108,6 +108,24 @@ async function select(table, qs, claims, headers) {
   } catch (e) { return pgError(e); }
 }
 
+// PATCH with eq filters: enough for the page's own updates (removing a book sets deleted_at).
+async function update(table, qs, body, claims) {
+  const sets = []; const vals = [];
+  for (const [k, v] of Object.entries(body || {})) { vals.push(v); sets.push(`${ident(k)} = $${vals.length}`); }
+  const where = [];
+  for (const [k, v] of qs.entries()) {
+    const m = /^eq\.(.*)$/.exec(v);
+    if (m) { vals.push(m[1]); where.push(`${ident(k)}::text = $${vals.length}`); }
+  }
+  if (!sets.length || !where.length) return { status: 400, body: { message: "demo shim: PATCH needs a body and an eq filter" } };
+  try {
+    return await inTx(claims, async (c) => {
+      const r = await c.query(`update public.${ident(table)} set ${sets.join(", ")} where ${where.join(" and ")}`, vals);
+      return { status: r.rowCount ? 204 : 200, body: null };
+    });
+  } catch (e) { return pgError(e); }
+}
+
 // One request in, one answer out: { status, body }.
 async function handle({ method, url, headers, body }) {
   const u = new URL(url);
@@ -126,6 +144,7 @@ async function handle({ method, url, headers, body }) {
   if (rp) return rpc(rp[1], body ? JSON.parse(body) : {}, claims);
   const tb = /^\/rest\/v1\/([a-z0-9_]+)$/.exec(u.pathname);
   if (tb && method === "GET") return select(tb[1], u.searchParams, claims, headers);
+  if (tb && method === "PATCH") return update(tb[1], u.searchParams, body ? JSON.parse(body) : {}, claims);
   if (u.pathname.startsWith("/storage/")) return { status: 404, body: { message: "no storage in the demo" } };
   return { status: 501, body: { message: `demo shim: ${method} ${u.pathname}` } };
 }

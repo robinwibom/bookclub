@@ -1,7 +1,14 @@
 import { createClient } from "./vendor/supabase.js?v=2.120.0";
 import { CONFIG } from "./config.js";
+import { meetFrom, meetRange as meetRangeText, meetingEvent, icsFile } from "./ics.js?v=20261215-0700";
 
-const TOP = 3;
+// How many places a list has, and the other settings a club's organisers choose (Club settings).
+// Clubs saved before the settings existed have none: they read as the old fixed rules.
+// `places` is what is in use now: the choice (`top_n`) when the club has room for five, otherwise three.
+const topN = () => state.club?.places || 3;
+const topWord = () => `top ${topN()}`;
+const topCount = () => (topN() === 5 ? "five" : "three");
+const maxSuggestions = () => state.club?.max_suggestions || 1;
 const byId = (id) => document.getElementById(id);
 // The form card moves in and out of the board, so look inside it when it's detached.
 const formCard = byId("form-card");
@@ -25,10 +32,12 @@ const state = {
   stats: undefined,    // your reading stats for Profile (my_reading_stats); undefined: not loaded yet, null: not available
   profile: { colour: null, photo: null }, // your own avatar: a chosen colour (null: picked from your id) and a photo URL
   tbr: null,         // your TBR list (null until it is loaded)
+  readList: null,    // your Read list (null until it is loaded)
   clubs: [],         // every club this account is in (my_clubs), with your name and role there
   club: null,        // the club open now, or null on Your clubs
   member: null,      // { id, name, role, own_books } once this browser has a name
-  ranking: [],       // this member's top 3, book ids in order
+  ranking: [],       // this member's top list (3 or 5 places), book ids in order
+  suggesters: new Map(), // book id -> who suggested it, for clubs that show it
   canWrite: false,
   books: [],
   marks: [],
@@ -208,20 +217,35 @@ function showLastSeenClub() {
 }
 
 
+// The columns of a book the page reads. Series, genres and cover style (supabase/2026-12-14-book-facts.sql)
+// are asked for too, and left out if the database doesn't have them yet, so the page works
+// whether the SQL or the update goes live first.
+const BOOK_COLS = "id,title,author,pages,description,pitch,link,cover_url,cover_color,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url";
+const BOOK_FACT_COLS = "series_name,series_position,series_books,genres,cover_style,facts_at";
+let factsReady = true;
+async function loadBooks(club) {
+  const query = (cols) => db.from("books").select(cols).eq("club_id", club).is("deleted_at", null).order("created_at", { ascending: true });
+  if (factsReady) {
+    const res = await query(`${BOOK_COLS},${BOOK_FACT_COLS}`);
+    // 42703: the column doesn't exist (yet).
+    if (!res.error || res.error.code !== "42703") return res;
+    factsReady = false;
+  }
+  return query(BOOK_COLS);
+}
+
 async function load() {
   if (!state.club) { await loadClubs(); return; }
   const club = clubId();
-  const [booksRes, marksRes, whoRes, ranksRes, scoresRes, ratingsRes] = await Promise.all([
-    db.from("books")
-      .select("id,title,author,pages,description,pitch,link,cover_url,cover_color,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url")
-      .eq("club_id", club)
-      .is("deleted_at", null)
-      .order("created_at", { ascending: true }),
+  const [booksRes, marksRes, whoRes, ranksRes, scoresRes, ratingsRes, namesRes] = await Promise.all([
+    loadBooks(club),
     db.from("read_marks").select("device_id,book_id"),
     state.canWrite ? db.rpc("whoami", { p_club: club }) : Promise.resolve({ data: null }),
     state.canWrite ? db.from("ranks").select("member_id,position,book_id").eq("club_id", club).order("position") : Promise.resolve({ data: [] }),
     db.rpc("book_scores"),
     state.canWrite ? db.from("ratings").select("member_id,book_id,score,skipped") : Promise.resolve({ data: [] }),
+    // Who suggested what, only asked for in clubs that show it.
+    state.canWrite && state.club.show_suggester ? db.rpc("suggesters", { p_club: club }) : Promise.resolve({ data: [] }),
   ]);
   const failed = booksRes.error || marksRes.error;
   if (failed) throw failed;
@@ -233,6 +257,8 @@ async function load() {
   const here = new Set(state.books.map((b) => b.id));
   state.marks = marksRes.data.filter((m) => here.has(m.book_id));
   state.member = whoRes.data || null;
+  // Names are extra, like scores: a failed ask leaves the cards without them.
+  state.suggesters = new Map((namesRes.data || []).map((r) => [r.book_id, r.name]));
   // No longer in this club (someone removed you): back to Your clubs.
   if (state.canWrite && !whoRes.error && !state.member) {
     toast(`You're no longer in ${state.club.name}`);
@@ -262,6 +288,7 @@ async function load() {
   if (changed) render();
   // The rating prompt waits for the fresh answer, so it never rests on the last copy.
   if (changed || !freshSeen) maybePromptRating();
+  maybeAskTrim();
   freshSeen = true;
 }
 let freshSeen = false; // this club's fresh data has arrived at least once
@@ -269,7 +296,7 @@ let freshSeen = false; // this club's fresh data has arrived at least once
 // What the screen is drawn from, to tell a reload that changes nothing from one that does.
 let renderedSig = null;
 const stateSig = () => JSON.stringify([
-  state.club, state.canWrite, state.books, state.marks, state.member, state.ranking,
+  state.club, state.canWrite, state.books, state.marks, state.member, state.ranking, [...state.suggesters],
   [...state.scores], [...state.myRatings], state.meetings, state.memberCount,
 ]);
 
@@ -282,6 +309,17 @@ async function loadMeetings() {
   if (error || !data) return;
   state.meetings = data.sessions || [];
   state.memberCount = data.members || 0;
+  await loadMeetingPages(now.id);
+}
+// The pages a chapters meeting reads (supabase/2026-12-14-meeting-pages.sql), read from the table so
+// book_sessions stays as it is. Left out if the columns aren't there yet.
+let pagesReady = true;
+async function loadMeetingPages(bookId) {
+  if (!pagesReady || !state.meetings.some((m) => m.unit === "chapters")) return;
+  const { data, error } = await db.from("sessions").select("id,from_page,to_page").eq("book_id", bookId);
+  if (error) { if (error.code === "42703") pagesReady = false; return; }
+  const byId = new Map(data.map((r) => [r.id, r]));
+  for (const m of state.meetings) Object.assign(m, { from_page: byId.get(m.id)?.from_page ?? null, to_page: byId.get(m.id)?.to_page ?? null });
 }
 
 let reloadTimer;
@@ -304,7 +342,11 @@ function subscribe() {
   const only = club ? { filter: `club_id=eq.${club}` } : {};
   channel = db.channel(club ? `club-${club}` : "clubs")
     .on("postgres_changes", { event: "*", schema: "public", table: "books", ...only }, scheduleReload)
-    .on("postgres_changes", { event: "*", schema: "public", table: "clubs" }, scheduleReload);
+    .on("postgres_changes", { event: "*", schema: "public", table: "clubs" }, () => {
+      scheduleReload();
+      // A club's settings (top 3 or top 5, suggestions each...) reach everyone who has it open.
+      if (state.club) loadClubs().catch(() => {});
+    });
   if (club) {
     channel
       .on("postgres_changes", { event: "*", schema: "public", table: "ranks", ...only }, scheduleReload)
@@ -340,19 +382,64 @@ const isModerator = () => role() === "moderator" || role() === "organiser";
 const isOrganiser = () => role() === "organiser";
 // Your own book, or any book for a moderator.
 const canEdit = (book) => state.canWrite && (isMine(book) || isModerator());
-// One open suggestion each: your book among the suggestions, if you have one. Another can be
-// suggested once it is read, started or removed. The database enforces it too.
-const mySuggestion = () => suggestions().find(isMine) || null;
+// A few open suggestions each (one, unless the club says more): your books among the suggestions.
+// Another can be suggested once one is read, started or removed. The database enforces it too.
+const mySuggestions = () => suggestions().filter(isMine);
+// Whether you've used all the suggestions the club allows each person (Club settings).
+const suggestionsUsedUp = () => mySuggestions().length >= maxSuggestions();
+const suggestionLimitText = () => (maxSuggestions() === 1
+  ? "You've already suggested a book. Remove it to suggest another."
+  : `You've already suggested ${SUGGESTION_WORDS[maxSuggestions()].toLowerCase()} books. Remove one to suggest another.`);
+/* Fewer suggestions each than you have: the club's organiser lowered the number. You are asked which of
+   yours to remove, one at a time, until you are back within it. Nothing is removed for you. "Not now"
+   closes it until the page is opened again (or the number changes). */
+const trimEl = byId("trim");
+const trimmedLater = new Set();
+const trimKey = () => `${clubId()}:${maxSuggestions()}`;
+let trimAutoClosed = false;
+const excessSuggestions = () => Math.max(0, mySuggestions().length - maxSuggestions());
+function maybeAskTrim() {
+  if (!state.canWrite || !state.member || !state.club) return;
+  if (excessSuggestions() === 0) {
+    if (trimEl.open) { trimAutoClosed = true; trimEl.close(); }
+    return;
+  }
+  if (trimEl.open) { renderTrim(); return; }
+  // Waits for a quiet moment: another dialog or sheet being open comes first.
+  if (trimmedLater.has(trimKey()) || document.querySelector("dialog[open]")) return;
+  renderTrim();
+  trimEl.returnValue = "";
+  trimEl.showModal();
+}
+function renderTrim() {
+  const most = maxSuggestions();
+  byId("trim-text").textContent = `${state.club.name} now only allows ${most} ${most === 1 ? "suggestion" : "suggestions"} each, and you currently have ${mySuggestions().length}.`;
+  byId("trim-title").textContent = excessSuggestions() === 1 ? "Remove a suggestion" : "Remove suggestions";
+  byId("trim-more").textContent = `Remove ${excessSuggestions()} more`;
+  byId("trim-list").replaceChildren(...mySuggestions().map((book) =>
+    el("li", { class: "pool-row" },
+      bookCover(book, "cover cover-sm", `trim-${book.id}`),
+      el("span", { class: "slot-text" },
+        el("span", { class: "slot-title", text: book.title }),
+        book.author ? el("span", { class: "slot-author", text: book.author }) : null),
+      el("button", { class: "btn btn-sm trim-remove", type: "button", "data-key": `trim-${book.id}`, "aria-label": `Remove ${book.title}`,
+        onclick: async (e) => { e.currentTarget.disabled = true; await removeBook(book); maybeAskTrim(); } }, "Remove"))));
+}
+trimEl.addEventListener("close", () => {
+  if (!trimAutoClosed) trimmedLater.add(trimKey());
+  trimAutoClosed = false;
+});
+const SUGGESTION_WORDS = ["", "One", "Two", "Three", "Four", "Five"];
 // Suggestions you can put in your top 3: everyone's but your own.
 const rankable = () => suggestions().filter((b) => !isMine(b));
 
 // This member's list, keeping only books that are still suggestions.
 function myRanking() {
   const open = new Set(rankable().map((b) => b.id));
-  return state.ranking.filter((id) => open.has(id));
+  return state.ranking.filter((id) => open.has(id)).slice(0, topN());
 }
 // How many books make a full list: three, or fewer if there aren't three to pick from.
-const needed = () => Math.min(TOP, rankable().length);
+const needed = () => Math.min(topN(), rankable().length);
 
 function tallies() {
   const rankOf = new Map(myRanking().map((id, i) => [id, i + 1]));
@@ -446,7 +533,7 @@ function renderHeader() {
   renderClubHead();
 }
 
-// The bar at the bottom: your three slots at a glance, and the way into the ranking sheet.
+// The bar at the bottom: your slots (three or five) at a glance, and the way into the ranking sheet.
 function renderTopbar() {
   const show = state.canWrite && rankable().length > 0;
   $("topbar").hidden = !show;
@@ -457,20 +544,22 @@ function renderTopbar() {
   // A slot that holds the same book as before stays the same element: redrawing the
   // bar for a change elsewhere must not blink the covers in it.
   const slots = $("topbar-slots");
-  const next = [0, 1, 2].map((i) => {
+  const places = topN();
+  slots.classList.toggle("five", places === 5);
+  const next = Array.from({ length: places }, (_, i) => {
     const book = state.books.find((b) => b.id === list[i]);
     const sig = book ? `${book.id}|${book.cover_url}|${book.title}` : "";
     const kept = slots.children[i];
     if (kept && kept.dataset.sig === sig) return kept;
     const node = el("span", { class: "mini-slot" + (book ? " filled" : ""), "data-sig": sig },
-      book ? coverNode(book.cover_url, book.title, "cover cover-mini", `mini-${book.id}`) : null,
+      book ? bookCover(book, "cover cover-mini", `mini-${book.id}`) : null,
       el("span", { class: "mini-num", text: String(i + 1) }));
     return node;
   });
-  if (slots.children.length !== 3) slots.replaceChildren(...next);
+  if (slots.children.length !== places) slots.replaceChildren(...next);
   else next.forEach((node, i) => { if (slots.children[i] !== node) slots.children[i].replaceWith(node); });
   const left = need - list.length;
-  $("topbar-sub").textContent = !state.member ? "Rank your three favourites"
+  $("topbar-sub").textContent = !state.member ? `Rank your ${topCount()} favourites`
     : left > 0 ? `Pick ${left} more` : "Done. Drag to reorder";
 }
 
@@ -487,11 +576,11 @@ function placeNodes(container, nodes) {
 
 function addCard() {
   // Already suggested: the card stays, quiet, and says why there is no plus.
-  const mine = mySuggestion();
-  if (mine) {
+  if (suggestionsUsedUp()) {
+    const most = maxSuggestions();
     return el("div", { class: "add-card add-card-used", "data-id": "add", "data-key": "add" },
-      el("span", { class: "used-title", text: "One suggestion each" }),
-      el("span", { class: "used-note", text: "Remove yours to suggest another." }),
+      el("span", { class: "used-title", text: most === 1 ? "One suggestion each" : `${SUGGESTION_WORDS[most]} suggestions each` }),
+      el("span", { class: "used-note", text: most === 1 ? "Remove yours to suggest another." : "Remove one of yours to suggest another." }),
     );
   }
   return el("button", {
@@ -572,7 +661,25 @@ function warmCovers() {
   }
 }
 
-function coverNode(url, title, cls = "cover", scope = null) {
+// A book with no cover picture can use one of five drawn covers (the book's cover_style, 1 to 5), made
+// from its title and author.
+const COVER_STYLES = 5;
+function drawnCover(book, cls) {
+  // A long word or a long title gets smaller type (--s, a share of the full size), so it fits the cover
+  // instead of breaking mid-word. The sizes themselves scale with the cover's width (see style.css).
+  const longest = Math.max(1, ...book.title.split(/\s+/).map((w) => w.length));
+  const size = Math.max(0.55, Math.min(1, 8 / longest, 1 - (book.title.length - 12) * 0.0095));
+  return el("div", { class: `${cls} drawn drawn-${book.cover_style}`, "aria-hidden": "true" },
+    el("div", { class: "drawn-in", style: `--s: ${size.toFixed(2)}` },
+      el("span", { class: "drawn-title", text: book.title }),
+      book.author ? el("em", { class: "drawn-author", text: book.author }) : null));
+}
+const hasDrawnCover = (book) => !!book && !isCoverUrl(book.cover_url) && book.cover_style >= 1 && book.cover_style <= COVER_STYLES;
+// The cover of a book, from the book itself so a drawn cover can be told too.
+const bookCover = (book, cls = "cover", scope = null) => coverNode(book.cover_url, book.title, cls, scope, book);
+
+function coverNode(url, title, cls = "cover", scope = null, book = null) {
+  if (hasDrawnCover(book ? { ...book, cover_url: url } : null)) return drawnCover(book, cls);
   const key = scope && isCoverUrl(url) ? `${scope}|${url}|${cls}` : null;
   const kept = key && coverKeep.get(key);
   if (kept) {
@@ -601,9 +708,56 @@ function authorLine(book) {
   const pages = pagesText(book.pages);
   if (!book.author && !pages) return null;
   return el("p", { class: "author" },
-    book.author || null,
-    book.author && pages ? " · " : null,
+    book.author ? el("span", { class: "author-name", text: book.author }) : null,
+    book.author && pages ? " " : null,
+    book.author && pages ? el("span", { class: "sep", text: "·" }) : null,
+    book.author && pages ? " " : null,
     pages ? el("span", { class: "pages", text: pages }) : null);
+}
+
+// "Book 2 of 10 · The Stormlight Archive": which series the book is in, and how many books it has. Hardcover
+// is the source; a book with neither a series nor a count says nothing.
+const bookNo = (n) => (Number.isInteger(+n) ? String(Math.round(n)) : String(+n));
+function seriesText(book) {
+  if (!book.series_name) return null;
+  const n = book.series_position != null ? Number(book.series_position) : null;
+  const of = book.series_books ? Number(book.series_books) : null;
+  if (n != null && of && n <= of) return `Book ${bookNo(n)} of ${of} · ${book.series_name}`;
+  if (n != null) return `Book ${bookNo(n)} · ${book.series_name}`;
+  return of ? `${book.series_name} · ${of} books` : book.series_name;
+}
+const seriesLine = (book, cls = "series-line") => {
+  const text = seriesText(book);
+  return text ? el("p", { class: cls, text }) : null;
+};
+// The two genres most people tag the book with, as quiet tags.
+function genreTags(book, cls = "genres") {
+  const list = Array.isArray(book.genres) ? book.genres.filter((g) => typeof g === "string" && g).slice(0, 2) : [];
+  return list.length ? el("ul", { class: cls, "aria-label": "Genres" }, ...list.map((g) => el("li", { text: g }))) : null;
+}
+
+// Books suggested before series and genres existed get them the first time they are opened:
+// the book-extras Edge Function asks Hardcover once and saves the answer on the book.
+const factsAsked = new Set();
+async function ensureFacts(book) {
+  if (!book || !factsReady || book.facts_at || !state.canWrite || factsAsked.has(book.id)) return;
+  factsAsked.add(book.id);
+  const { data } = await db.functions.invoke("book-extras", { body: { book_id: book.id } });
+  if (!data?.ok) return;
+  const mine = state.books.find((b) => b.id === book.id);
+  if (!mine) return;
+  mine.facts_at = new Date().toISOString();
+  if (data.series) Object.assign(mine, { series_name: data.series.name, series_position: data.series.position, series_books: data.series.books });
+  if (data.genres?.length) mine.genres = data.genres;
+  render();
+  if (state.sheetId === book.id) renderSheet();
+  if (bookEl.open) renderBookScreen();
+}
+
+// "Suggested by Anna", on clubs that show who suggested what. Nothing when the club doesn't.
+function suggesterLine(book) {
+  const name = state.suggesters.get(book.id);
+  return name ? el("p", { class: "suggester", text: `Suggested by ${name}` }) : null;
 }
 
 // Cards show the start of the description, clamped to a few lines.
@@ -625,7 +779,7 @@ function bookText(book, { pitch = true } = {}) {
 // on its own, so it is updated in place.
 const cardCache = new Map();
 function cardFor(book, rank, readCount) {
-  const sig = JSON.stringify([book, readCount, state.canWrite, isMine(book)]);
+  const sig = JSON.stringify([book, readCount, state.canWrite, isMine(book), state.suggesters.get(book.id) || null, topN()]);
   const hit = cardCache.get(book.id);
   if (hit?.sig === sig) {
     syncRank(hit.node, book, rank);
@@ -641,8 +795,8 @@ function syncRank(node, book, rank) {
   if (!btn || Number(btn.dataset.rank || 0) === rank) return;
   btn.dataset.rank = rank || "";
   btn.classList.toggle("ranked", !!rank);
-  btn.title = rank ? `Number ${rank} in your top 3` : "Add to your top 3";
-  btn.setAttribute("aria-label", rank ? `Number ${rank} in your top 3: ${book.title}. Open your top 3.` : `Add ${book.title} to your top 3`);
+  btn.title = rank ? `Number ${rank} in your ${topWord()}` : `Add to your ${topWord()}`;
+  btn.setAttribute("aria-label", rank ? `Number ${rank} in your ${topWord()}: ${book.title}. Open your ${topWord()}.` : `Add ${book.title} to your ${topWord()}`);
   btn.querySelector(".count").textContent = rank ? String(rank) : "+";
 }
 
@@ -664,21 +818,23 @@ function card(book, rank, readCount) {
         type: "button",
         "data-key": `rank-${book.id}`,
         "data-rank": rank || "",
-        "aria-label": rank ? `Number ${rank} in your top 3: ${book.title}. Open your top 3.` : `Add ${book.title} to your top 3`,
-        title: rank ? `Number ${rank} in your top 3` : "Add to your top 3",
+        "aria-label": rank ? `Number ${rank} in your ${topWord()}: ${book.title}. Open your ${topWord()}.` : `Add ${book.title} to your ${topWord()}`,
+        title: rank ? `Number ${rank} in your ${topWord()}` : `Add to your ${topWord()}`,
         // Reads the badge as it is now: the card outlives the rank it was drawn with.
         onclick: (e) => (e.currentTarget.dataset.rank ? openRankSheet() : addToRanking(book.id)),
       }, el("span", { class: "count", text: rank ? String(rank) : "+" }))
     : null;
 
-  const node = el("article", { class: "book" + (readCount > 0 ? " has-readers" : ""), "data-id": book.id },
+  const node = el("article", { class: "book" + (readCount > 0 ? " has-readers" : "") + (book.title.length > 22 ? " long-title" : ""), "data-id": book.id },
     openBtn,
     coverWithReaders(book, readCount, "cover", null, "card"),
     el("div", { class: "book-body" },
       el("h3", { class: "fit-title", text: book.title }),
       authorLine(book),
+      suggesterLine(book),
       // The suggester's pitch says why to pick it, so it stands in for the blurb while the book is a suggestion.
       book.pitch ? pitchNote(book) : book.description ? el("p", { class: "pitch", text: book.description }) : null,
+      genreTags(book, "genres card-genres"),
     ),
     rankBtn,
     swipeMark(),
@@ -697,12 +853,12 @@ const readByText = (n) => `Read by ${n} ${n === 1 ? "person" : "people"}`;
 function coverWithReaders(book, readCount, cls, reveal = null, scope = null) {
   const rise = reveal ? " " + reveal : "";
   return el("div", { class: "cover-wrap" },
-    coverNode(book.cover_url, book.title, cls, scope && `${scope}-${book.id}`),
+    bookCover(book, cls, scope && `${scope}-${book.id}`),
     ...(readCount > 0
       ? [
           // A blurred copy of the cover, not backdrop-filter: a backdrop blur drops out
           // while anything around it fades (flipping between books), then pops back.
-          el("span", { class: "read-fade" + rise, "aria-hidden": "true" }, coverNode(book.cover_url, book.title, cls, scope && `${scope}-fade-${book.id}`)),
+          el("span", { class: "read-fade" + rise, "aria-hidden": "true" }, bookCover(book, cls, scope && `${scope}-fade-${book.id}`)),
           el("span", { class: "read-band" + rise, title: readByText(readCount) }, bookIcon(12), el("span", { text: `Read by ${readCount}` })),
         ]
       : []),
@@ -912,6 +1068,7 @@ function openSheet(id, { prompt = false, solo = false } = {}) {
   fitBrowseHeight();
   fitAbout();
   focusForKeyboard(sheetEl.querySelector('[data-key="sheet-rank"], [data-key="rate-stars"], [data-key="finish-hold"]'));
+  ensureFacts(state.books.find((b) => b.id === id));
 }
 const closeSheet = () => sheet.close();
 
@@ -943,7 +1100,7 @@ function renderBookCard(book) {
   const pages = pagesText(book.pages);
   byId("sheet-body").replaceChildren(...[
     el("div", { class: "sheet-head" },
-      coverNode(book.cover_url, book.title, "cover cover-lg sheet-cover"),
+      bookCover(book, "cover cover-lg sheet-cover"),
       el("div", { class: "sheet-meta" },
         el("h2", { id: "sheet-title", class: "fit-title", text: book.title }),
         book.author ? el("p", { class: "author", text: book.author }) : null,
@@ -997,9 +1154,9 @@ function renderSheet() {
     ? el("div", { class: "sheet-actions" },
         isMine(book) ? el("div", { class: "sheet-btn sheet-own" }, "Your suggestion") : el("button", {
           class: "sheet-btn sheet-star" + (rank ? " on" : ""), type: "button", "data-key": "sheet-rank",
-          "aria-label": rank ? `Number ${rank} in your top 3. Open your top 3.` : `Add ${book.title} to your top 3`,
+          "aria-label": rank ? `Number ${rank} in your ${topWord()}. Open your ${topWord()}.` : `Add ${book.title} to your ${topWord()}`,
           onclick: () => goToTop3(book),
-        }, rank ? checkIcon() : svgIcon(ICONS.plus, 16, 1.8), el("span", { text: rank ? `Your #${rank}` : "Add to top 3" }), rank ? chevronIcon() : null),
+        }, rank ? checkIcon() : svgIcon(ICONS.plus, 16, 1.8), el("span", { text: rank ? `Your #${rank}` : `Add to ${topWord()}` }), rank ? chevronIcon() : null),
         el("button", {
           class: "sheet-btn sheet-read", type: "button", "data-key": "sheet-read",
           "aria-pressed": String(iHaveRead),
@@ -1034,6 +1191,9 @@ function renderSheet() {
         el("h2", { id: "sheet-title", class: "fit-title", text: book.title }),
         book.author ? el("p", { class: "author", text: book.author }) : null,
         pages ? el("p", { class: "pages-line", text: pages }) : null,
+        seriesLine(book),
+        genreTags(book),
+        suggesterLine(book),
         book.link && isHttps(book.link)
           ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
           : null,
@@ -1411,7 +1571,7 @@ function readingCard(book) {
       style: colour ? `--cover: ${colour}` : null,
     },
     openBtn,
-    coverNode(book.cover_url, book.title, "cover cover-lg"),
+    bookCover(book, "cover cover-lg"),
     el("div", { class: "book-body" },
       book.started_at
         ? el("p", { class: "since" },
@@ -1583,16 +1743,17 @@ function meetDay(iso) {
   return meetDate.format(new Date(iso));
 }
 
-// Where a meeting starts: its own from, or just after the one before.
-function meetFrom(m, i, list) {
-  if (m.from_n != null) return m.from_n;
-  const prev = list[i - 1];
-  return prev && prev.unit === m.unit ? prev.to_n + 1 : 1;
-}
-function meetRange(m, i, list) {
-  const from = meetFrom(m, i, list);
-  const word = m.unit === "chapters" ? "Chapters" : "Pages";
-  return from >= m.to_n ? `${word.slice(0, -1)} ${m.to_n}` : `${word} ${from}–${m.to_n}`;
+// A meeting that reads chapters can say which pages those are (from_page, to_page: the moderator types them in
+// when planning it; Hardcover has no chapter data). With them the meeting shows its pages and how far into the
+// book it reaches.
+const meetPages = (m) => (m.unit === "chapters" && m.from_page > 0 && m.to_page >= m.from_page ? [m.from_page, m.to_page] : null);
+const pagesWord = ([a, b]) => (a === b ? `page ${a}` : `pages ${a}–${b}`);
+
+// ics.js has the range itself (the calendar uses it too); this adds the pages a chapters meeting names.
+function meetRange(m, i, list, withPages = false) {
+  const text = meetRangeText(m, i, list);
+  const pages = withPages ? meetPages(m) : null;
+  return pages ? `${text} · ${pagesWord(pages)}` : text;
 }
 // The meeting to read for: the first one that isn't over (today still counts).
 const nextMeetingIndex = () => state.meetings.findIndex((m) => daysUntil(m.meets_at) >= 0);
@@ -1667,11 +1828,11 @@ function meetStrip(book) {
       el("span", { class: "meet-strip-sub", text: meetStripSub(m, at, list) })),
     chevronIcon());
 }
-// The last meeting went all the way to the book's last page (only pages are
-// comparable: the book's chapters aren't known).
+// The last meeting went all the way to the book's last page (a chapters meeting counts once it names its pages).
 function bookIsDone(book) {
   const last = state.meetings[state.meetings.length - 1];
-  return !!last && last.unit === "pages" && Number(book.pages) > 0 && last.to_n >= Number(book.pages);
+  const end = last ? (last.unit === "pages" ? last.to_n : meetPages(last)?.[1]) : null;
+  return end != null && Number(book.pages) > 0 && end >= Number(book.pages);
 }
 
 // What to offer once every meeting is over: the same weekday and time, spaced
@@ -1877,53 +2038,21 @@ async function answerRsvp(m, next, sync) {
 }
 
 
-// Add to calendar: the coming meetings as an .ics file, built in the browser.
-// The UID is the meeting's id, so importing again updates instead of doubling.
-// Nothing here names a member: the ask is "Bring a quote", then each task's own text.
-const icsText = (s) => String(s).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
-const icsStamp = (d) => d.toISOString().replace(/[-:]|\.\d{3}/g, "");
-// Lines are folded at 75 octets (not characters), never in the middle of a character.
-function icsFold(line) {
-  const enc = new TextEncoder();
-  const out = [];
-  let cur = "", size = 0;
-  for (const ch of line) {
-    const n = enc.encode(ch).length;
-    if (size + n > (out.length ? 74 : 75)) { out.push(cur); cur = ""; size = 0; }
-    cur += ch;
-    size += n;
-  }
-  out.push(cur);
-  return out.join("\r\n ");
-}
-function icsFile(items) {
-  const list = state.meetings;
+// Add to calendar: the coming meetings as an .ics file, built in the browser (ics.js).
+// The UID is the meeting's id and the file says when each meeting last changed, so adding it
+// again after a change updates the event instead of doubling it. For a calendar that follows
+// changes on its own, see Subscribe to all meetings.
+function calendarFile(items) {
   const club = state.club;
   const url = `${location.origin}${location.pathname}?club=${encodeURIComponent(club.slug)}`;
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Next Read//Meetings//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
-  for (const { m, i } of items) {
-    const start = new Date(m.meets_at);
-    const range = meetRange(m, i, list).replace("–", "-");
-    const title = current()?.title || "Book club";
-    const ask = [m.ask === "quote" ? "Bring a quote" : "", ...meetTasks(m).map((t) => t.text)].filter(Boolean).join("\n");
-    lines.push("BEGIN:VEVENT", `UID:meeting-${m.id}@next-read`, `DTSTAMP:${icsStamp(new Date())}`,
-      `DTSTART:${icsStamp(start)}`, `DTEND:${icsStamp(new Date(start.getTime() + 2 * 3600000))}`,
-      `SUMMARY:${icsText(`${title}: ${range[0].toLowerCase()}${range.slice(1)}`)}`,
-      `DESCRIPTION:${icsText([club.name, range, ask].filter(Boolean).join("\n"))}`,
-      `URL:${url}`,
-      // Two reminders: three days ahead, to make room for it, and an hour before.
-      "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(`${title} in 3 days`)}`, "TRIGGER:-P3D", "END:VALARM",
-      "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(`${title} in 1 hour`)}`, "TRIGGER:-PT1H", "END:VALARM",
-      "END:VEVENT");
-  }
-  lines.push("END:VCALENDAR");
-  return lines.map(icsFold).join("\r\n") + "\r\n";
+  const book = current()?.title || "Book club";
+  return icsFile(items.map(({ m, i }) => meetingEvent(m, i, state.meetings, { book, club: club.name, url })));
 }
 let calBusy = false;
 function saveCalendar(btn, say, items, name) {
   if (calBusy) return;
   calBusy = true;
-  const a = el("a", { href: URL.createObjectURL(new Blob([icsFile(items)], { type: "text/calendar" })), download: name, hidden: true });
+  const a = el("a", { href: URL.createObjectURL(new Blob([calendarFile(items)], { type: "text/calendar" })), download: name, hidden: true });
   document.body.append(a);
   a.click();
   a.remove();
@@ -1933,7 +2062,23 @@ function saveCalendar(btn, say, items, name) {
   btn.style.minWidth = `${btn.offsetWidth}px`;
   btn.replaceChildren(checkIcon(), "Added");
   say.textContent = "Calendar file ready";
-  setTimeout(() => { btn.replaceChildren(...was); btn.style.minWidth = ""; say.textContent = ""; calBusy = false; }, 2000);
+  setTimeout(() => {
+    btn.replaceChildren(...was); btn.style.minWidth = ""; say.textContent = ""; calBusy = false;
+    // A person who just added a meeting by hand is the one who may want them all added for them.
+    if (!subNudgeDone()) { subNudge = true; btn.closest(".mt-hero")?.append(subscribeNudge()); }
+  }, 2000);
+}
+
+// After adding a meeting to the calendar, offer the subscription once. It is a one-time choice, so
+// there is no standing button for it: the prompt stays until it is answered, either way, and never
+// comes back after that. The club menu and Profile keep a row for anyone who looks for it.
+let subNudge = false;
+const SUB_NUDGE_KEY = "nr-sub-prompt";
+const subNudgeDone = () => { try { return localStorage.getItem(SUB_NUDGE_KEY) === "done"; } catch { return false; } };
+function endSubNudge() {
+  subNudge = false;
+  try { localStorage.setItem(SUB_NUDGE_KEY, "done"); } catch { /* private mode: it just asks again next time */ }
+  document.querySelectorAll(".mt-subnudge").forEach((n) => n.remove());
 }
 /* ---------- the meeting screen ---------- */
 
@@ -1957,6 +2102,7 @@ function openMeeting(fromRect = coverRect()) {
   const at = nextMeetingIndex();
   state.meetSel = at < 0 ? Math.max(0, state.meetings.length - 1) : at;
   state.quoteIx = 0;
+  state.meetings.forEach((x) => reactionStale.add(x.id));
   meetLive = false;
   clearTimeout(meetingTimer);
   meetingEl.classList.remove("closing", "leaving");
@@ -2055,6 +2201,7 @@ function openBookScreen(fromRect = coverRect()) {
   bookBody.scrollTop = 0;
   const cover = bookBody.querySelector(".bk-cover");
   if (cover) flyCover(bookEl, cover, fromRect, cover.getBoundingClientRect(), FLY_IN);
+  ensureFacts(current());
 }
 function closeBookScreen() { dismissBookScreen(cardCoverRect()); }
 // Close the screen with its cover flying to `toRect` (null: no flight). `then` runs once the screen is
@@ -2121,12 +2268,13 @@ function renderBookScreen() {
   const pages = pagesText(book.pages);
   const week = book.started_at ? `${readingWeek(book.started_at)} · since ${fmt(dayMonth, book.started_at)}` : "Reading now";
   const head = el("div", { class: "bk-head" },
-    coverNode(book.cover_url, book.title, "cover bk-cover"),
+    bookCover(book, "cover bk-cover"),
     el("div", { class: "bk-meta" },
       el("p", { class: "mt-label mt-gold", text: week }),
       el("h1", { id: "bookscreen-title", class: "bk-title", text: book.title }),
       book.author ? el("p", { class: "bk-author", text: book.author }) : null,
-      pages ? el("p", { class: "bk-pages", text: pages }) : null));
+      pages ? el("p", { class: "bk-pages", text: pages }) : null,
+      seriesLine(book, "bk-series")));
 
   let about = null;
   if (book.description) {
@@ -2207,16 +2355,29 @@ function mtButton(label, { cls = "", key = null, onclick, icon = null } = {}) {
 const MEET_SLIDE = "cubic-bezier(0.23, 1, 0.32, 1)";
 
 // Change meeting from the date tabs (or a swipe): the page slides the way you moved.
-function pickMeeting(i) {
+// Stepping between sessions from the reactions board keeps its arrows where they were on the screen, even while
+// the part of the page above them (the quotes, say) is still loading, until the person scrolls.
+let switchPin = null; // { top, until }
+function holdSwitch() {
+  if (!switchPin || performance.now() > switchPin.until) { switchPin = null; return; }
+  const arrows = meetingBody.querySelector(".rx-switch");
+  if (arrows) meetingBody.scrollTop += arrows.getBoundingClientRect().top - switchPin.top;
+}
+for (const ev of ["wheel", "touchstart"]) meetingBody.addEventListener(ev, () => { switchPin = null; }, { passive: true });
+
+function pickMeeting(i, { board = false } = {}) {
   const list = state.meetings;
   meetLive = false;
   if (i === state.meetSel || i < 0 || i >= list.length) return;
   const dir = i > state.meetSel ? 1 : -1;
+  // From the reactions board the page stays where it is, so its arrows stay under the thumb.
+  const switchTop = board ? meetingBody.querySelector(".rx-switch")?.getBoundingClientRect().top : null;
   state.meetSel = i;
+  reactionStale.add(list[i].id);
   state.quoteIx = 0;
   renderMeeting();
-  meetingBody.scrollTop = 0;
-  meetingBody.querySelector('.mt-tab[aria-selected="true"]')?.focus({ preventScroll: true });
+  if (switchTop != null && meetingBody.querySelector(".rx-switch")) { switchPin = { top: switchTop, until: performance.now() + 2000 }; holdSwitch(); }
+  else { switchPin = null; meetingBody.scrollTop = 0; meetingBody.querySelector('.mt-tab[aria-selected="true"]')?.focus({ preventScroll: true }); }
   const page = meetingBody.querySelector(".mt-main");
   if (page && !reduceMotion.matches) page.animate({ opacity: [0, 1], transform: [`translateX(${dir * 24}px)`, "none"] }, { duration: 240, easing: MEET_SLIDE });
 }
@@ -2255,7 +2416,7 @@ function meetTabs(list, sel, plan) {
 // A sideways swipe on the page goes to the meeting before or after.
 function meetSwipe(page, sel) {
   let x0 = null, y0 = 0;
-  page.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !e.target.closest(".mdeck-stage, button")) { x0 = e.clientX; y0 = e.clientY; } });
+  page.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !e.target.closest(".mdeck-stage, button, input, textarea")) { x0 = e.clientX; y0 = e.clientY; } });
   page.addEventListener("pointerup", (e) => {
     if (x0 == null) return;
     const dx = e.clientX - x0, dy = e.clientY - y0;
@@ -2280,10 +2441,12 @@ function progressRing(end) {
   svg.append(circle("mt-ring-bg"), circle("mt-ring-fg", { "stroke-dasharray": `${(len * end) / 100} ${len}`, transform: "rotate(-90 10 10)" }));
   return svg;
 }
-// The end of the meeting's reading as a share of the book, or null when the book has no page count.
+// The end of the meeting's reading as a share of the book, or null when that can't be told.
+// A chapters meeting counts once it names its pages (see meetPages).
 const bookShare = (m, book) => {
   const total = Number(book.pages) || 0;
-  return m.unit === "pages" && total > 0 ? Math.max(0, Math.min(100, Math.round((m.to_n / total) * 100))) : null;
+  const endPage = m.unit === "pages" ? m.to_n : meetPages(m)?.[1] ?? null;
+  return total > 0 && endPage != null ? Math.max(0, Math.min(100, Math.round((endPage / total) * 100))) : null;
 };
 
 // One calendar button. With more than one meeting still to come it asks: this one, or all of them.
@@ -2326,6 +2489,327 @@ function calendarButton(m, sel, list, book) {
   return el("div", { class: "mt-cal" }, btn, menu, say);
 }
 
+/* ---------- the reactions board ---------- */
+
+// Under each meeting: short, spoiler-free reactions to the stretch of the book
+// that leads up to it ("Whoa, this was amazing"). The next meeting's board is
+// open; older boards stay to read (swipe back along the date tabs). It is not
+// a place for long talk: the meeting is for that. The board draws itself and
+// updates in place, so typing is never lost when the page behind is redrawn.
+const REACTION_MAX = 140;
+const REACTIONS_SHOWN = 12;
+const EYE_OFF = "M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4zM8 9.6a1.6 1.6 0 100-3.2 1.6 1.6 0 000 3.2zM3 13L13 3";
+const reactionBoards = new Map();  // meeting id -> { open, list }, or false when the database has no board yet
+const reactionDrafts = new Map();  // meeting id -> what is typed and not yet posted
+const reactionDraw = new Map();    // meeting id -> redraws the board now on screen
+const reactionStale = new Set();   // meetings to ask the database about again when next drawn
+const reactionLoading = new Set();
+
+function reactionWhen(iso) {
+  const mins = Math.floor((Date.now() - new Date(iso)) / 60000);
+  if (mins < 1) return "Just now";
+  if (mins < 60) return `${mins} min ago`;
+  if (mins < 1440 && daysUntil(iso) === 0) return `${Math.floor(mins / 60)} h ago`;
+  const days = -daysUntil(iso);
+  return days === 1 ? "Yesterday" : days < 7 ? `${days} days ago` : meetDate.format(new Date(iso));
+}
+
+function loadReactions(m) {
+  if (reactionLoading.has(m.id) || (reactionBoards.has(m.id) && !reactionStale.has(m.id))) return;
+  reactionStale.delete(m.id);
+  reactionLoading.add(m.id);
+  db.rpc("session_reactions", { p_session: m.id }).then(({ data, error }) => {
+    reactionLoading.delete(m.id);
+    const was = reactionBoards.get(m.id);
+    if (error || !data) { if (was === undefined) { reactionBoards.set(m.id, false); reactionDraw.get(m.id)?.(); } return; }
+    const pending = was ? was.list.filter((r) => r.pending) : [];
+    const next = { open: data.open, list: [...pending, ...data.reactions] };
+    if (!was || JSON.stringify(was) !== JSON.stringify(next)) { reactionBoards.set(m.id, next); reactionDraw.get(m.id)?.(); }
+  });
+}
+
+const reactionShown = new Set();   // spoiler notes someone has tapped open (this visit)
+const REACTION_TINTS = 4;
+const DOTS = "M3.5 8h.01M8 8h.01M12.5 8h.01";
+let reactionEdit = null;           // { id, text }: the note being edited, and what is typed so far
+let reactionMenuClose = null;      // closes the note menu that is open, if any
+const LONG_PRESS = 450;
+// The same person always gets the same tint, so a wall of notes reads as people, not as a pile.
+const reactionTint = (name) => [...String(name || "")].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % REACTION_TINTS;
+
+function reactionBoard(m, i, list) {
+  if (!state.member) return null;
+  const at = nextMeetingIndex();
+  const past = daysUntil(m.meets_at) < 0;
+  const range = meetRange(m, i, list);
+  const label = el("h2", { class: "mt-label", id: `rx-h-${m.id}`, text: "Reactions" });
+  // Between sessions: the arrows keep the board where it is on the screen, so you can tap back through them.
+  const step = (to, name, icon) => el("button", { class: "rx-step", type: "button", "data-key": `rx-${name}`, "aria-label": `${name === "prev" ? "Earlier" : "Later"} session`,
+    disabled: to < 0 || to >= list.length, onclick: () => pickMeeting(to, { board: true }) }, icon);
+  const switcher = el("div", { class: "rx-switch" },
+    step(i - 1, "prev", svgIcon(ICONS.back, 16, 1.7)),
+    el("div", { class: "rx-switch-text" }, el("p", { class: "rx-title", text: `Session ${i + 1}` }), el("p", { class: "rx-when", text: `${range} · ${meetDate.format(new Date(m.meets_at))}` })),
+    step(i + 1, "next", svgIcon("M6 3.5L10.5 8 6 12.5", 16, 1.7)));
+  if (at >= 0 && i > at) {
+    return el("section", { class: "rx", "aria-labelledby": label.id }, label, switcher,
+      el("p", { class: "rx-later", text: `Opens after ${meetDate.format(new Date(list[i - 1].meets_at))}.` }));
+  }
+  const sub = el("p", { class: "rx-sub" });
+  const input = el("input", { class: "rx-input", type: "text", maxlength: REACTION_MAX, enterkeyhint: "send", autocomplete: "off",
+    placeholder: "How's it going?", "aria-label": "Your reaction", "data-key": "rx-input" });
+  const left = el("span", { class: "rx-left", "aria-hidden": "true" });
+  const post = el("button", { class: "mt-btn pri rx-post", type: "submit", "data-key": "rx-post", text: "Post", disabled: true });
+  const spoilerBtn = el("button", { class: "rx-flag", type: "button", "aria-pressed": "false", "data-key": "rx-spoiler" },
+    svgIcon(EYE_OFF, 16, 1.5), el("span", { text: "Spoiler" }));
+  const form = el("form", { class: "rx-form", autocomplete: "off" },
+    el("div", { class: "rx-row" }, el("div", { class: "rx-field" }, input, left), post), spoilerBtn);
+  const note = el("p", { class: "rx-note" });
+  const wall = el("div", { class: "rx-wall", "aria-live": "polite" });
+  const more = el("button", { class: "mt-btn quiet rx-more", type: "button", "data-key": "rx-more" });
+  const section = el("section", { class: "rx", "aria-labelledby": label.id }, label, switcher, sub, form, note, wall, more);
+  let shown = REACTIONS_SHOWN;
+  let drawn = false;     // has been drawn at least once
+  let skeleton = false;  // the last draw was the placeholder: the wall fades in over it
+  let asSpoiler = false; // the Spoiler switch on the form
+
+  input.value = reactionDrafts.get(m.id) || "";
+  const sync = () => {
+    const rest = REACTION_MAX - input.value.length;
+    post.disabled = !input.value.trim();
+    left.textContent = rest <= 30 ? String(rest) : "";
+  };
+  input.addEventListener("input", () => { reactionDrafts.set(m.id, input.value); sync(); });
+  spoilerBtn.onclick = () => { asSpoiler = !asSpoiler; spoilerBtn.setAttribute("aria-pressed", String(asSpoiler)); };
+
+  // Your own notes, and any note for a moderator or organiser.
+  const canEdit = (r) => !r.pending && (r.mine || (isModerator() && state.canWrite));
+  const tintOf = (r) => `tint-${reactionTint(r.name)}`;
+
+  function card(r) {
+    if (reactionEdit?.id === r.id) return editCard(r);
+    const hidden = r.spoiler && !reactionShown.has(r.id);
+    const editable = canEdit(r);
+    const text = el("p", { class: "rx-text", text: r.text, "aria-hidden": hidden ? "true" : null });
+    const body = el("div", { class: "rx-card-body" }, text);
+    const li = el("div", { class: `rx-note-card ${tintOf(r)}` + (hidden ? " is-hidden" : "") + (editable ? " can-edit" : ""), "data-id": r.id }, body);
+    let reveal = null;
+    if (hidden) {
+      reveal = el("button", { class: "rx-reveal", type: "button", "aria-label": `Spoiler from ${r.mine ? "you" : r.name}. Show it`,
+        onclick: () => {
+          reactionShown.add(r.id); li.classList.remove("is-hidden"); text.removeAttribute("aria-hidden");
+          reveal.classList.add("gone"); // fades out while the blur clears
+          setTimeout(() => reveal.remove(), reduceMotion.matches ? 0 : 200);
+        } },
+        svgIcon(EYE_OFF, 16, 1.5), el("span", { text: "Spoiler" }));
+      body.append(reveal);
+    }
+    li.append(el("div", { class: "rx-foot" },
+      el("span", { class: "rx-who" }, el("span", { class: "rx-ini", "aria-hidden": "true", text: initials(r.name || "?") }), el("b", { text: r.mine ? "You" : r.name }))));
+    if (editable) {
+      const dots = el("button", { class: "rx-dots", type: "button", "aria-haspopup": "menu", "aria-expanded": "false", "data-key": `rx-dots-${r.id}`,
+        "aria-label": r.mine ? "Options for your note" : `Options for ${r.name}'s note` }, svgIcon(DOTS, 20, 2.4));
+      li.append(dots);
+      const toggle = () => (li.classList.contains("menu-open") ? reactionMenuClose?.() : openMenu(r, li, dots));
+      dots.onclick = (e) => { e.stopPropagation(); toggle(); };
+      // A long press (or a right click) opens the same menu.
+      let timer = 0, fired = false, x0 = 0, y0 = 0;
+      const stop = () => clearTimeout(timer);
+      li.addEventListener("pointerdown", (e) => {
+        if (e.button || e.target.closest(".rx-menu, .rx-dots")) return;
+        fired = false; x0 = e.clientX; y0 = e.clientY;
+        stop();
+        timer = setTimeout(() => { fired = true; if (!li.classList.contains("menu-open")) openMenu(r, li, dots); navigator.vibrate?.(8); }, LONG_PRESS);
+      });
+      li.addEventListener("pointermove", (e) => { if (Math.hypot(e.clientX - x0, e.clientY - y0) > 8) stop(); });
+      for (const ev of ["pointerup", "pointercancel", "pointerleave"]) li.addEventListener(ev, stop);
+      // The lift after a long press must not tap the spoiler open.
+      li.addEventListener("click", (e) => { if (fired) { e.preventDefault(); e.stopPropagation(); fired = false; } }, true);
+      li.addEventListener("contextmenu", (e) => { e.preventDefault(); if (!li.classList.contains("menu-open")) openMenu(r, li, dots); });
+    }
+    if (r.fresh) {
+      r.fresh = false;
+      if (!reduceMotion.matches) li.animate({ opacity: [0, 1], transform: ["translateY(6px) scale(0.98)", "none"] }, { duration: 220, easing: MEET_SLIDE });
+    }
+    return li;
+  }
+
+  // The note's menu: Edit (your own words only), Spoiler on or off, Delete.
+  function openMenu(r, li, dots) {
+    reactionMenuClose?.();
+    const items = [];
+    if (r.mine) items.push(["Edit", () => { reactionEdit = { id: r.id, text: r.text }; draw(); }]);
+    items.push([r.spoiler ? "Not a spoiler" : "Mark as spoiler", () => toggleSpoiler(r)]);
+    items.push(["Delete", () => remove(r, li), "danger"]);
+    const close = (refocus = true) => {
+      menu.remove(); li.classList.remove("menu-open"); dots.setAttribute("aria-expanded", "false");
+      document.removeEventListener("pointerdown", outside, true);
+      if (reactionMenuClose === close) reactionMenuClose = null;
+      if (refocus && dots.isConnected) dots.focus({ preventScroll: true });
+    };
+    const outside = (e) => { if (!menu.contains(e.target) && !dots.contains(e.target)) close(false); };
+    const menu = el("div", { class: "rx-menu", role: "menu", "aria-label": "Note options", onkeydown: (e) => {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          const btns = [...menu.querySelectorAll("button")];
+          btns[(btns.indexOf(document.activeElement) + (e.key === "ArrowDown" ? 1 : btns.length - 1)) % btns.length].focus();
+        }
+      } },
+      ...items.map(([name, run, cls]) => el("button", { role: "menuitem", type: "button", class: cls || null, text: name, onclick: () => { close(false); run(); } })));
+    li.append(menu);
+    li.classList.add("menu-open");
+    dots.setAttribute("aria-expanded", "true");
+    document.addEventListener("pointerdown", outside, true);
+    reactionMenuClose = close;
+    if (menu.getBoundingClientRect().bottom > innerHeight - 8) menu.classList.add("up"); // not off the bottom of the screen
+    requestAnimationFrame(() => menu.classList.add("open"));
+    menu.querySelector("button").focus({ preventScroll: true });
+  }
+
+  function editCard(r) {
+    const area = el("textarea", { class: "rx-edit-area", rows: 4, maxlength: REACTION_MAX, "aria-label": "Edit your note", "data-key": "rx-edit" });
+    area.value = reactionEdit.text;
+    const save = el("button", { class: "mt-btn pri rx-edit-btn", type: "submit", text: "Save", disabled: !area.value.trim() });
+    const cancel = el("button", { class: "mt-btn quiet rx-edit-btn", type: "button", text: "Cancel", onclick: () => { reactionEdit = null; draw(); } });
+    const f = el("form", { class: "rx-edit", onsubmit: (e) => { e.preventDefault(); saveEdit(r); } }, area, el("div", { class: "rx-edit-actions" }, cancel, save));
+    area.addEventListener("input", () => { reactionEdit.text = area.value; save.disabled = !area.value.trim(); });
+    area.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); reactionEdit = null; draw(); }
+      else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); f.requestSubmit(); }
+    });
+    requestAnimationFrame(() => { if (area.isConnected) { area.focus({ preventScroll: true }); area.setSelectionRange(area.value.length, area.value.length); } });
+    return el("div", { class: `rx-note-card editing ${tintOf(r)}` }, f);
+  }
+
+  function draw() {
+    if (drawn && !section.isConnected) return;
+    drawn = true;
+    const board = reactionBoards.get(m.id);
+    if (board === false) { section.hidden = true; return; }
+    section.hidden = false;
+    const loading = board === undefined;
+    section.setAttribute("aria-busy", String(loading));
+    const open = !!board?.open && !past && i === at;
+    sub.textContent = open ? "Write your thoughts or reactions." : "";
+    sub.hidden = !open;
+    form.hidden = !open;
+    note.textContent = !loading && !board.list.some((r) => !r.gone) ? (open ? "Nothing yet. Be the first." : "No reactions this time.") : "";
+    note.hidden = !note.textContent;
+    if (loading) {
+      wall.replaceChildren(...[0, 1].map((c) => el("div", { class: "rx-col" }, ...[96, 128].map((h) => el("div", { class: "rx-note-card rx-skel", style: `height: ${h - c * 22}px` })))));
+      more.hidden = true; skeleton = true; return;
+    }
+    const items = board.list.filter((r) => !r.gone);
+    // Where each note is now, to slide it to where it lands: a new note moves every other one along, a deleted one
+    // leaves a gap, and without this they would jump.
+    const was = new Map();
+    if (!skeleton) wall.querySelectorAll("[data-id]").forEach((n) => was.set(n.dataset.id, n.getBoundingClientRect()));
+    const cols = [el("div", { class: "rx-col" }), el("div", { class: "rx-col" })];
+    items.slice(0, shown).forEach((r, k) => cols[k % 2].append(card(r)));
+    wall.replaceChildren(...cols);
+    if (was.size && !reduceMotion.matches) {
+      wall.querySelectorAll("[data-id]").forEach((n) => {
+        const a = was.get(n.dataset.id);
+        if (!a) return;
+        const b = n.getBoundingClientRect();
+        if (a.left !== b.left || a.top !== b.top) n.animate({ transform: [`translate(${a.left - b.left}px, ${a.top - b.top}px)`, "none"] }, { duration: 260, easing: "cubic-bezier(0.77, 0, 0.175, 1)" });
+      });
+    }
+    if (skeleton && items.length && !reduceMotion.matches) wall.animate({ opacity: [0, 1] }, { duration: 200, easing: MEET_SLIDE });
+    skeleton = false;
+    more.hidden = items.length <= shown;
+    more.textContent = `Show ${items.length - shown} more`;
+    sync();
+  }
+  more.onclick = () => { shown += REACTIONS_SHOWN; draw(); };
+
+  async function submit(e) {
+    e.preventDefault();
+    const text = input.value.trim();
+    const board = reactionBoards.get(m.id);
+    if (!text || !board) return;
+    const flagged = asSpoiler;
+    const mine = { id: `pending-${Date.now()}`, pending: true, fresh: true, mine: true, spoiler: flagged, name: state.member?.name || "You", text, at: new Date().toISOString() };
+    if (flagged) reactionShown.add(mine.id); // you can read what you wrote
+    board.list.unshift(mine);
+    input.value = "";
+    reactionDrafts.delete(m.id);
+    asSpoiler = false;
+    spoilerBtn.setAttribute("aria-pressed", "false");
+    draw();
+    const { data, error } = await db.rpc("post_reaction", { p_session: m.id, p_text: text, p_spoiler: flagged });
+    const here = reactionBoards.get(m.id);
+    if (error || !data) {
+      if (here) here.list = here.list.filter((r) => r !== mine);
+      const msg = String(error?.message || "");
+      if (msg.includes("CLOSED") && here) here.open = false;
+      // Give the words back, unless something new has been typed since.
+      if (!reactionDrafts.get(m.id)) reactionDrafts.set(m.id, text);
+      if (input.isConnected && !input.value) input.value = text;
+      toast(msg.includes("CLOSED") ? "This board has closed." : "Couldn't post that. Try again.");
+      reactionDraw.get(m.id)?.();
+      sync();
+      return;
+    }
+    mine.id = data.id; mine.at = data.at; mine.pending = false;
+    if (flagged) reactionShown.add(data.id);
+    if (here) here.list = here.list.filter((r) => r === mine || r.id !== data.id);
+    reactionDraw.get(m.id)?.(); // the note now has its menu
+  }
+  form.addEventListener("submit", submit);
+
+  async function saveEdit(r) {
+    const text = (reactionEdit?.text || "").trim();
+    reactionEdit = null;
+    if (!text || text === r.text) { draw(); return; }
+    const was = r.text;
+    r.text = text;
+    draw();
+    const { error } = await db.rpc("edit_reaction", { p_id: r.id, p_text: text });
+    if (error) { r.text = was; toast("Couldn't save that. Try again."); reactionDraw.get(m.id)?.(); }
+  }
+
+  async function toggleSpoiler(r) {
+    const next = !r.spoiler;
+    r.spoiler = next;
+    reactionShown.delete(r.id);
+    if (next && r.mine) reactionShown.add(r.id);
+    reactionDraw.get(m.id)?.();
+    const { error } = await db.rpc("set_reaction_spoiler", { p_id: r.id, p_spoiler: next });
+    if (error) { r.spoiler = !next; toast("Couldn't change that. Try again."); reactionDraw.get(m.id)?.(); }
+  }
+
+  async function remove(r, li) {
+    const board = reactionBoards.get(m.id);
+    if (!board) return;
+    li.classList.add("leaving");
+    r.gone = true;
+    setTimeout(() => { board.list = board.list.filter((x) => x !== r); reactionDraw.get(m.id)?.(); }, reduceMotion.matches ? 0 : 160);
+    const { error } = await db.rpc("remove_reaction", { p_id: r.id });
+    if (error) {
+      r.gone = false;
+      if (!board.list.includes(r)) board.list.push(r);
+      board.list.sort((a, b) => new Date(b.at) - new Date(a.at));
+      toast("Couldn't remove that. Try again.");
+      reactionDraw.get(m.id)?.();
+    }
+  }
+
+  reactionDraw.set(m.id, draw);
+  draw();
+  loadReactions(m);
+  return section;
+}
+
+// The prompt under Add to calendar, once a meeting has been added.
+function subscribeNudge() {
+  const go = el("button", { class: "mt-btn pri", type: "button", "data-key": "meet-subscribe", "aria-haspopup": "dialog", onclick: () => { endSubNudge(); openSubscribe(); } }, "Subscribe to all meetings");
+  const no = el("button", { class: "mt-btn quiet", type: "button", "data-key": "meet-subscribe-no", onclick: endSubNudge }, "Not now");
+  return el("div", { class: "mt-subnudge", role: "group", "aria-label": "Subscribe to all meetings" },
+    el("p", { text: "Want every meeting in your calendar, kept up to date?" }),
+    el("div", { class: "mt-subnudge-btns" }, no, go));
+}
+
 function renderMeeting() {
   if (!meetingEl.open) return;
   const book = current();
@@ -2361,7 +2845,7 @@ function renderMeeting() {
   if (meetLive) { renderLiveMeeting(book, list, sel, plan, m); restoreFocus(focusKey); return; }
 
   const bookLine = el("button", { class: "mt-bookline", type: "button", "data-key": "meet-book", "aria-haspopup": "dialog", "aria-label": `${book.title}: open the book`, onclick: () => swapScreens("book") },
-    coverNode(book.cover_url, book.title, "cover mt-cover"), el("span", { text: book.title }), chevronIcon());
+    bookCover(book, "cover mt-cover"), el("span", { text: book.title }), chevronIcon());
 
   const end = bookShare(m, book);
   const range = meetRange(m, sel, list);
@@ -2369,21 +2853,28 @@ function renderMeeting() {
     ? el("p", { class: "mt-sub", text: range })
     : el("p", { class: "mt-sub" }, el("span", { text: range }), el("span", { class: "mt-sub-dot", text: "·" }),
         progressRing(end), el("span", {}, el("b", { text: `${end}%` }), " of the book"));
+  // Chapters, once their pages are known, say which pages they are on a line of their own.
+  const inPages = meetPages(m);
+  const pagesLine = inPages ? el("p", { class: "mt-sub-pages", text: pagesWord(inPages).replace(/^./, (c) => c.toUpperCase()) }) : null;
 
   const page = el("div", { class: "mt-main" },
     el("div", { class: "mt-hero" },
       el("p", { class: "mt-label mt-gold", text: meetWhenLabel(m) }),
       el("h1", { id: "meeting-title", class: "mt-date" }, meetDate.format(when), el("span", { class: "mt-time", text: ` · ${meetTime.format(when)}` })),
       sub,
-      calendarButton(m, sel, list, book)),
+      pagesLine,
+      calendarButton(m, sel, list, book),
+      subNudge && !subNudgeDone() && daysUntil(m.meets_at) >= 0 ? subscribeNudge() : null),
     ...(today ? [liveEntry(m)] : askBlocks(m, today, past, plan)),
     sel === at ? rsvpRow(m) : null,
+    reactionBoard(m, sel, list),
     plan && at < 0 && sel === list.length - 1 ? el("div", { class: "mt-offer" }, meetOffer(book)) : null);
 
   const change = plan ? mtButton("Change", { cls: "quiet", key: "meet-change", onclick: () => openMeetView({ kind: "plan", id: m.id }) }) : null;
   meetingBody.replaceChildren(top(change), bookLine, meetTabs(list, sel, plan), page);
   meetSwipe(page, sel);
   restoreFocus(focusKey);
+  holdSwitch();
 }
 function restoreFocus(key) {
   if (key) meetingBody.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
@@ -2452,7 +2943,7 @@ function renderLiveMeeting(book, list, sel, plan, m) {
     el("div", { class: "mt-hero" },
       el("p", { class: "mt-label mt-gold", text: `Tonight · ${meetTime.format(when)}` }),
       el("h1", { id: "meeting-title", class: "mt-date", text: book.title }),
-      el("p", { class: "mt-sub", text: meetRange(m, sel, list) + (end == null ? "" : ` · up to ${end}% of the book`) })),
+      el("p", { class: "mt-sub", text: meetRange(m, sel, list, true) + (end == null ? "" : ` · up to ${end}% of the book`) })),
     ...focus, who);
   meetingBody.replaceChildren(el("div", { class: "mt-top" }, back, null), main);
 }
@@ -2717,11 +3208,16 @@ function planDefaults(book, editing) {
   const start = editing ? null : planStart(list, unit, book.pages);
   const from = editing ? meetFrom(editing, list.indexOf(editing), list) : start.from;
   const to = editing ? src.to_n ?? "" : start.to;
+  // The pages a chapters meeting reads: its own, or just after the last chapters meeting's.
+  const lastPages = [...list].reverse().map(meetPages).find(Boolean);
+  const pFrom = editing ? editing.from_page ?? "" : lastPages ? lastPages[1] + 1 : "";
   return {
     when: localInput(when),
     unit,
     from,
     to,
+    pFrom,
+    pTo: editing ? editing.to_page ?? "" : "",
     // How far To sits from From while the person leaves To alone; an existing meeting keeps its own.
     span: typeof to === "number" ? to - from : null,
     toTouched: !!editing,
@@ -2892,6 +3388,7 @@ function renderPlanSheet(book, view) {
   };
   // Choosing Repeat opens the stepper and list; Once closes them again.
   const pickRepeat = () => resizeSheet(() => {
+    showPages();
     if (d.repeat === "once") { run = null; saveBtn.textContent = "Save"; runSlot.replaceChildren(); return; }
     // An empty To is filled in (about a quarter of the book), so there is something to spread out.
     if (!parseInt(d.to, 10) && d.unit === "pages" && book.pages > 0) {
@@ -2936,6 +3433,18 @@ function renderPlanSheet(book, view) {
     finishBtn.setAttribute("aria-pressed", String(parseInt(d.to, 10) === last));
     finishSub.textContent = `The last meeting: reads to page ${last}, the end`;
   };
+
+  // Chapters: which pages they are on, so the meeting can show how far into the book it reaches. Only for one
+  // meeting at a time (a repeat has no pages to name), and only when the pages can be saved.
+  const pageInput = (key, label, ph) => el("label", { class: "meet-num" }, label,
+    el("input", { type: "number", inputmode: "numeric", min: "1", max: book.pages > 0 ? String(book.pages) : null, placeholder: ph, value: String(d[key] ?? ""),
+      oninput: (e) => { d[key] = e.target.value; } }));
+  const pagesField = el("div", { class: "meet-field meet-pages" },
+    el("span", { class: "meet-field-label" }, "On pages ", el("span", { class: "optional", text: "(optional)" })),
+    el("div", { class: "meet-nums" }, pageInput("pFrom", "From page", "173"), pageInput("pTo", "To page", "229")),
+    el("p", { class: "meet-hint", text: "So the meeting can show how far into the book it reaches." }));
+  const showPages = () => { pagesField.hidden = !(pagesReady && d.unit === "chapters" && (editing || d.repeat === "once")); };
+  showPages();
 
   // Items: a quote everyone brings, and any number of tasks, each for one person or for everyone.
   const quoteToggle = el("button", { type: "button", class: "meet-toggle", "data-key": "meet-quote-toggle", "aria-pressed": String(d.quote),
@@ -2994,8 +3503,9 @@ function renderPlanSheet(book, view) {
         oninput: (e) => { d.when = e.target.value; showRun(); } })),
       editing ? null : el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Repeat" }), repeatSeg),
       el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Read" }),
-        seg([["pages", "Pages"], ["chapters", "Chapters"]], "unit", () => { unitPicked(); showRun(); }),
+        seg([["pages", "Pages"], ["chapters", "Chapters"]], "unit", () => { unitPicked(); showPages(); showRun(); }),
         el("div", { class: "meet-nums" }, num("from", "From"), num("to", "To")), hint, finishRow, runSlot),
+      pagesField,
       el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Items" }), quoteToggle, taskList, addTask),
       msg,
       el("div", { class: "form-actions meet-actions" }, remove,
@@ -3018,6 +3528,12 @@ async function saveMeeting(book, editing, view) {
   if (!to || to < 1) return fail(`Say which ${d.unit === "chapters" ? "chapter" : "page"} to read to.`);
   if (from && from > to) return fail("From comes before To.");
   if (d.tasks.some((t) => !t.member && !t.text.trim())) return fail("Say what everyone should do.");
+  if (d.unit === "chapters" && (editing || d.repeat === "once") && (parseInt(d.pFrom, 10) || parseInt(d.pTo, 10))) {
+    const a = parseInt(d.pFrom, 10), b = parseInt(d.pTo, 10);
+    if (!(a >= 1) || !(b >= 1)) return fail("Give both pages, or leave them empty.");
+    if (a > b) return fail("From page comes before To page.");
+    if (book.pages > 0 && b > book.pages) return fail(`The book ends at page ${book.pages}.`);
+  }
   view.error = "";
   view.saving = true;
   renderPlanSheet(book, view);
@@ -3032,12 +3548,20 @@ async function saveMeeting(book, editing, view) {
   // meetings that did save are on the list, so a retry only plans the missing ones.
   const rows = run?.rows || [{ at: when, from, to }];
   const have = (r) => state.meetings.some((m) => +new Date(m.meets_at) === +r.at && m.unit === d.unit && m.to_n === r.to_n);
-  let error = null, done = 0;
+  let error = null, done = 0, sid = null;
   for (const [i, r] of rows.entries()) {
     if (run && have(r)) { done++; continue; }
-    ({ error } = await save(run ? { at: r.at, from: r.from_n, to: r.to_n } : r, i === 0));
+    ({ error, data: sid } = await save(run ? { at: r.at, from: r.from_n, to: r.to_n } : r, i === 0));
     if (error) break;
     done++;
+  }
+  // The pages a chapters meeting reads go on separately (a changed meeting that no longer reads chapters clears them).
+  let pagesLost = false;
+  if (!error && !run && sid && pagesReady && (d.unit === "chapters" || editing?.from_page != null)) {
+    const pFrom = d.unit === "chapters" ? parseInt(d.pFrom, 10) || null : null;
+    const pTo = d.unit === "chapters" ? parseInt(d.pTo, 10) || null : null;
+    const { error: pagesError } = await db.rpc("set_session_pages", { p_session: sid, p_from: pFrom, p_to: pTo });
+    pagesLost = !!pagesError && (pFrom != null || pTo != null);
   }
   view.saving = false;
   if (error) {
@@ -3046,6 +3570,7 @@ async function saveMeeting(book, editing, view) {
     return fail(String(error.message).includes("NOT_ALLOWED") ? "Only moderators can plan meetings." : "Couldn't save. Try again.");
   }
   await loadMeetings();
+  if (pagesLost) toast("Saved the meeting, but not its pages. Try again from Change.");
   if (run) {
     const first = state.meetings.findIndex((m) => +new Date(m.meets_at) === +rows[0].at);
     if (first >= 0) state.meetSel = first;
@@ -3163,7 +3688,7 @@ function chooseCard() {
   // Only moderators start the next book.
   if (!isModerator()) {
     return el("div", { class: "add-card choose-card choose-quiet", "data-id": "choose" },
-      el("span", { text: "Nothing being read right now. The next book is picked from everyone's top 3." }));
+      el("span", { text: `Nothing being read right now. The next book is picked from everyone's ${topWord()}.` }));
   }
   return el("button", {
     class: "add-card choose-card", type: "button", "data-id": "choose", "data-key": "choose",
@@ -3198,7 +3723,7 @@ function renderPast() {
     class: "past-cover", type: "button", "data-id": book.id, "data-key": `open-${book.id}`,
     "aria-label": book.title, "aria-haspopup": "dialog",
     onclick: () => openSheet(book.id),
-  }, coverNode(book.cover_url, book.title, "cover cover-md", `past-${book.id}`))));
+  }, bookCover(book, "cover cover-md", `past-${book.id}`))));
 }
 
 // What the book's sheet offers for a past suggestion. Bring back is open to any member; Remove only to
@@ -3269,7 +3794,7 @@ function readTile(book) {
       "aria-label": said, "aria-haspopup": "dialog",
       onclick: () => openSheet(book.id),
     }),
-    coverNode(book.cover_url, book.title, "cover cover-shelf"),
+    bookCover(book, "cover cover-shelf"),
     el("div", { class: "read-text" },
       el("h3", { text: book.title }),
       score,
@@ -3571,13 +4096,15 @@ function renderReadSheet(book) {
   byId("sheet-body").replaceChildren(...[
     el("div", { class: "sheet-head read-head" + (more ? " has-more" : "") },
       // "Read by" helps pick a book few have read, so a read book's cover goes without it.
-      coverNode(book.cover_url, book.title, "cover cover-lg sheet-cover"),
+      bookCover(book, "cover cover-lg sheet-cover"),
       el("div", { class: "sheet-meta" },
         prompt ? el("p", { class: "since", text: "Just finished" }) : null,
         el("h2", { id: "sheet-title", class: "fit-title", text: book.title }),
         authorLine(book),
+        seriesLine(book),
         finishedLine,
-        hardcoverNode(book, "more"),
+        // Once the rating is in, its Hardcover number below links there; the same link twice is noise.
+        step === "result" && book.hc_url && isHttps(book.hc_url) ? null : hardcoverNode(book, "more"),
       ),
     ),
     rate,
@@ -3694,8 +4221,8 @@ function swapIcon() {
 // The new book lands on top of the one it replaces, which sits back behind it, with a swap badge at the corner.
 function swapPicture({ out, in: book, number }) {
   return [el("div", { class: "swap-stack" },
-    el("div", { class: "swap-slot out" }, coverNode(out.cover_url, out.title, "cover cover-md")),
-    el("div", { class: "swap-slot new" }, coverNode(book.cover_url, book.title, "cover cover-md"),
+    el("div", { class: "swap-slot out" }, bookCover(out, "cover cover-md")),
+    el("div", { class: "swap-slot new" }, bookCover(book, "cover cover-md"),
       el("span", { class: "swap-num", text: String(number) })),
     el("span", { class: "swap-badge", "aria-hidden": "true" }, swapIcon()))];
 }
@@ -3711,7 +4238,7 @@ const candidateScore = (score) => (score == null ? "–" : String(score));
 // everyone's top 3, the leader preselected. Nothing happens until "Start reading".
 async function openPicker() {
   const { readers } = tallies();
-  const { data, error } = await db.rpc(isOrganiser() ? "organiser_results" : "club_results", { p_club: clubId() });
+  const { data, error } = await db.rpc("club_results", { p_club: clubId() });
   if (error) { toast("Couldn't load the results. Try again."); return; }
   // The results come in score order (ties go to more first picks); books they
   // don't know yet go last, newest first.
@@ -3724,7 +4251,7 @@ async function openPicker() {
     const r = readers.get(book.id) || 0;
     return el("label", { class: "pick" },
       el("input", { type: "radio", name: "pick", value: book.id, checked: i === 0 }),
-      coverNode(book.cover_url, book.title, "cover cover-sm"),
+      bookCover(book, "cover cover-sm"),
       el("span", { class: "pick-text" },
         el("span", { class: "pick-title", text: book.title }),
         book.author ? el("span", { class: "pick-author", text: book.author }) : null,
@@ -3877,9 +4404,9 @@ async function unstartReading(book) {
       "It stops being the book you're reading.",
       meetings
         ? `Its ${meetings === 1 ? "meeting stays" : `${meetings} meetings stay`} saved and come${meetings === 1 ? "s" : ""} back if you start it again.`
-        : "Anyone can put it in their top 3 again.",
+        : `Anyone can put it in their ${topWord()} again.`,
       "The suggestions that moved to Past suggestions when it started come back, unless their suggester has put another book forward since.",
-      "Top 3 lists cleared when it started stay cleared.",
+      `${topWord()[0].toUpperCase()}${topWord().slice(1)} lists cleared when it started stay cleared.`,
     ],
     ok: "Move back",
   });
@@ -3913,7 +4440,7 @@ async function moveBack(book, to) {
   if (to === "suggested") scheduleReload();
 }
 
-/* ---------- your top 3 ---------- */
+/* ---------- your top 3 (or top 5, see Club settings) ---------- */
 
 // Changes show at once and save in the background; a quick run of changes
 // is saved once. A failed save puts the last saved list back.
@@ -3989,7 +4516,7 @@ async function saveRanking() {
         lastSavedRanking = null;
         clearTimeout(rankSaveTimer);
         render();
-        toast("Couldn't save your top 3. Try again.");
+        toast(`Couldn't save your ${topWord()}. Try again.`);
         scheduleReload();
         return;
       }
@@ -4018,7 +4545,7 @@ function addToRanking(bookId, { quiet = false } = {}) {
     if (list.includes(bookId)) return;
     const book = state.books.find((b) => b.id === bookId);
     if (!book || isMine(book)) return;
-    if (list.length >= TOP) return offerReplace(list, book);
+    if (list.length >= topN()) return offerReplace(list, book);
     // From the top 3 sheet the card and the bar are hidden behind it, so the
     // book moves inside the sheet instead.
     if (rankSheet.open) {
@@ -4046,7 +4573,7 @@ function goToTop3(book) {
     const fromRank = rankSheet.open;
     const wait = reduceMotion.matches ? 0 : 230;
     if (!list.includes(book.id)) {
-      if (list.length >= TOP) {
+      if (list.length >= topN()) {
         const third = await askReplace(list, book);
         if (!third) return;
         if (fromRank) { closeSheet(); setTimeout(() => applyReplace(book, third), wait); return; }
@@ -4065,6 +4592,7 @@ function goToTop3(book) {
 // A full top 3: offer to swap the third pick for this one. Cancel keeps the list as it is.
 // Resolves to the book that would go back to the suggestions if you said yes, else null.
 async function askReplace(list, book) {
+  const TOP = topN(); // the last place
   const third = state.books.find((b) => b.id === list[TOP - 1]);
   if (!book || !third) return null;
   const ok = await confirmMove({
@@ -4077,6 +4605,7 @@ async function askReplace(list, book) {
 }
 
 function applyReplace(book, third) {
+  const TOP = topN(); // the last place
   if (myRanking()[TOP - 1] !== third.id) return; // the list moved on while the card was closing
   const announce = `${book.title} replaced ${third.title} as number ${TOP}`;
   if (rankSheet.open) {
@@ -4097,7 +4626,7 @@ function removeFromRanking(bookId) {
   const book = state.books.find((b) => b.id === bookId);
   // In the sheet the book travels back down to its row, the mirror of adding it.
   if (rankSheet.open) sheetMotion = { travel: 380, emptied: list.length - 1 };
-  setRanking(list.filter((id) => id !== bookId), { announce: `${book?.title} removed from your top 3` });
+  setRanking(list.filter((id) => id !== bookId), { announce: `${book?.title} removed from your ${topWord()}` });
 }
 
 // A small pop on the card's corner when a book joins your list.
@@ -4193,7 +4722,7 @@ function gripIcon() {
   return svg;
 }
 
-/* Moving books inside the top 3 sheet. A change made in the sheet sets
+/* Moving books inside the top list sheet. A change made in the sheet sets
    sheetMotion; the next rebuild measures every book before and after and
    slides each from where it was: a picked cover travels from its suggestion
    row into its slot (and a replaced number 3 back down to its row), and the
@@ -4332,7 +4861,9 @@ function renderRankSheet() {
   const { readers } = tallies();
   const focusKey = rankSheetEl.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
 
-  const slots = [0, 1, 2].map((i) => {
+  byId("rank-title").textContent = `Your ${topWord()}`;
+  byId("rank-close").setAttribute("aria-label", `Close your ${topWord()}`);
+  const slots = Array.from({ length: topN() }, (_, i) => {
     const book = state.books.find((b) => b.id === list[i]);
     if (!book) {
       return el("li", { class: "slot empty" + (i >= need ? " unused" : "") },
@@ -4348,20 +4879,20 @@ function renderRankSheet() {
     return el("li", { class: "slot filled", "data-book": book.id },
       rowOpen(book),
       el("span", { class: "slot-num", text: String(i + 1) }),
-      coverNode(book.cover_url, book.title, "cover cover-sm", `sheet-${book.id}`),
+      bookCover(book, "cover cover-sm", `sheet-${book.id}`),
       el("span", { class: "slot-text" },
         el("span", { class: "slot-title", text: book.title }),
         book.author ? el("span", { class: "slot-author", text: book.author }) : null),
       el("button", {
         class: "slot-remove", type: "button", "data-key": `unrank-${book.id}`,
-        "aria-label": `Remove ${book.title} from your top 3`, onclick: () => removeFromRanking(book.id),
+        "aria-label": `Remove ${book.title} from your ${topWord()}`, onclick: () => removeFromRanking(book.id),
       }, "×"),
       handle,
     );
   });
   byId("rank-slots").replaceChildren(...slots);
 
-  const full = list.length >= TOP;
+  const full = list.length >= topN();
   const pool = rankable()
     .filter((b) => !list.includes(b.id))
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
@@ -4369,18 +4900,18 @@ function renderRankSheet() {
       const r = readers.get(book.id) || 0;
       return el("li", { class: "pool-row", "data-book": book.id },
         rowOpen(book),
-        coverNode(book.cover_url, book.title, "cover cover-sm", `sheet-${book.id}`),
+        bookCover(book, "cover cover-sm", `sheet-${book.id}`),
         el("span", { class: "slot-text" },
           el("span", { class: "slot-title", text: book.title }),
           el("span", { class: "slot-author", text: [book.author, r ? readByText(r) : null].filter(Boolean).join(" · ") })),
         el("button", {
           class: "btn btn-sm pool-add", type: "button", "data-key": `add-${book.id}`,
-          "aria-label": full ? `Your top 3 is full. Replace your number 3 with ${book.title}.` : `Add ${book.title} to your top 3`,
+          "aria-label": full ? `Your ${topWord()} is full. Replace your number ${topN()} with ${book.title}.` : `Add ${book.title} to your ${topWord()}`,
           onclick: () => addToRanking(book.id),
         }, "Add"));
     });
   byId("rank-pool").replaceChildren(...(pool.length ? pool
-    : [el("li", { class: "pool-empty", text: "Every suggestion is in your top 3." })]));
+    : [el("li", { class: "pool-empty", text: `Every suggestion is in your ${topWord()}.` })]));
   if (focusKey) rankSheetEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
   if (before) animateSheetChange(before, motion.travel, motion.emptied);
 }
@@ -4540,13 +5071,17 @@ function svgIcon(d, size, stroke = 1.5, cls = "", grid = 16) {
 }
 const ICONS = {
   back: "M10 3.5L5.5 8l4.5 4.5",
+  check: "M3.5 8.5l3 3 6-7",
   plus: "M8 3v10M3 8h10",
   link: "M7 9a2.5 2.5 0 003.5 0l2-2A2.5 2.5 0 009 3.5l-.7.7M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l.7-.7",
   person: "M8 7.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM3 13.5c.6-2.4 2.6-4 5-4s4.4 1.6 5 4",
   calendar: "M3 4.5h10v9H3zM3 7.5h10M5.5 2.5v3M10.5 2.5v3",
+  sync: "M13 8a5 5 0 01-9 3M3 8a5 5 0 019-3M12.5 2.5V5H10M3.5 13.5V11H6",
   trophy: "M5 2.5h6v3.5a3 3 0 01-6 0zM5 4H3a2 2 0 002 2.5M11 4h2a2 2 0 01-2 2.5M8 9v2.5M5.5 13.5h5",
   brush: "M10.5 2.5l3 3-6 6H4.5v-3zM2.5 13.5h4",
   pen: "M10.5 3l2.5 2.5L6 12.5H3.5V10z",
+  copy: "M6 6h7v7.5H6zM3 10.5V2.5h7",
+  share: "M8 10V2.5M5 5l3-3 3 3M3.5 8v5.5h9V8",
 };
 
 const PHOTO_ICONS = {
@@ -4651,6 +5186,7 @@ async function loadClubs() {
   applyClubs(data);
   if (state.account) loadProfileExtra();
   if (state.account && state.tbr == null) loadTbr();
+  if (state.account && state.readList == null) loadReadList();
   // A temporary PIN from the admin has to be replaced, also when the page is reopened later.
   if (state.account && !state.pinChecked) {
     state.pinChecked = true;
@@ -4737,6 +5273,7 @@ function renderHome() {
   const items = state.clubs.map(clubTile);
   if (signedIn) {
     items.push(tbrTile());
+    items.push(readListTile());
     items.push(el("button", { class: "club-cta", type: "button", "data-key": "club-start", onclick: openStart },
       svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Start or join a club" })));
   } else {
@@ -5004,6 +5541,7 @@ function clearClub() {
   state.marks = [];
   state.member = null;
   state.ranking = [];
+  state.suggesters = new Map();
   state.scores = new Map();
   state.myRatings = new Map();
   state.meetings = [];
@@ -5011,6 +5549,7 @@ function clearClub() {
   meetMembers = null;
   invited = null;
   for (const s of [sheet, rankSheet, statsSheet, clubSheet]) if (s.open) s.close();
+  if (trimEl.open) { trimAutoClosed = true; trimEl.close(); }
 }
 
 const endClubLink = () => document.documentElement.classList.remove("club-link");
@@ -5092,6 +5631,61 @@ const startSheet = bottomSheet(byId("start"), "start-grip", "start-close", () =>
 function openStart() { startSheet.show(); }
 byId("start-create").addEventListener("click", () => { startSheet.close(); openJoinFlow("create"); });
 byId("start-join").addEventListener("click", () => { startSheet.close(); openJoinFlow("code"); });
+byId("start-find").addEventListener("click", () => { startSheet.close(); openFind(); });
+
+/* Find a club: public clubs, searched by name. Private clubs never show up here. A result opens the
+   same invite page as a link would, where someone without an account makes one on the way in. */
+
+const findSheet = bottomSheet(byId("find"), "find-grip", "find-close", () => byId("club-list").querySelector(".club-cta")?.focus({ preventScroll: true }));
+const findInput = byId("find-input");
+let findSeq = 0;
+let findTimer;
+function openFind() {
+  findInput.value = "";
+  byId("find-results").replaceChildren();
+  byId("find-note").textContent = "";
+  findSheet.show();
+  searchClubs();
+}
+findInput.addEventListener("input", () => {
+  clearTimeout(findTimer);
+  findTimer = setTimeout(searchClubs, 250);
+});
+findInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTimeout(findTimer); searchClubs(); } });
+
+const findSub = (c) => [memberLine(c.members || 0), c.reading?.title ? `Reading ${c.reading.title}` : null].filter(Boolean).join(" · ");
+function findTile(c) {
+  return el("button", { class: "club-tile" + (c.description ? " has-about" : ""), type: "button", "data-key": `find-${c.slug}`, style: `--club: ${clubColour(c)}`,
+    onclick: () => { findSheet.close(); openJoinFlow("invite", { code: c.code }); } },
+    bannerArt(c, 64),
+    clubTileText(c, c.member ? `You're in · ${findSub(c)}` : findSub(c), chevronIcon()));
+}
+// The words on a club's banner tile: badge, name and a line under it, then the club's own description when it
+// wrote one, so what the club says about itself sits on its own banner.
+function clubTileText(c, sub, end = null, badge = 44) {
+  const row = el("span", { class: "club-tile-row" },
+    clubBadge(c, badge, "club-badge ringed"),
+    el("span", { class: "club-tile-words" },
+      el("span", { class: "club-tile-name", text: c.name }),
+      el("span", { class: "club-tile-sub", text: sub })),
+    end);
+  return el("span", { class: "club-tile-text" }, row, c.description ? el("span", { class: "club-tile-about", text: c.description }) : null);
+}
+async function searchClubs() {
+  const seq = ++findSeq;
+  const typed = findInput.value.trim();
+  const { data, error } = await db.rpc("search_clubs", { p_query: typed });
+  if (seq !== findSeq) return; // a newer search is on its way
+  const note = byId("find-note");
+  if (error) {
+    note.textContent = /RATE_LIMITED/.test(error.message || "") ? "Too many searches. Wait a few minutes and try again." : "Couldn't search. Try again.";
+    byId("find-results").replaceChildren();
+    return;
+  }
+  const clubs = data || [];
+  note.textContent = clubs.length ? (typed ? "" : "Public clubs") : typed ? `No public club has “${typed}” in its name.` : "No public clubs yet. A club that is private doesn't show up here.";
+  byId("find-results").replaceChildren(...clubs.map(findTile));
+}
 
 /* Names, PINs and codes: one small dialog with a few steps */
 
@@ -5236,6 +5830,8 @@ function renderFlow() {
     title.textContent = "Join a club";
     ok.textContent = "Continue";
     body.replaceChildren(field("Invite code", el("input", { id: "join-code", maxlength: "60", autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "k7m2xq9p", value: f.code || "" })));
+    body.append(el("p", { class: "join-alt" }, "No code? ",
+      el("button", { class: "link-underlined", type: "button", "data-key": "join-find", onclick: () => { joinEl.close(); openFind(); } }, "Find a public club")));
     joinMessage("Ask your friends for an invite code.");
   } else if (f.mode === "invite") {
     // Two steps for someone without an account: username and PIN (a new username makes an account,
@@ -5244,11 +5840,8 @@ function renderFlow() {
     const first = !p.member && !signedIn;
     title.textContent = p.member ? p.name : first ? `Before joining ${p.name}` : "What should the members of the club call you?";
     ok.textContent = p.member ? "Open" : first ? "Continue" : "Join";
-    const tile = el("div", { class: "invite-tile", style: `--club: ${clubColour(p)}` }, bannerArt(p, 48),
-      el("span", { class: "club-tile-text" }, clubBadge(p, 40, "club-badge ringed"),
-        el("span", { class: "club-tile-words" },
-          el("span", { class: "club-tile-name", text: p.name }),
-          el("span", { class: "club-tile-sub", text: clubSub(p) }))));
+    const tile = el("div", { class: "invite-tile" + (p.description ? " has-about" : ""), style: `--club: ${clubColour(p)}` }, bannerArt(p, 48),
+      clubTileText(p, clubSub(p), null, 40));
     body.replaceChildren(...(first ? [
       el("p", { class: "join-lede", text: "Let's create your account" }),
       field("Username", usernameInput("join-username")),
@@ -5261,7 +5854,7 @@ function renderFlow() {
           renderFlow();
           joinEl.querySelector("input")?.focus();
         } }, "Sign in")),
-    ] : [tile, !p.member ? field("Your name", nameInput("join-name", p.my_name || "")) : null].filter(Boolean)));
+    ].filter(Boolean) : [tile, !p.member ? field("Your name", nameInput("join-name", p.my_name || "")) : null].filter(Boolean)));
 
   } else if (f.mode === "profile") {
     // Step one of starting a club: who you are. The club comes next.
@@ -5527,7 +6120,7 @@ function welcomeIntro() {
   return el("section", { class: "welcome", "aria-labelledby": "welcome-title" },
     el("h2", { id: "welcome-title", class: "welcome-title", text: "Welcome to the club." }),
     el("p", { class: "welcome-text",
-      text: "We each suggest books we’d like to read and pick our three favourites. The book most of us want is the one we read next." }));
+      text: `We each suggest books we’d like to read and pick our ${topCount()} favourites. The book most of us want is the one we read next.` }));
 }
 
 const topbarTitle = document.querySelector(".topbar-text strong");
@@ -5542,11 +6135,13 @@ afterRender.push(() => {
   // The bar: Welcome and Join for a visitor, Your top 3 once they have a name.
   // "What should we read next?" until the first pick, for visitors and new members alike.
   if (visitor || myRanking().length === 0) $("topbar-sub").textContent = "What should we read next?";
+  // The bar's name follows the club's settings (top 3 or top 5) once someone is in.
+  if (invited === false && !visitor && topbarTitle.textContent !== `Your ${topWord()}`) topbarTitle.textContent = `Your ${topWord()}`;
   if (invited === visitor) return;
   const first = invited === null;
   invited = visitor;
   const apply = () => {
-    topbarTitle.textContent = visitor ? "Welcome" : "Your top 3";
+    topbarTitle.textContent = visitor ? "Welcome" : `Your ${topWord()}`;
     topbarCta.textContent = visitor ? "Join" : "Open";
     $("topbar-btn").classList.toggle("invite", visitor);
   };
@@ -5586,7 +6181,7 @@ async function introFold() {
 
 /* ---------- top candidates: a tab beside Suggestions ---------- */
 
-const ORD = ["", "1st", "2nd", "3rd"];
+const ORD = ["", "1st", "2nd", "3rd", "4th", "5th"];
 
 // One section, two views: the club's suggestions and who is ahead. Switching swaps the panels in
 // place (no sheet to dismiss). Which view is showing is not remembered: a club opens on Suggestions.
@@ -5599,8 +6194,8 @@ let formWasOpen = false;
 async function refreshCandidates() {
   const seq = ++candidatesSeq;
   const club = clubId();
-  // Members see scores only; who picked what stays with organisers.
-  const { data, error } = await db.rpc(isOrganiser() ? "organiser_results" : "club_results", { p_club: club });
+  // Everyone gets scores. Who picked what comes with it for organisers and moderators, and for all members when the club shows lists (Club settings).
+  const { data, error } = await db.rpc("club_results", { p_club: club });
   if (seq !== candidatesSeq || club !== clubId() || !candidatesView) return;
   if (error) {
     toast("Couldn't load the top candidates.");
@@ -5684,8 +6279,9 @@ afterRender.push(() => {
   syncBoardTabs();
 });
 
-function renderLeaderboard({ books = [], people = null }) {
+function renderLeaderboard({ books = [], people = null, top: limit = topN() }) {
   const full = Array.isArray(people);
+  const places = Array.from({ length: limit }, (_, i) => i);
   const top = books[0]?.score || 0;
   const done = full ? people.filter((p) => p.complete).length : 0;
 
@@ -5703,7 +6299,7 @@ function renderLeaderboard({ books = [], people = null }) {
     ));
     return el("li", { class: "lb-row" + (leads ? " lead" : "") },
       el("span", { class: "lb-place", text: String(place(b)) }),
-      coverNode(b.cover_url, b.title, leads ? "cover lb-cover-lg" : "cover cover-sm"),
+      bookCover(b, leads ? "cover lb-cover-lg" : "cover cover-sm"),
       el("div", { class: "lb-main" },
         leads ? el("span", { class: "lb-tag", text: books.filter((x) => x.place === 1).length > 1 ? "Tied" : "Most wanted" }) : null,
         el("span", { class: "slot-title", text: b.title }),
@@ -5711,7 +6307,7 @@ function renderLeaderboard({ books = [], people = null }) {
         el("div", { class: "lb-bar", "aria-hidden": "true" },
           el("span", { style: `transform: scaleX(${top ? (b.score || 0) / top : 0})` })),
         !full ? null : voters.length ? el("div", { class: "voters" }, ...voters)
-          : el("span", { class: "lb-none", text: "Not in anyone's top 3 yet" }),
+          : el("span", { class: "lb-none", text: `Not in anyone's top ${limit} yet` }),
       ),
       el("span", { class: "lb-points" },
         el("strong", { text: candidateScore(b.score) })),
@@ -5723,13 +6319,13 @@ function renderLeaderboard({ books = [], people = null }) {
     el("span", { class: "lb-main" },
       el("span", { class: "slot-title", text: p.name }),
       el("span", { class: "result-status" + (p.complete ? " done" : ""),
-        text: p.complete ? "Done" : p.ranking.length ? `${p.ranking.length} of 3 picked, not counted yet` : "Hasn't picked yet" })),
-    el("span", { class: "topbar-slots", role: "img",
+        text: p.complete ? "Done" : p.ranking.length ? `${p.ranking.length} of ${limit} picked, not counted yet` : "Hasn't picked yet" })),
+    el("span", { class: "topbar-slots" + (limit === 5 ? " five" : ""), role: "img",
       "aria-label": p.ranking.length ? p.ranking.map((r, i) => `${i + 1}. ${r.title}`).join(", ") : "No picks" },
-      ...[0, 1, 2].map((i) => {
+      ...places.map((i) => {
         const r = p.ranking[i];
         return el("span", { class: "mini-slot" + (r ? " filled" : ""), title: r ? `${i + 1}. ${r.title}` : null },
-          r ? coverNode(r.cover_url, r.title, "cover cover-mini") : null,
+          r ? bookCover(r, "cover cover-mini") : null,
           el("span", { class: "mini-num", text: String(i + 1) }));
       })),
   ));
@@ -5750,7 +6346,7 @@ function renderLeaderboard({ books = [], people = null }) {
 
 // A new round without starting a book. Organisers only; the database checks too.
 async function clearPicks() {
-  const ok = await confirmMove({ title: "Clear everyone's top 3?", points: [], ok: "Clear picks" });
+  const ok = await confirmMove({ title: `Clear everyone's ${topWord()}?`, points: [], ok: "Clear picks" });
   if (!ok) return;
   const { error } = await db.rpc("clear_picks", { p_club: clubId() });
   if (error) { toast("Couldn't clear the picks. Try again."); return; }
@@ -5775,7 +6371,7 @@ const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   return false;
 });
 const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", organiser: "Organiser" };
-const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", invite: "menu", crop: "settings", admin: "profile", favourite: "profile", person: "members" };
+const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", crop: "settings", admin: "profile", favourite: "profile", person: "members" };
 let clubTab = "profile";
 let crop = null; // the photo being framed in Club settings, see openCrop
 let clubMembers = [];
@@ -5787,7 +6383,7 @@ function setClubTab(tab) {
   if (tab !== "crop" && crop) { crop.done(); crop = null; }
   clubTab = tab;
   byId("club-title").textContent = {
-    profile: "Profile", admin: "Admin", menu: state.club?.name || "", members: "Members", history: "History", settings: "Club settings", invite: "Invite",
+    profile: "Profile", admin: "Admin", menu: state.club?.name || "", members: "Invite and members", history: "History", settings: "Club settings",
     crop: crop?.key === "badge" ? "Badge photo" : "Banner photo", favourite: "Favourite book", person: "Members",
   }[tab];
   byId("club-back").hidden = !TAB_PARENT[tab];
@@ -5829,9 +6425,9 @@ function goTo(tab) {
   if (tab === "members" || tab === "history") {
     byId("club-body").replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
     (tab === "members" ? loadMembers() : loadHistory());
-  } else if (tab === "invite") renderInvite();
+  }
   else if (tab === "admin") renderAdmin();
-  else if (tab === "settings") { clubDraft = null; renderSettings(); }
+  else if (tab === "settings") { clubDraft = null; settingsPane = "details"; renderSettings(); }
   byId("club-back").focus({ preventScroll: true });
 }
 
@@ -5854,7 +6450,7 @@ function openClubTab(tab) {
   if (tab === "members") {
     byId("club-body").replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
     loadMembers();
-  } else { clubDraft = null; renderSettings(); }
+  } else { clubDraft = null; settingsPane = "details"; renderSettings(); }
   clubSheet.show();
 }
 function renderMenu() {
@@ -6011,8 +6607,8 @@ function renderClubMenu() {
   byId("club-body").replaceChildren(...[
     el("div", { class: "club-navs" },
       ...(suggestions().length ? [navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); showCandidates(); })] : []),
-      navRow("invite", "Invite", ICONS.link),
-      navRow("members", "Members", ICONS.person),
+      navRow("members", "Invite and members", ICONS.person),
+      navRow("subscribe", "Subscribe to all meetings", ICONS.sync, (e) => openSubscribe(e.currentTarget)),
       ...(isOrganiser() ? [navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
     el("div", { class: "member-field club-name-field" },
       el("label", { class: "member-label", for: "profile-name", text: "Your name here" }),
@@ -6084,6 +6680,7 @@ function renderProfile() {
       el("span", { class: "member-label", text: "PIN" }),
       pinOpen ? el("div", { class: "member-pin settle-in" }, oldPin, newPin, pinSave) : pinOpenBtn,
       pinOpen ? pinMsg : null),
+    el("div", { class: "club-navs" }, navRow("subscribe", "Subscribe to all meetings", ICONS.sync, (e) => openSubscribe(e.currentTarget))),
     state.isAdmin ? el("div", { class: "club-navs" }, navRow("admin", "Admin", ICONS.person)) : null,
     deleteSection(),
     el("div", { class: "club-foot" },
@@ -6413,6 +7010,8 @@ function renderPerson(p) {
   const favs = p.favourites || [];
   const nothing = !p.bio && !favs.length && !links.length;
   const m = clubMembers.find((x) => x.id === p.id);
+  const readBox = el("div", { class: "member-field person-read", hidden: true });
+  let emptyNote = null;
   const since = p.joined ? `In the club since ${joinedMonth.format(new Date(p.joined))}` : "";
   byId("club-body").replaceChildren(...[
     el("div", { class: "person-hero" },
@@ -6426,10 +7025,37 @@ function renderPerson(p) {
         links.length ? el("div", { class: "profile-links person-links" }, ...links.map((l) => linkChip(l, p.links[l.key], `person-${l.key}`))) : null)),
     p.bio ? el("p", { class: "person-bio", text: p.bio }) : null,
     favs.length ? personFavourites(favs) : null,
-    nothing ? el("p", { class: "person-empty", text: mine ? "You haven't added anything yet. Add an About line, favourite books or links from Profile." : `${p.name} hasn't added anything yet.` }) : null,
+    readBox,
+    nothing ? (emptyNote = el("p", { class: "person-empty", text: mine ? "You haven't added anything yet. Add an About line, favourite books or links from Profile." : `${p.name} hasn't added anything yet.` })) : null,
     mine ? el("p", { class: "profile-note person-note", text: "This is how people in this club see you." }) : null,
     isOrganiser() && !mine && m ? el("div", { class: "club-foot person-manage" }, el("button", { class: "btn btn-quiet", type: "button", "data-key": "person-manage", onclick: () => openMember(m) }, "Role and removal")) : null,
   ].filter(Boolean));
+  loadPersonRead(p, readBox, () => emptyNote?.remove());
+}
+
+// Their Read list, under their favourites. It comes in its own call, after the rest of the page, and the
+// part stays out if there is nothing to show or the database doesn't have it yet.
+async function loadPersonRead(p, box, listed) {
+  const { data, error } = await db.rpc("member_read_list", { p_club: clubId(), p_member: p.id });
+  if (error || !data?.length || clubTab !== "person" || !box.isConnected) return;
+  listed();
+  const PREVIEW = 5;
+  const show = (all) => {
+    const rows = (all ? data : data.slice(0, PREVIEW)).map((b) => el("div", { class: "read-row" },
+      coverNode(b.cover_url, b.title, "cover cover-sm"),
+      el("span", { class: "fav-text" },
+        el("span", { class: "fav-title", text: b.title }),
+        [b.author, pagesText(b.pages)].filter(Boolean).length ? el("span", { class: "fav-author", text: [b.author, pagesText(b.pages)].filter(Boolean).join(" · ") }) : null)));
+    box.replaceChildren(...[
+      el("span", { class: "member-label", text: `Read list · ${tbrCount(data.length)}` }),
+      el("div", { class: "read-rows" }, ...rows),
+      !all && data.length > PREVIEW
+        ? el("button", { class: "btn btn-sm btn-quiet read-more", type: "button", "data-key": "person-read-all", onclick: () => { show(true); box.querySelectorAll(".read-row")[PREVIEW]?.focus({ preventScroll: true }); } }, `Show all ${tbrCount(data.length)}`)
+        : null].filter(Boolean));
+    box.querySelectorAll(".read-row").forEach((r, i) => { r.tabIndex = -1; if (all && i >= PREVIEW && !reduceMotion.matches) r.classList.add("settle-in"); });
+  };
+  show(false);
+  box.hidden = false;
 }
 
 // Your reading, under your photo: what the books you read with your clubs add up to.
@@ -6474,7 +7100,7 @@ function statsSection(fadeIn = false) {
   if (f) {
     root.append(el("button", { class: "stat-top", type: "button", "data-key": "stat-top", "aria-haspopup": "dialog",
         "aria-label": `Top rated: ${f.title}. Open the book.`, onclick: () => openFavourite(f) },
-      coverNode(f.cover_url, f.title, "cover cover-stat"),
+      bookCover(f, "cover cover-stat"),
       el("div", { class: "stat-top-text" },
         el("span", { class: "stat-l", text: "Top rated" }),
         el("span", { class: "stat-top-title", text: f.title }),
@@ -6719,6 +7345,8 @@ async function logOut() {
   state.profileExtra = undefined;
   state.tbr = null;
   tbrIds = "";
+  state.readList = null;
+  readIds = "";
   state.clubs = [];
   goHome();
   toast("Logged out");
@@ -6954,49 +7582,62 @@ byId("force-pin-form").addEventListener("submit", async (e) => {
   toast("New PIN saved");
 });
 
-/* Invite: a link anyone in the club can share */
+/* Invite: a link anyone in the club can share. It sits at the top of Members. */
 
 let inviteArmed = false;
-async function renderInvite() {
-  const body = byId("club-body");
-  body.replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
-  const { data: code, error } = await db.rpc("club_invite", { p_club: clubId() });
-  if (clubTab !== "invite") return;
-  if (error || !code) { body.replaceChildren(el("p", { class: "rank-note", text: "Couldn't load the invite." })); return; }
-  const url = `${location.origin}${location.pathname}?join=${code}`;
+let inviteCode = null;
+function inviteBlock() {
+  if (!inviteCode) return [];
+  const url = `${location.origin}${location.pathname}?join=${inviteCode}`;
   const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
-  const copy = el("button", { class: "btn btn-primary", type: "button", "data-key": "invite-copy", onclick: async () => {
-    try { await navigator.clipboard.writeText(url); say(msg, "Copied"); } catch { say(msg, "Couldn't copy. Select the link and copy it.", true); }
-  } }, "Copy link");
-  const share = navigator.share ? el("button", { class: "btn", type: "button", "data-key": "invite-share", onclick: () => {
+  // Copy and Share are icons inside the link field. Copy turns into a check for a moment.
+  let copied = 0;
+  const copy = el("button", { class: "field-icon", type: "button", "data-key": "invite-copy", "aria-label": "Copy link", onclick: async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      copy.replaceChildren(checkIcon());
+      copy.setAttribute("aria-label", "Copied");
+      clearTimeout(copied);
+      copied = setTimeout(() => { copy.replaceChildren(svgIcon(ICONS.copy, 18, 1.5)); copy.setAttribute("aria-label", "Copy link"); }, 1500);
+    } catch { say(msg, "Couldn't copy. Select the link and copy it.", true); }
+  } }, svgIcon(ICONS.copy, 18, 1.5));
+  const share = navigator.share ? el("button", { class: "field-icon", type: "button", "data-key": "invite-share", "aria-label": "Share link", onclick: () => {
     navigator.share({ title: state.club.name, url }).catch(() => {});
-  } }, "Share") : null;
+  } }, svgIcon(ICONS.share, 18, 1.5)) : null;
   const renew = isOrganiser() ? el("button", { class: "btn btn-quiet btn-sm" + (inviteArmed ? " sheet-remove armed" : ""), type: "button", "data-key": "invite-renew", onclick: async () => {
-    if (!inviteArmed) { inviteArmed = true; renderInvite(); return; }
+    if (!inviteArmed) { inviteArmed = true; renderMembers(); return; }
     inviteArmed = false;
-    const { error: err } = await db.rpc("renew_invite", { p_club: clubId() });
-    if (err) { toast("Couldn't make a new link. Try again."); return; }
-    await renderInvite();
+    const { data, error: err } = await db.rpc("renew_invite", { p_club: clubId() });
+    if (err) { toast("Couldn't make a new link. Try again."); renderMembers(); return; }
+    const fresh = await db.rpc("club_invite", { p_club: clubId() });
+    if (clubTab !== "members") return;
+    inviteCode = fresh.data || inviteCode;
+    renderMembers();
     say(byId("club-body").querySelector(".profile-msg"), "New link made. The old one stopped working.");
   } }, inviteArmed ? "The old link stops working. New link?" : "New link") : null;
-  body.replaceChildren(...[
+  return [
     el("div", { class: "member-field" },
-      el("label", { class: "member-label", for: "invite-link", text: "Link" }),
-      el("input", { id: "invite-link", class: "invite-link", readonly: true, value: url, onfocus: (e) => e.target.select() }),
-      el("div", { class: "invite-actions" }, copy, share), msg),
+      el("label", { class: "member-label", for: "invite-link", text: "Invite link" }),
+      el("div", { class: "field-with-icons" },
+        el("input", { id: "invite-link", class: "invite-link", readonly: true, value: url, onfocus: (e) => e.target.select() }),
+        el("div", { class: "field-icons" }, copy, share)),
+      msg),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "Code" }),
-      el("p", { class: "invite-code", text: code })),
-    renew ? el("div", { class: "club-foot" }, renew) : null,
-  ].filter(Boolean));
+      el("div", { class: "invite-code-row" }, el("p", { class: "invite-code", text: inviteCode }), renew)),
+  ];
 }
 
-/* Club settings: name, colour, badge and banner (people who manage the club) */
+/* Club settings, for people who manage the club: a Details pane (name, about, colour, badge, banner) and a Rules pane. One draft, one Save. */
 
 let clubDraft = null;
-const SETTING_KEYS = ["name", "colour", "badge", "symbol", "badge_url", "banner", "banner_url"];
+let settingsPane = "details"; // Club settings has two panes: how the club looks, and its rules
+const RULE_KEYS = ["max_suggestions", "show_suggester", "show_top3", "top_n", "is_public", "description"];
+const RULE_DEFAULTS = { max_suggestions: 1, show_suggester: false, show_top3: false, top_n: 3, is_public: false, description: "" };
+const SETTING_KEYS = ["name", "colour", "badge", "symbol", "badge_url", "banner", "banner_url", ...RULE_KEYS];
+const savedSetting = (k) => state.club[k] ?? RULE_DEFAULTS[k] ?? null;
 const settingsOpen = () => clubSheet.open && (clubTab === "settings" || clubTab === "crop");
-const settingsChanged = () => !!clubDraft && clubDraft.id === state.club?.id && SETTING_KEYS.some((k) => (clubDraft[k] ?? null) !== (state.club[k] ?? null));
+const settingsChanged = () => !!clubDraft && clubDraft.id === state.club?.id && SETTING_KEYS.some((k) => (clubDraft[k] ?? null) !== savedSetting(k));
 let saveSettings = async () => false; // set by renderSettings: saves the draft, true when it worked
 
 // Leaving Club settings with changes that aren't saved: ask first. Save and Discard
@@ -7030,7 +7671,8 @@ byId("unsaved-save").addEventListener("click", async (e) => {
 const clubPhotoPath = (url) => (isPhotoUrl(url) ? decodeURIComponent(url.split("/club-photos/")[1].split("?")[0]) : null);
 function renderSettings() {
   const c = state.club;
-  if (!clubDraft || clubDraft.id !== c.id) clubDraft = { id: c.id, name: c.name, colour: hasColour(c) ? c.colour : null, badge: c.badge, symbol: c.symbol, badge_url: c.badge_url, banner: c.banner, banner_url: c.banner_url, uploaded: [] };
+  if (!clubDraft || clubDraft.id !== c.id) clubDraft = { id: c.id, name: c.name, colour: hasColour(c) ? c.colour : null, badge: c.badge, symbol: c.symbol, badge_url: c.badge_url, banner: c.banner, banner_url: c.banner_url,
+    ...Object.fromEntries(RULE_KEYS.map((k) => [k, savedSetting(k)])), uploaded: [] };
   const d = clubDraft;
   const preview = el("div", { class: "settings-preview" });
   const paint = () => preview.replaceChildren(clubTile({ ...c, ...d, covers: c.covers }));
@@ -7097,16 +7739,26 @@ function renderSettings() {
     if (!d.name.trim()) return false;
     save.disabled = true;
     const { data, error } = await db.rpc("update_club", { p_club: c.id, p_name: d.name, p_colour: d.colour, p_badge: d.badge,
-      p_symbol: d.symbol, p_badge_url: d.badge_url || null, p_banner: d.banner, p_banner_url: d.banner_url || null });
-    if (error || !data?.ok) { save.disabled = false; say(msg, data?.error === "BAD_NAME" ? "Club names can be up to 40 characters." : "Couldn't save. Try again.", true); return false; }
+      p_symbol: d.symbol, p_badge_url: d.badge_url || null, p_banner: d.banner, p_banner_url: d.banner_url || null,
+      p_max_suggestions: d.max_suggestions, p_show_suggester: d.show_suggester, p_show_top3: d.show_top3, p_top_n: d.top_n, p_public: d.is_public, p_description: d.description.trim() });
+    if (error || !data?.ok) {
+      save.disabled = false;
+      say(msg, data?.error === "BAD_NAME" ? "Club names can be up to 40 characters."
+        : data?.error === "BAD_DESCRIPTION" ? "The description can be up to 300 characters."
+        : "Couldn't save. Try again.", true);
+      return false;
+    }
     // Photos no longer in use (replaced, removed, or uploaded and never kept) leave storage; nothing waits on it.
     const kept = [d.badge_url, d.banner_url].map(clubPhotoPath);
     const stale = [...new Set([c.badge_url, c.banner_url].map(clubPhotoPath).concat(d.uploaded))].filter((x) => x && !kept.includes(x));
     if (stale.length) db.storage.from("club-photos").remove(stale);
     d.uploaded = [];
-    Object.assign(state.club, { name: d.name.trim(), colour: d.colour, badge: d.badge, symbol: d.symbol, badge_url: d.badge_url, banner: d.banner, banner_url: d.banner_url });
+    d.description = d.description.trim();
+    Object.assign(state.club, { name: d.name.trim(), colour: d.colour, badge: d.badge, symbol: d.symbol, badge_url: d.badge_url, banner: d.banner, banner_url: d.banner_url },
+      Object.fromEntries(RULE_KEYS.map((k) => [k, d[k]])));
     renderClubHead();
-    setClubTab("settings");
+    scheduleReload(); // the cards and bar follow the new settings
+    setClubTab(clubTab === "crop" ? "settings" : clubTab);
     say(msg, "Saved");
     foot.classList.remove("has-changes");
     save.classList.add("is-idle");
@@ -7115,9 +7767,19 @@ function renderSettings() {
   };
   save.addEventListener("click", () => { saveSettings(); });
 
-  byId("club-body").replaceChildren(
+  const about = el("textarea", { id: "settings-about", maxlength: "300", rows: "3", autocomplete: "off",
+    placeholder: "What you read, how you meet, who it's for" });
+  about.value = d.description; // a textarea's text is set as a property, not an attribute
+  about.addEventListener("input", () => { d.description = about.value; sync(); });
+
+  const detailsOnly = settingsPane === "details";
+  const panes = el("div", { class: "pane-tabs", role: "tablist" }, ...[["details", "Details"], ["rules", "Rules"]].map(([v, label]) =>
+    el("button", { type: "button", role: "tab", "aria-selected": String(settingsPane === v), "data-key": `pane-${v}`,
+      onclick: () => { settingsPane = v; renderSettings(); byId("club-body").querySelector(`[data-key="pane-${v}"]`)?.focus({ preventScroll: true }); } }, label)));
+  const details = [
     preview,
     el("div", { class: "member-field" }, el("label", { class: "member-label", for: "settings-name", text: "Name" }), nameField),
+    el("div", { class: "member-field" }, el("label", { class: "member-label", for: "settings-about", text: "About the club" }), about),
     el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Colour" }),
       colourPicker(d.colour, (col) => { d.colour = col; symbols.querySelectorAll(".symbol-pick").forEach((b) => b.style.setProperty("--club", col || NO_COLOUR)); sync(); }, { none: true })),
     el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Badge" }),
@@ -7126,9 +7788,35 @@ function renderSettings() {
     el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Banner" }),
       seg("banner", [["covers", "Covers"], ["photo", "Photo"]]),
       d.banner === "photo" ? photoPanel("banner") : null),
-    foot,
-  );
+  ];
+  byId("club-body").replaceChildren(panes, ...(detailsOnly ? details : rulesBlock(d, renderSettings, sync)), foot);
   sync();
+}
+
+/* The club's rules, in Club settings: how many suggestions each, who sees names and lists, how many
+   places a list has, and whether the club can be found. Each is a row of choices like Symbol/Photo. */
+
+function rulesBlock(d, redraw, sync) {
+  const choice = (key, options) =>
+    el("div", { class: "seg rule-seg", role: "group", style: `--n: ${options.length}` }, ...options.map(([v, label]) =>
+      el("button", { type: "button", "aria-pressed": String(d[key] === v), "data-key": `${key}-${v}`,
+        onclick: () => {
+          d[key] = v;
+          redraw();
+          byId("club-body").querySelector(`[data-key="${key}-${v}"]`)?.focus({ preventScroll: true });
+        } }, label)));
+  const field = (label, control) => el("div", { class: "member-field" },
+    el("span", { class: "member-label", text: label }), control);
+  return [
+    el("h3", { class: "settings-heading", text: "Suggestions" }),
+    field("Each person suggests", choice("max_suggestions", [1, 2, 3].map((n) => [n, String(n)]))),
+    field("Suggester names", choice("show_suggester", [[false, "Hidden"], [true, "Shown"]])),
+    el("h3", { class: "settings-heading", text: "Top picks" }),
+    field("Each person picks", choice("top_n", [[3, "Top 3"], [5, "Top 5"]])),
+    field("Everyone's picks", choice("show_top3", [[false, "Hidden"], [true, "Shown"]])),
+    el("h3", { class: "settings-heading", text: "Finding the club" }),
+    field("Who can find this club", choice("is_public", [[false, "Private"], [true, "Public"]])),
+  ];
 }
 
 // Choosing a photo opens a second view where it is framed: drag to move it,
@@ -7378,14 +8066,16 @@ function renderCrop() {
 // People who forgot their PIN and asked: an organiser says whether it's really them.
 let pinRequests = [];
 async function loadMembers() {
-  const [{ data, error }, asked] = await Promise.all([
+  const [{ data, error }, asked, invite] = await Promise.all([
     db.rpc("list_members", { p_club: clubId() }),
     isOrganiser() ? db.rpc("list_pin_requests", { p_club: clubId() }) : Promise.resolve({ data: [] }),
+    db.rpc("club_invite", { p_club: clubId() }),
   ]);
   if (clubTab !== "members") return;
   if (error) { byId("club-body").replaceChildren(el("p", { class: "rank-note", text: "Couldn't load the members." })); return; }
   clubMembers = data || [];
   pinRequests = asked.data || [];
+  inviteCode = invite.error ? null : invite.data || null;
   renderMembers();
 }
 
@@ -7400,6 +8090,7 @@ async function decidePinRequest(r, confirm) {
 
 function renderMembers() {
   byId("club-body").replaceChildren(...[
+    ...inviteBlock(),
     pinRequests.length ? el("div", { class: "pin-requests" },
       el("h3", { class: "rank-pool-title", text: "Forgot their PIN" }),
       ...pinRequests.map((r) => el("div", { class: "pin-request" },
@@ -7407,6 +8098,7 @@ function renderMembers() {
         el("div", { class: "pin-request-actions" },
           el("button", { class: "btn btn-quiet", type: "button", "data-key": `pin-no-${r.id}`, onclick: () => decidePinRequest(r, false) }, "Not them"),
           el("button", { class: "btn btn-primary", type: "button", "data-key": `pin-yes-${r.id}`, onclick: () => decidePinRequest(r, true) }, "It's them"))))) : null,
+    el("h3", { class: "settings-heading members-heading", text: `Members · ${clubMembers.length}` }),
     membersList()].filter(Boolean));
 }
 
@@ -7539,7 +8231,7 @@ function historyText(r) {
     finished: ["finished", book],
     brought_back: ["brought back", book, "from the past suggestions"],
     moved_back: ["moved", book, d.to === "reading" ? "back to Reading now" : "back to the suggestions"],
-    top3: (d.books || []).length ? ["changed their top 3", null, d.books.map((t, i) => `${i + 1}. ${t}`).join(" · ")] : ["emptied their top 3"],
+    top3: (d.books || []).length ? ["changed their top picks", null, d.books.map((t, i) => `${i + 1}. ${t}`).join(" · ")] : ["emptied their top picks"],
     rated: ["rated", d.score != null ? `${book} ${scoreText(Number(d.score))}` : book],
     rating_cleared: ["cleared their rating of", book],
     skipped: ["didn't read", book],
@@ -7549,7 +8241,7 @@ function historyText(r) {
     pin_reset: ["reset the PIN for", d.member],
     member_removed: ["removed", d.member],
     left: ["left the club"],
-    picks_cleared: ["cleared everyone's top 3"],
+    picks_cleared: ["cleared everyone's top picks"],
     session_planned: ["planned a meeting for", book, meetDetail(d)],
     session_changed: ["changed a meeting for", book, meetDetail(d)],
     session_removed: ["removed a meeting for", book, d.meets_at ? meetDate.format(new Date(d.meets_at)) : null],
@@ -7626,7 +8318,7 @@ function renderStats({ grow = false } = {}) {
   const worst = ranked.length > 1 ? ranked[ranked.length - 1] : null;
 
   const pick = (label, s) => el("li", { class: "stats-pick" },
-    coverNode(s.book.cover_url, s.book.title, "cover cover-sm"),
+    bookCover(s.book, "cover cover-sm"),
     el("span", { class: "lb-main" },
       el("span", { class: "stats-pick-label", text: label }),
       el("span", { class: "slot-title", text: s.book.title })),
@@ -7731,6 +8423,15 @@ const form = {
   coverKey: null,
   // The Open Library book a typed-in title matched, until it's used or replaced.
   match: null,
+  // From Hardcover (book-extras): the series, the genres and the other covers of the book in the form.
+  series: null,
+  genres: [],
+  covers: [],
+  // Which drawn cover (1 to 5) a book with no cover picture uses.
+  coverStyle: null,
+  extrasSeq: 0,
+  // The Hardcover page of the book being edited, before any new pick.
+  knownHc: null,
 };
 
 /* One field starts a suggestion: type a title and it searches, paste a
@@ -7754,8 +8455,20 @@ const manualLabel = () => (form.pickedBy ? "Edit details" : "Can’t find it? Ad
 
 // Everything the form shows that depends on what has been typed or picked:
 // the cover column, the details toggle, the hint line and the Suggest button.
+// On a phone, once the details are open the cover sits beside Author and Pages instead of in a row of its own.
+// While a title is still being typed it stays below, where the "Is this the one?" prompt has room.
+const phone = matchMedia("(max-width: 560px)");
+function placeCover() {
+  const pick = $("cover-pick");
+  const beside = phone.matches && form.detailsOpen;
+  const home = beside ? document.querySelector(".book-fields-inner") : document.querySelector(".form-grid");
+  if (pick.parentElement === home) return;
+  if (beside) home.prepend(pick); else home.append(pick);
+}
+phone.addEventListener("change", placeCover);
 let wasIdle = true;
 function syncForm() {
+  placeCover();
   const bookForm = $("book-form");
   const editing = !!state.editingId;
   const title = form.title.value.trim();
@@ -7779,6 +8492,9 @@ function syncForm() {
   errorSpan.textContent = "Keep it under 200 characters.";
   errorSpan.hidden = !tooLong;
   $("save-form").disabled = !canSubmit();
+  // A drawn cover shows the title as it is typed.
+  if (form.coverStyle && !form.cover) showCover($("cover-status").textContent);
+  else showCoverChoices();
   refreshStatus();
 }
 
@@ -7853,6 +8569,12 @@ function openForm(book = null, { fromScreen = false } = {}) {
   form.coverFromLink = !!form.cover?.startsWith("https://assets.hardcover.app/");
   form.coverFromSearch = false;
   form.searchedTitle = null;
+  form.series = book?.series_name ? { name: book.series_name, position: book.series_position, books: book.series_books } : null;
+  form.genres = Array.isArray(book?.genres) ? [...book.genres] : [];
+  form.covers = [];
+  form.coverStyle = book && !isCoverUrl(book.cover_url) ? book.cover_style ?? null : null;
+  form.knownHc = book?.hc_url || null;
+  form.extrasSeq++;
   form.linkUrl = book?.link || null;
   form.pickedBy = null;
   form.hcUrl = null;
@@ -7888,9 +8610,153 @@ function openForm(book = null, { fromScreen = false } = {}) {
   showCover("", false, fromScreen);
   if (fromScreen) wasIdle = false;
   syncForm();
+  // The other covers Hardcover has for a book being edited.
+  if (book) loadExtras();
   formCard.scrollIntoView({ behavior: fromScreen ? "instant" : "smooth", block: "nearest" });
   // Typing a title is the way in. (From the screen, focus waits until the screen has gone.)
   if (!fromScreen) form.title.focus({ preventScroll: true });
+}
+
+// The covers the person can choose between for the book in the form: Hardcover's, or for a book with no cover
+// picture the five drawn ones (made from its title and author). Empty when there is nothing to choose.
+function coverOptions() {
+  const title = form.title.value.trim();
+  const list = form.covers;
+  if (list.length >= 2) return list.map((url) => ({ url }));
+  const searching = $("cover-pick").classList.contains("searching");
+  const drawn = !isCoverUrl(form.cover) && !list.length && title.length >= 2 && !searching && (state.editingId || form.pickedBy || form.detailsOpen);
+  return drawn ? Array.from({ length: COVER_STYLES }, (_, i) => ({ style: i + 1 })) : [];
+}
+// With something to choose, the cover itself is the button: a small badge on it says so, and a line beside it
+// says how many there are.
+function showCoverChoices() {
+  const options = coverOptions();
+  const preview = $("cover-preview");
+  $("cover-pick").classList.toggle("choosable", options.length > 0);
+  if (options.length) {
+    preview.setAttribute("role", "button");
+    preview.tabIndex = 0;
+    preview.setAttribute("aria-haspopup", "dialog");
+    preview.setAttribute("aria-label", "Choose another cover");
+  } else {
+    for (const a of ["role", "tabindex", "aria-haspopup", "aria-label"]) preview.removeAttribute(a);
+  }
+  // An empty cover says it can be tapped: the five drawn ones are behind it.
+  const blank = preview.querySelector(":scope > span:only-child");
+  if (blank && options.length) blank.textContent = "Tap to choose a cover";
+  const hint = $("cover-hint");
+  hint.hidden = !options.length;
+  hint.textContent = options.length ? `Tap the cover to choose another. ${options[0].url ? `${options.length} covers on Hardcover.` : `${options.length} drawn covers.`}` : "";
+}
+
+// The cover viewer: a window with the covers side by side to swipe through; Use this cover keeps the one in the middle.
+const viewer = { items: [], index: 0, frame: 0 };
+function openCoverViewer() {
+  const items = coverOptions();
+  if (!items.length) return;
+  const title = form.title.value.trim();
+  const author = form.author.value.trim();
+  viewer.items = items;
+  const at = items.findIndex((it) => (it.url ? it.url === form.cover : !form.cover && it.style === form.coverStyle));
+  viewer.index = Math.max(0, at);
+  viewer.goal = null;
+  const track = $("cover-viewer-track");
+  track.replaceChildren(...items.map((it, i) => el("div", { class: "cv-slide", role: "group", "aria-roledescription": "slide", "aria-label": `Cover ${i + 1} of ${items.length}` },
+    it.url
+      ? el("div", { class: "cover cv-cover has-img" }, el("img", { src: it.url, alt: "", decoding: "async", draggable: "false" }))
+      : drawnCover({ title: title || "Title", author, cover_style: it.style }, "cover cv-cover"))));
+  const dialog = $("cover-viewer");
+  dialog.returnValue = "";
+  dialog.showModal();
+  track.children[viewer.index].scrollIntoView({ inline: "center", block: "nearest", behavior: "instant" });
+  markViewerSlide();
+  track.focus({ preventScroll: true });
+}
+// Which slide is in the middle, from where the track is scrolled to.
+function markViewerSlide() {
+  const track = $("cover-viewer-track");
+  const mid = track.scrollLeft + track.clientWidth / 2;
+  let best = 0, gap = Infinity;
+  for (const [i, slide] of [...track.children].entries()) {
+    const d = Math.abs(slide.offsetLeft + slide.offsetWidth / 2 - mid);
+    if (d < gap) { gap = d; best = i; }
+  }
+  viewer.index = best;
+  if (viewer.goal === best) viewer.goal = null;
+  [...track.children].forEach((slide, i) => slide.classList.toggle("on", i === best));
+  $("cover-viewer-count").textContent = `${best + 1} of ${viewer.items.length}`;
+  $("cover-viewer-prev").disabled = best === 0;
+  $("cover-viewer-next").disabled = best === viewer.items.length - 1;
+}
+// Steps from where the last step is heading, so two quick taps move two covers, not one.
+function stepViewer(by) {
+  const goal = Math.min(Math.max((viewer.goal ?? viewer.index) + by, 0), viewer.items.length - 1);
+  viewer.goal = goal;
+  const slide = $("cover-viewer-track").children[goal];
+  slide?.scrollIntoView({ inline: "center", block: "nearest", behavior: reduceMotion.matches ? "instant" : "smooth" });
+}
+$("cover-viewer-track").addEventListener("pointerdown", () => { viewer.goal = null; });
+$("cover-viewer-track").addEventListener("scroll", () => {
+  cancelAnimationFrame(viewer.frame);
+  viewer.frame = requestAnimationFrame(markViewerSlide);
+}, { passive: true });
+$("cover-viewer-track").addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  e.preventDefault();
+  stepViewer(e.key === "ArrowRight" ? 1 : -1);
+});
+$("cover-viewer-prev").addEventListener("click", () => stepViewer(-1));
+$("cover-viewer-next").addEventListener("click", () => stepViewer(1));
+$("cover-viewer-form").addEventListener("submit", (e) => {
+  if (e.submitter?.value !== "ok") return;
+  const item = viewer.items[viewer.index];
+  if (item) queueMicrotask(() => (item.url ? chooseCover(item.url) : chooseStyle(item.style)));
+});
+$("cover-viewer").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close("cancel"); });
+// Tapping the cover itself does the same (the preview is replaced as the picture changes, so listen on its frame).
+$("cover-pick").addEventListener("click", (e) => { if (e.target.closest("#cover-preview") && $("cover-pick").classList.contains("choosable")) openCoverViewer(); });
+$("cover-pick").addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.id === "cover-preview" && $("cover-pick").classList.contains("choosable")) { e.preventDefault(); openCoverViewer(); }
+});
+
+function chooseCover(url) {
+  if (form.cover === url) return;
+  form.cover = url;
+  form.coverStyle = null;
+  // A cover picked by hand stays put while the title is edited.
+  form.coverFromLink = true;
+  form.coverFromSearch = false;
+  showCover($("cover-status").textContent);
+}
+function chooseStyle(n) {
+  form.cover = null;
+  form.coverStyle = n;
+  form.coverFromLink = false;
+  form.coverFromSearch = false;
+  showCover($("cover-status").textContent);
+}
+// Nothing from the last book carries over to a newly picked one.
+function resetExtras() {
+  form.extrasSeq++;
+  form.series = null;
+  form.genres = [];
+  form.covers = [];
+  showCoverChoices();
+}
+// Ask Hardcover (book-extras) for the series, genres and covers of the book in the form. What the book
+// already has is kept; a book picked fresh starts empty (resetExtras) and takes what comes.
+async function loadExtras() {
+  const hcUrl = form.hcUrl || form.knownHc;
+  const title = form.title.value.trim();
+  if (!hcUrl && !(state.editingId && title)) return;
+  const seq = ++form.extrasSeq;
+  const { data } = await db.functions.invoke("book-extras", { body: { hc_url: hcUrl, title, author: form.author.value.trim() || null } });
+  if (seq !== form.extrasSeq || !state.formOpen || !data?.ok) return;
+  if (!form.series && data.series?.name) form.series = data.series;
+  if (!form.genres.length && Array.isArray(data.genres)) form.genres = data.genres.filter((g) => typeof g === "string").slice(0, 2);
+  const covers = (data.covers || []).filter(isCoverUrl);
+  form.covers = [...new Set([form.cover, ...covers].filter(isCoverUrl))].slice(0, 12);
+  showCoverChoices();
 }
 
 function closeForm() {
@@ -7906,10 +8772,12 @@ function closeForm() {
 function showCover(status, searching = false, instant = false) {
   const preview = $("cover-preview");
   const url = form.cover;
-  if (preview.dataset.url !== String(url)) {
-    const fresh = coverNode(url, url ? form.title.value || "Cover" : "No cover", "cover cover-lg");
+  const stamp = !url && form.coverStyle ? `drawn-${form.coverStyle}|${form.title.value.trim()}|${form.author.value.trim()}` : String(url);
+  if (preview.dataset.url !== stamp) {
+    const drawn = !url && form.coverStyle ? { title: form.title.value.trim() || "Title", author: form.author.value.trim(), cover_style: form.coverStyle } : null;
+    const fresh = coverNode(url, url ? form.title.value || "Cover" : "No cover", "cover cover-lg", null, drawn);
     fresh.id = "cover-preview";
-    fresh.dataset.url = String(url);
+    fresh.dataset.url = stamp;
     const img = fresh.querySelector("img");
     if (img && !instant) {
       fresh.classList.add("fading");
@@ -7921,6 +8789,7 @@ function showCover(status, searching = false, instant = false) {
   }
   $("cover-pick").classList.toggle("searching", searching);
   $("cover-status").textContent = status;
+  showCoverChoices();
   showMatch();
   // What the search offers can be a book the club already has.
   refreshStatus();
@@ -7962,6 +8831,8 @@ function dropSuggestion() {
   if (form.pickedBy === "match") form.pickedBy = null;
   if (form.hcFromMatch) { form.hcUrl = null; form.hcFromMatch = false; }
   if (form.coverFromSearch) { form.cover = null; form.coverFromSearch = false; }
+  // The series, genres and covers came with the pick (a book being edited keeps its own).
+  if (!state.editingId) resetExtras();
   showCover("");
 }
 
@@ -7990,6 +8861,7 @@ async function useMatch() {
   const yes = $("cover-match-yes");
   yes.disabled = true;
   yes.textContent = "Filling in…";
+  resetExtras();
   // A yes means this book: its own spelling of the title replaces a typo or half a title.
   if (m.title) form.title.value = m.title;
   fillField("author", m.author);
@@ -8009,6 +8881,7 @@ async function useMatch() {
   form.pickedBy = "match";
   showCover(m.author ? `by ${m.author}` : "");
   syncForm();
+  loadExtras();
   if (state.editingId) return;
   // "Yes" is the confirmation, so there's no second Suggest to press. Only a missing page count
   // stops it: the details open on the Pages field instead.
@@ -8182,6 +9055,7 @@ async function lookupLink(url) {
   }
   // The imported book replaces whatever a title search had suggested.
   dropSuggestion();
+  resetExtras();
   form.title.value = data.title;
   form.titleLen = data.title.length;
   fillField("author", data.author);
@@ -8203,6 +9077,7 @@ async function lookupLink(url) {
   setStatus("");
   // The book is found: open its details so the title, author, pages and description show.
   setDetails(true);
+  loadExtras();
 }
 
 // Two spellings of one title or name compare equal: capitals, accents, punctuation,
@@ -8256,6 +9131,8 @@ async function saveForm(event) {
   }
   if (!ok) return;
 
+  if (!ok) return;
+
   const row = {
     title,
     author: form.author.value.trim() || null,
@@ -8264,6 +9141,14 @@ async function saveForm(event) {
     link: link || null,
     cover_url: isCoverUrl(form.cover) ? form.cover : null,
   };
+  // Series, genres and cover style need their columns (supabase/2026-12-14-book-facts.sql).
+  if (factsReady) {
+    row.series_name = form.series?.name || null;
+    row.series_position = form.series?.name ? form.series.position ?? null : null;
+    row.series_books = form.series?.name ? form.series.books ?? null : null;
+    row.genres = form.genres.slice(0, 2);
+    row.cover_style = isCoverUrl(form.cover) ? null : form.coverStyle ?? null;
+  }
   if (!editing || editing.status === "suggested") row.pitch = form.pitch.value.trim() || null;
   // A pasted link names the exact Hardcover book, so the rating lookup at Read
   // won't have to search for it. A read book's link is set in its own field.
@@ -8281,9 +9166,9 @@ async function saveForm(event) {
   // A new suggestion first checks the club's shelf, fresh from the database, so a
   // book someone else added a moment ago is caught too.
   if (!state.editingId) {
-    if (mySuggestion()) {
+    if (suggestionsUsedUp()) {
       btn.disabled = false;
-      toast("You've already suggested a book. Remove it to suggest another.");
+      toast(suggestionLimitText());
       return;
     }
     const dupe = await findExistingBook(title, row.author);
@@ -8300,7 +9185,7 @@ async function saveForm(event) {
 
   if (error) {
     toast(String(error.message).includes("ALREADY_SUGGESTED")
-      ? "You've already suggested a book. Remove it to suggest another."
+      ? suggestionLimitText()
       : "Couldn't save the book. Try again.");
     if (String(error.message).includes("ALREADY_SUGGESTED")) scheduleReload();
     return;
@@ -8358,6 +9243,116 @@ $("manual-entry").addEventListener("click", () => {
 });
 $("cancel-form").addEventListener("click", closeForm);
 onKey("Escape", () => { if (state.formOpen) closeForm(); });
+
+/* ---------- subscribe to all meetings ---------- */
+
+// A page of its own that explains how to put every meeting of every club you're in into your calendar
+// app and keep it there. The link is private to the account (my_calendar_link) and is served by the
+// `calendar` Edge Function, which builds the calendar from the club's meetings each time the calendar
+// app asks, so a moved or cancelled meeting follows without anyone doing anything.
+// Opens from the meeting screen, the club menu and Profile; Back returns to wherever it came from.
+// `supabase/2026-12-14-calendar-feed.sql`, `supabase/functions/calendar/`.
+const subEl = byId("subscribe");
+const subBody = byId("subscribe-body");
+let subLink = undefined;   // your link's token: undefined while asking, null when it couldn't be had
+let subArmed = false;      // Make a new link, asked once more before it stops the old one
+let subFrom = null;        // the button that opened the page, which gets the focus back
+let subCloseTimer = 0;
+const feedUrl = (token) => `${CONFIG.supabaseUrl}/functions/v1/calendar/${token}.ics`;
+
+async function loadSubLink(again = false) {
+  if (subLink !== undefined && !again) return;
+  subLink = undefined;
+  const { data, error } = await db.rpc("my_calendar_link");
+  subLink = error || !data ? null : data;
+  if (subEl.open) paintSubscribe();
+}
+
+function openSubscribe(from) {
+  if (!state.account) return;
+  if (subNudge) endSubNudge();
+  clearTimeout(subCloseTimer);
+  subFrom = from || null;
+  subArmed = false;
+  subEl.classList.remove("closing");
+  paintSubscribe();
+  if (!subEl.open) subEl.showModal();
+  subBody.scrollTop = 0;
+  loadSubLink();
+}
+function closeSubscribe() {
+  if (!subEl.open || subEl.classList.contains("closing")) return;
+  subEl.classList.add("closing");
+  subCloseTimer = setTimeout(() => {
+    subEl.close();
+    subEl.classList.remove("closing");
+    if (subFrom?.isConnected) subFrom.focus({ preventScroll: true });
+  }, reduceMotion.matches ? 150 : 200);
+}
+subEl.addEventListener("cancel", (e) => { e.preventDefault(); closeSubscribe(); });
+
+function paintSubscribe() {
+  const focusKey = subBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
+  const url = subLink ? feedUrl(subLink) : "";
+  const back = el("button", { class: "mt-back", type: "button", "data-key": "sub-back", onclick: closeSubscribe },
+    svgIcon(ICONS.back, 16, 1.7), el("span", { text: "Back" }));
+  const copyMsg = el("span", { class: "sr-only", role: "status" });
+  const copy = el("button", { class: "mt-btn", type: "button", "data-key": "sub-copy", disabled: !subLink, onclick: async (e) => {
+    const btn = e.currentTarget;
+    try { await navigator.clipboard.writeText(url); } catch { copyMsg.textContent = "Couldn't copy. Select the link and copy it."; byId("sub-link")?.select(); return; }
+    const was = [...btn.childNodes];
+    btn.style.minWidth = `${btn.offsetWidth}px`;
+    btn.replaceChildren(checkIcon(), "Copied");
+    copyMsg.textContent = "Link copied";
+    setTimeout(() => { btn.replaceChildren(...was); btn.style.minWidth = ""; copyMsg.textContent = ""; }, 1800);
+  } }, "Copy link");
+  const linkField = el("input", { id: "sub-link", class: "sub-link", readonly: true, value: url || (subLink === null ? "" : "Getting your link…"),
+    "aria-label": "Your calendar link", onfocus: (e) => e.target.select() });
+  const apple = subLink
+    ? el("a", { class: "mt-btn pri sub-go", href: url.replace(/^https:/, "webcal:"), "data-key": "sub-apple" }, "Subscribe")
+    : el("button", { class: "mt-btn pri sub-go", type: "button", disabled: true }, "Subscribe");
+  const reset = el("button", { class: "mt-btn quiet sub-reset" + (subArmed ? " armed" : ""), type: "button", "data-key": "sub-reset", disabled: !subLink, onclick: async () => {
+    // Asking again changes this button in place, so its colour eases over instead of the page redrawing.
+    if (!subArmed) { subArmed = true; reset.classList.add("armed"); reset.textContent = "Calendars using the old link stop updating. Make a new link?"; return; }
+    subArmed = false;
+    const { data, error } = await db.rpc("reset_calendar_link");
+    if (error || !data) { toast("Couldn't make a new link. Try again."); paintSubscribe(); return; }
+    subLink = data;
+    paintSubscribe();
+    toast("New link made. The old one stopped working.");
+  } }, subArmed ? "Calendars using the old link stop updating. Make a new link?" : "Make a new link");
+
+  subBody.replaceChildren(
+    el("div", { class: "mt-top" }, back),
+    el("div", { class: "mt-main" },
+      el("div", { class: "tbr-hero" },
+        el("p", { class: "mt-label mt-gold", text: "Calendar" }),
+        el("h1", { id: "subscribe-title", class: "tbr-title", text: "Subscribe to all meetings" }),
+        el("p", { class: "sub-lead", text: "Every meeting of every club you're in, in your own calendar. When a time changes or a meeting is cancelled, your calendar follows. You do nothing." })),
+      subLink === null ? el("p", { class: "sub-note sub-error", role: "alert", text: "Couldn't get your link. Check your connection and try again." }) : null,
+      subLink === null ? el("div", { class: "sub-section" }, el("button", { class: "mt-btn", type: "button", "data-key": "sub-retry", onclick: () => { paintSubscribe(); loadSubLink(true); } }, "Try again")) : null,
+      el("section", { class: "sub-section", "aria-labelledby": "sub-apple-h" },
+        el("h2", { id: "sub-apple-h", class: "sub-h", text: "iPhone, iPad and Mac" }),
+        el("p", { class: "sub-text", text: "Tap Subscribe, then Subscribe again in Calendar." }),
+        apple),
+      el("section", { class: "sub-section", "aria-labelledby": "sub-google-h" },
+        el("h2", { id: "sub-google-h", class: "sub-h", text: "Google Calendar" }),
+        el("ol", { class: "sub-steps" },
+          el("li", { text: "Copy your link." }),
+          el("li", { text: "On a computer, open Google Calendar. Next to Other calendars, choose + and then From URL." }),
+          el("li", { text: "Paste the link and choose Add calendar. It shows up on your phone too." })),
+        el("div", { class: "sub-copy" }, linkField, copy), copyMsg),
+      el("section", { class: "sub-section", "aria-labelledby": "sub-other-h" },
+        el("h2", { id: "sub-other-h", class: "sub-h", text: "Outlook and others" }),
+        el("p", { class: "sub-text", text: "Look for Subscribe from web, or Add calendar from URL, and paste the same link." })),
+      el("p", { class: "sub-note", text: "Calendars check for changes on their own schedule. Apple usually within the hour, Google up to a day." }),
+      el("p", { class: "sub-note", text: "Want one meeting only? Use Add to calendar on the meeting. If its time changes, add it again and it updates." }),
+      el("section", { class: "sub-section sub-private", "aria-labelledby": "sub-private-h" },
+        el("h2", { id: "sub-private-h", class: "sub-h", text: "Keep the link to yourself" }),
+        el("p", { class: "sub-text", text: "Anyone with it can see your meetings. If it gets out, make a new one." }),
+        reset)));
+  if (focusKey) subBody.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
 
 /* ---------- your TBR ---------- */
 
@@ -8501,7 +9496,7 @@ function tbrBookRow(book, action, { fresh = false, key = null } = {}) {
   return el("div", { class: "tbr-item" + (fresh ? " fresh" : ""), "data-id": book.id || null },
     el("button", { class: "row-open", type: "button", "data-key": key, "aria-label": `${book.title}: details`, "aria-haspopup": "dialog",
       onclick: () => openBookCard(book) }),
-    coverNode(book.cover_url, book.title, "cover cover-sm"),
+    bookCover(book, "cover cover-sm"),
     el("div", { class: "tbr-item-text" },
       el("span", { class: "tbr-item-title", text: book.title }),
       sub ? el("span", { class: "tbr-item-sub", text: sub }) : null),
@@ -8739,7 +9734,7 @@ function openTbrPick() {
     const sub = [book.author, pagesText(book.pages)].filter(Boolean).join(" · ");
     return el("label", { class: "pick" + (taken ? " pick-off" : "") },
       el("input", { type: "radio", name: "tbr-pick", value: book.id, checked, disabled: taken }),
-      coverNode(book.cover_url, book.title, "cover cover-sm"),
+      bookCover(book, "cover cover-sm"),
       el("span", { class: "pick-text" },
         el("span", { class: "pick-title", text: book.title }),
         sub ? el("span", { class: "pick-author", text: sub }) : null,
@@ -8778,8 +9773,10 @@ function useTbrBook(book) {
   form.searchedTitle = book.title;
   statusText = "";
   $("f-pages-error").hidden = true;
+  resetExtras();
   setDetails(true);
   showCover(book.author ? `by ${book.author}` : "");
+  loadExtras();
   // A book with no page count needs one before it can be suggested.
   if (!book.pages && matchMedia("(hover: hover)").matches) form.pages.focus({ preventScroll: true });
 }
@@ -9097,6 +10094,277 @@ onKey("Escape", () => closeCardMenu({ focus: true }));
 
 // A redraw that takes the card away (it was suggested, started or removed) takes its menu with it.
 afterRender.push(() => { if (cardMenu && !cardMenu.node.isConnected) closeCardMenu({ instant: true }); });
+
+/* ---------- your Read list ---------- */
+
+// Books you have already read, kept on your account, so they follow you into every club. It opens
+// from Your clubs as a page beside the TBR, filled the same way: search for a book, paste a
+// Goodreads or Hardcover link, or add one a club of yours has read. A book on it that one of your
+// clubs suggests shows as read for you; the database sets that mark (`supabase/2026-12-15-read-list.sql`).
+// People in your clubs see the list when they open you from Members.
+const readEl = byId("readlist");
+const readBody = byId("readlist-body");
+const readHas = (book) => (state.readList || []).some((b) => tbrKey(b.title, b.author) === tbrKey(book.title, book.author));
+
+let readUi = null;
+let readFound = null;     // null: nothing searched; else { busy, list, note }
+let readClubBooks = null; // books your clubs have read: { club, books } for each club
+let readFresh = new Set(); // ids that just joined the list, so they ease in
+let readSeq = 0;
+let readTimer = 0;
+let readIds = "";
+let readCloseTimer = 0;
+
+async function loadReadList() {
+  if (!state.account) return;
+  const { data, error } = await db.from("read_list_books").select(TBR_COLS).order("created_at", { ascending: false });
+  // Before the SQL has run (or offline) the list is simply not there.
+  if (error) return;
+  state.readList = data;
+  readChanged();
+}
+
+// The list changed: the row on Your clubs and the page follow.
+function readChanged() {
+  const ids = (state.readList || []).map((b) => b.id).join();
+  if (ids !== readIds) {
+    readIds = ids;
+    if (!state.club && !homeEl.hidden) renderHome();
+  }
+  if (readEl.open) paintRead();
+}
+
+// The row on Your clubs, under the TBR.
+function readListTile() {
+  const n = state.readList?.length;
+  return el("button", { class: "tbr-row", type: "button", "data-key": "read-open", "aria-haspopup": "dialog", onclick: openRead },
+    el("span", { class: "tbr-row-icon" }, svgIcon(ICONS.check, 18, 1.8)),
+    el("span", { class: "tbr-row-text" },
+      el("b", { text: "Read" }),
+      el("span", { text: n ? tbrCount(n) : "Books you've read" })),
+    chevronIcon());
+}
+
+// A full-screen page closing: the content goes, then the colour lifts off.
+function closePage(dialog, done) {
+  if (!dialog.open || dialog.classList.contains("closing")) return;
+  dialog.classList.add("closing");
+  return setTimeout(() => {
+    dialog.close();
+    dialog.classList.remove("closing");
+    done?.();
+  }, reduceMotion.matches ? 150 : 200);
+}
+
+function openRead() {
+  if (!state.account) return;
+  readFound = null;
+  readClubBooks = null;
+  readFresh = new Set();
+  clearTimeout(readTimer);
+  readSeq++;
+  readEl.classList.remove("closing");
+  buildRead();
+  if (!readEl.open) readEl.showModal();
+  readBody.scrollTop = 0;
+  paintRead();
+  loadReadList();
+  loadReadClubBooks();
+}
+
+function closeRead() {
+  clearTimeout(readTimer);
+  readSeq++;
+  const t = closePage(readEl, () => {
+    readUi = null;
+    document.querySelector('[data-key="read-open"]')?.focus({ preventScroll: true });
+  });
+  if (t) readCloseTimer = t;
+}
+readEl.addEventListener("cancel", (e) => { e.preventDefault(); closeRead(); });
+
+// Built once per visit; searching and adding repaint only their own part, so the field you are
+// typing in is never replaced.
+function buildRead() {
+  clearTimeout(readCloseTimer);
+  const input = el("input", { id: "read-search", class: "tbr-input", type: "text", enterkeyhint: "search", autocomplete: "off", autocapitalize: "off", spellcheck: "false",
+    maxlength: "300", placeholder: "Search by title or author, or paste a link", "aria-label": "Search for a book you've read" });
+  input.addEventListener("input", onReadSearch);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); onReadSearch(); } });
+  readUi = {
+    input,
+    sub: el("p", { class: "tbr-sub" }),
+    msg: el("p", { class: "tbr-msg", role: "status", "aria-live": "polite" }),
+    found: el("div", { class: "tbr-found" }),
+    list: el("section", { class: "tbr-section", "aria-labelledby": "read-list-label" }),
+    clubs: el("div", { class: "tbr-clubs" }),
+  };
+  const back = el("button", { class: "mt-back", type: "button", "data-key": "read-back", onclick: closeRead },
+    svgIcon(ICONS.back, 16, 1.7), el("span", { text: "Your clubs" }));
+  readBody.replaceChildren(
+    el("div", { class: "mt-top" }, back),
+    el("div", { class: "mt-main" },
+      el("div", { class: "tbr-hero" },
+        el("p", { class: "mt-label mt-gold", text: "Your list" }),
+        el("h1", { id: "readlist-title", class: "tbr-title", text: "Read" }),
+        readUi.sub,
+        el("p", { class: "tbr-note", text: "People in your clubs can see this list on your profile." })),
+      el("div", { class: "tbr-search" }, input, readUi.msg),
+      readUi.found,
+      readUi.list,
+      readUi.clubs));
+}
+
+function paintRead() {
+  if (!readUi) return;
+  const list = state.readList;
+  const focusKey = readBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
+  readUi.sub.textContent = list == null ? "" : list.length ? tbrCount(list.length) : "Nothing here yet";
+  paintReadFound();
+  paintReadList();
+  paintReadClubs();
+  readFresh = new Set();
+  if (focusKey) readBody.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
+
+function readSays(text, isError = false) {
+  if (!readUi) return;
+  readUi.msg.textContent = text;
+  readUi.msg.classList.toggle("error", isError);
+}
+
+function readAddButton(book, key) {
+  if (readHas(book)) return el("span", { class: "tbr-added" }, checkIcon(), el("span", { text: "On your list" }));
+  const b = mtButton("Add", { cls: "pri tbr-act", key, icon: svgIcon(ICONS.plus, 14, 1.8) });
+  b.addEventListener("click", () => addToReadList(book, b));
+  return b;
+}
+
+async function addToReadList(book, btn) {
+  btn.disabled = true;
+  readSays("");
+  const row = {
+    p_title: book.title.trim().slice(0, 200),
+    p_author: book.author?.trim().slice(0, 200) || null,
+    p_pages: Number.isInteger(book.pages) && book.pages >= 1 && book.pages <= 20000 ? book.pages : null,
+    p_description: book.description?.trim().slice(0, 5000) || null,
+    p_cover_url: isCoverUrl(book.cover_url) ? book.cover_url : null,
+    p_link: book.link && isHttps(book.link) && book.link.length <= 500 ? book.link : null,
+    p_hc_url: book.hc_url?.startsWith("https://hardcover.app/") && book.hc_url.length <= 500 ? book.hc_url : null,
+  };
+  const { data, error } = await db.rpc("add_to_read_list", row);
+  if (error || !data) {
+    btn.disabled = false;
+    readSays(String(error?.message || "").includes("TOO_MANY") ? "Your list is full: 1,000 books is the most." : "Couldn't add it. Try again.", true);
+    return;
+  }
+  state.readList = [{ id: data, title: row.p_title, author: row.p_author, pages: row.p_pages, description: row.p_description,
+    cover_url: row.p_cover_url, link: row.p_link, hc_url: row.p_hc_url, created_at: new Date().toISOString() },
+    ...(state.readList || []).filter((b) => b.id !== data)];
+  readFresh.add(data);
+  readChanged();
+  // The database has now marked any open book of yours in a club that matches; the club pages read it when opened.
+}
+
+// Take it off the list: two taps, since a list is slow to build. The row closes up behind it.
+function readRemoveButton(book) {
+  const label = "Remove";
+  const b = mtButton(label, { cls: "quiet tbr-act", key: `read-rm-${book.id}` });
+  b.setAttribute("aria-label", `Remove ${book.title} from your list`);
+  let timer = 0;
+  b.addEventListener("click", async () => {
+    if (!b.classList.contains("armed")) {
+      b.classList.add("armed");
+      b.firstElementChild.textContent = "Sure?";
+      timer = setTimeout(() => { b.classList.remove("armed"); b.firstElementChild.textContent = label; }, 3000);
+      return;
+    }
+    clearTimeout(timer);
+    b.disabled = true;
+    readSays("");
+    const { error } = await db.rpc("remove_from_read_list", { p_id: book.id });
+    if (error) {
+      b.disabled = false;
+      b.classList.remove("armed");
+      b.firstElementChild.textContent = label;
+      readSays("Couldn't remove it. Try again.", true);
+      return;
+    }
+    const row = b.closest(".tbr-item");
+    if (row && !reduceMotion.matches) {
+      row.style.overflow = "hidden";
+      const h = row.offsetHeight;
+      await row.animate({ height: [`${h}px`, "0px"], opacity: [1, 0], paddingTop: [null, "0px"], paddingBottom: [null, "0px"] },
+        { duration: 220, easing: CALM, fill: "forwards" }).finished.catch(() => {});
+    }
+    state.readList = (state.readList || []).filter((x) => x.id !== book.id);
+    readChanged();
+  });
+  return b;
+}
+
+function paintReadList() {
+  const list = state.readList;
+  const title = el("h2", { id: "read-list-label", class: "mt-label", text: "On your list" });
+  let body;
+  if (list == null) body = el("p", { class: "tbr-empty", text: "Loading…" });
+  else if (!list.length) {
+    body = el("p", { class: "tbr-empty", text: readClubBooks?.length
+      ? "Nothing here yet. Search for a book above, or add one your clubs have read."
+      : "Nothing here yet. Search for a book above to add it." });
+  } else body = el("div", { class: "tbr-items" }, ...list.map((b) => tbrBookRow(b, readRemoveButton(b), { fresh: readFresh.has(b.id) })));
+  readUi.list.replaceChildren(title, body);
+}
+
+// Books your clubs have read that aren't on your list yet, club by club, newest first.
+async function loadReadClubBooks() {
+  const { data, error } = await db.from("books")
+    .select("id,title,author,pages,description,link,cover_url,hc_url,club_id,finished_at")
+    .eq("status", "read").is("deleted_at", null).order("finished_at", { ascending: false });
+  if (error || !readUi) return;
+  readClubBooks = state.clubs.filter((c) => !c.suspended)
+    .map((club) => ({ club, books: data.filter((b) => b.club_id === club.id) }))
+    .filter((g) => g.books.length);
+  paintRead();
+}
+
+function paintReadClubs() {
+  const groups = (readClubBooks || [])
+    .map((g) => ({ club: g.club, books: g.books.filter((b) => !readHas(b)).slice(0, 8) }))
+    .filter((g) => g.books.length);
+  if (!groups.length) { readUi.clubs.replaceChildren(); return; }
+  readUi.clubs.replaceChildren(el("section", { class: "tbr-section", "aria-labelledby": "read-clubs-label" },
+    el("h2", { id: "read-clubs-label", class: "mt-label", text: "Read in your clubs" }),
+    ...groups.map((g) => el("div", { class: "tbr-club" },
+      el("p", { class: "tbr-club-name", text: g.club.name }),
+      el("div", { class: "tbr-items" }, ...g.books.map((b) => tbrBookRow(b, readAddButton(b, `read-add-${b.id}`))))))));
+}
+
+function onReadSearch() {
+  const text = readUi.input.value.trim();
+  clearTimeout(readTimer);
+  const seq = ++readSeq;
+  readSays("");
+  if (text.length < 3 && !isLinkText(text)) { readFound = null; paintReadFound(); return; }
+  readFound = { busy: true, list: readFound?.list || [], note: "" };
+  paintReadFound();
+  readTimer = setTimeout(async () => {
+    const { list, note } = await findBooks(text);
+    if (seq !== readSeq || !readUi) return;
+    readFound = { busy: false, list, note };
+    paintReadFound();
+  }, 350);
+}
+
+function paintReadFound() {
+  if (!readUi) return;
+  const f = readFound;
+  readUi.found.classList.toggle("busy", !!f?.busy);
+  if (!f) { readUi.found.replaceChildren(); return; }
+  const rows = f.list.map((b, i) => tbrBookRow(b, readAddButton(b, `read-found-${i}`)));
+  readUi.found.replaceChildren(...(rows.length ? [el("div", { class: "tbr-items tbr-results" }, ...rows)]
+    : f.note && !f.busy ? [el("p", { class: "tbr-empty", text: f.note })] : []));
+}
 
 /* ---------- sorting the suggestions ---------- */
 

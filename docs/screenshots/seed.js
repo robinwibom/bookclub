@@ -160,6 +160,20 @@ const hcUrl = (b) => `https://hardcover.app/books/${b.title.toLowerCase().replac
       await c.query(`insert into public.tbr_books (member_id, title, author, pages, description, cover_url, hc_url, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
         [member.maya, b.title, b.author, b.pages, b.desc, coverUrl(b), hcUrl(b), ago(ageDays)]);
     }
+    // Read lists: what a few people have read. The ones a club has suggested show as read for them.
+    const readLists = {
+      maya: [["circe", 2], ["secret", 5], ["smallthings", 9], ["verity", 14], ["pachinko", 30]],
+      tomas: [["piranesi", 3], ["klara", 8], ["gentleman", 20], ["circe", 40], ["martian", 55], ["dune", 70], ["hailmary", 90]],
+      priya: [["station", 4], ["normal", 11], ["murderclub", 25]],
+      jonas: [["secret", 6], ["tomorrow", 18]],
+    };
+    for (const [who, list] of Object.entries(readLists))
+      for (const [key, ageDays] of list) {
+        const b = books[key];
+        await c.query(`insert into public.read_list_books (member_id, title, author, pages, description, cover_url, hc_url, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [member[who], b.title, b.author, b.pages, b.desc, coverUrl(b), hcUrl(b), ago(ageDays)]);
+      }
+    await c.query("select public.fill_read_marks(null, null, null)");
     await c.query("commit");
     console.log("seeded", { members: Object.keys(member).length, userMaya: user.maya });
     require("fs").writeFileSync(path.join(__dirname, ".maya.json"), JSON.stringify({ user: user.maya, member: member.maya, clubs: clubs.map((x) => ({ key: x.key, id: x.id, code: x.code })) }));

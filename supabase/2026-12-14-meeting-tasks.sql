@@ -62,7 +62,8 @@ create trigger club_members_drop_tasks after delete on public.club_members
 
 -- ---------- reading ----------
 
--- Same as before, with `tasks` in place of ask_member, ask_name and ask_text.
+-- Same as before (including `updated_at`, which the calendar file uses), with `tasks` in place of ask_member,
+-- ask_name and ask_text.
 create or replace function public.book_sessions(p_book uuid)
 returns json
 language sql
@@ -74,6 +75,7 @@ as $$
     'members', (select count(*) from public.club_members m where m.club_id = public.book_club(p_book) and not m.hidden),
     'sessions', coalesce((select json_agg(json_build_object(
         'id', s.id, 'meets_at', s.meets_at, 'unit', s.unit, 'from_n', s.from_n, 'to_n', s.to_n,
+        'updated_at', s.updated_at,
         'ask', s.ask,
         'tasks', coalesce((select json_agg(json_build_object(
             'id', t.id, 'member_id', t.member_id, 'name', public.name_in(b.club_id, t.member_id), 'text', t.text)

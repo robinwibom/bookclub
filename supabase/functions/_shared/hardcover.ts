@@ -278,3 +278,101 @@ export function slugOf(hcUrl: string | null): string | null {
   const link = hcUrl ? parseLink(hcUrl) : null;
   return link?.kind === "hardcover" ? link.slug : null;
 }
+
+/* ---------- series, genres and covers ---------- */
+
+// Each of these runs as its own small query, so a field Hardcover renames only
+// takes that one fact away (the book still shows without it) instead of the whole lookup.
+
+export type Series = { name: string; position: number | null; books: number | null };
+
+const asCount = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n >= 1 && n <= 999 ? Math.round(n) : null);
+
+type SeriesRow = { position?: number | null; series?: { name?: string | null; books_count?: number | null; primary_books_count?: number | null } | null };
+
+// The series a book belongs to, and how many books it has. Hardcover's "primary" count leaves out
+// novellas and box sets, so it is the one to show; a "series" of one book is not a series.
+function seriesFrom(rows: SeriesRow[]): Series | null {
+  const found = rows
+    .map((r) => {
+      const name = typeof r.series?.name === "string" ? r.series.name.trim().slice(0, 200) : "";
+      const books = asCount(r.series?.primary_books_count) ?? asCount(r.series?.books_count);
+      const pos = typeof r.position === "number" && r.position > 0 && r.position < 10000 ? Math.round(r.position * 100) / 100 : null;
+      return { name, books, position: pos };
+    })
+    .filter((s) => s.name && (s.books ?? 2) >= 2);
+  // The biggest series is the one people mean ("Discworld", not a publisher's imprint list).
+  found.sort((a, b) => (b.books ?? 0) - (a.books ?? 0));
+  return found[0] ?? null;
+}
+
+// Hardcover marks one series as the book's featured one ("The Stormlight Archive", not the
+// "Cosmere" universe it also sits in). Without that, the biggest series is the best guess.
+async function seriesOf(token: string, slug: string): Promise<Series | null> {
+  const SERIES = "position series { name books_count primary_books_count }";
+  const featured = await hardcover(token,
+    `query Featured($slug: String!) { books(where: { slug: { _eq: $slug } }, limit: 1) { featured_book_series { ${SERIES} } } }`, { slug })
+    .then((d) => { const f = d?.books?.[0]?.featured_book_series; return (Array.isArray(f) ? f[0] : f) as SeriesRow | null; })
+    .catch(() => null);
+  const one = featured ? seriesFrom([featured]) : null;
+  if (one) return one;
+  const data = await hardcover(token,
+    `query Series($slug: String!) { books(where: { slug: { _eq: $slug } }, limit: 1) { book_series(limit: 5) { ${SERIES} } } }`, { slug });
+  return seriesFrom(data?.books?.[0]?.book_series ?? []);
+}
+
+type Tag = { tag?: unknown; count?: unknown };
+
+// The two genres most people have tagged the book with. cached_tags is
+// { "Genre": [{ tag, count, … }], "Mood": [...], … }, listed most-tagged first; counts decide when
+// they are there. "Fiction" says little next to a real genre, so it only stays when it is
+// one of just two.
+export function topGenres(cached: unknown, limit = 2): string[] {
+  const list = (cached as { Genre?: Tag[] } | null)?.Genre;
+  if (!Array.isArray(list)) return [];
+  const named = list
+    .map((t, i) => ({ name: typeof t?.tag === "string" ? t.tag.trim() : "", count: typeof t?.count === "number" ? t.count : 0, i }))
+    .filter((t) => t.name && t.name.length <= 40);
+  named.sort((a, b) => b.count - a.count || a.i - b.i);
+  const seen = new Set<string>();
+  const names = named.map((t) => t.name).filter((n) => (seen.has(n.toLowerCase()) ? false : (seen.add(n.toLowerCase()), true)));
+  const rest = names.filter((n) => n.toLowerCase() !== "fiction");
+  return (rest.length >= 2 ? rest : names).slice(0, limit);
+}
+
+async function genresOf(token: string, slug: string): Promise<string[]> {
+  const data = await hardcover(token,
+    `query Tags($slug: String!) { books(where: { slug: { _eq: $slug } }, limit: 1) { cached_tags } }`, { slug });
+  return topGenres(data?.books?.[0]?.cached_tags);
+}
+
+// The covers of a book's editions, the ones more readers have first, without repeats.
+export async function coversOf(token: string, slug: string, limit = 12): Promise<string[]> {
+  const run = (order: string) => hardcover(token,
+    `query Covers($slug: String!) { books(where: { slug: { _eq: $slug } }, limit: 1) {
+      image { url }
+      editions(where: { image_id: { _is_null: false } }${order}, limit: 60) { image { url } }
+    } }`, { slug });
+  // Ordering by readers is a nicety: if Hardcover has no such field, take them as they come.
+  const data = await run(", order_by: { users_count: desc_nulls_last }").catch(() => run(""));
+  const book = data?.books?.[0];
+  const urls = [book?.image?.url, ...(book?.editions ?? []).map((e: { image?: { url?: string } }) => e?.image?.url)];
+  return [...new Set(urls.map(coverOf).filter((u): u is string => !!u))].slice(0, limit);
+}
+
+export type Extras = { series: Series | null; genres: string[]; covers: string[] };
+
+// What a lookup adds to a book. A part that fails comes back empty and is named in `missed`,
+// so the caller can tell "no series" from "couldn't ask".
+export async function extrasOf(token: string, slug: string, { covers = true } = {}): Promise<Extras & { missed: string[] }> {
+  const missed: string[] = [];
+  const settle = async <T>(name: string, run: () => Promise<T>, empty: T): Promise<T> => {
+    try { return await run(); } catch { missed.push(name); return empty; }
+  };
+  const [series, genres, covs] = await Promise.all([
+    settle("series", () => seriesOf(token, slug), null as Series | null),
+    settle("genres", () => genresOf(token, slug), [] as string[]),
+    covers ? settle("covers", () => coversOf(token, slug), [] as string[]) : Promise.resolve([] as string[]),
+  ]);
+  return { series, genres, covers: covs, missed };
+}
