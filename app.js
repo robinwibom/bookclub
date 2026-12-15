@@ -25,6 +25,7 @@ const state = {
   stats: undefined,    // your reading stats for Profile (my_reading_stats); undefined: not loaded yet, null: not available
   profile: { colour: null, photo: null }, // your own avatar: a chosen colour (null: picked from your id) and a photo URL
   tbr: null,         // your TBR list (null until it is loaded)
+  readList: null,    // your Read list (null until it is loaded)
   clubs: [],         // every club this account is in (my_clubs), with your name and role there
   club: null,        // the club open now, or null on Your clubs
   member: null,      // { id, name, role, own_books } once this browser has a name
@@ -4368,6 +4369,7 @@ function svgIcon(d, size, stroke = 1.5, cls = "", grid = 16) {
 }
 const ICONS = {
   back: "M10 3.5L5.5 8l4.5 4.5",
+  check: "M3.5 8.5l3 3 6-7",
   plus: "M8 3v10M3 8h10",
   link: "M7 9a2.5 2.5 0 003.5 0l2-2A2.5 2.5 0 009 3.5l-.7.7M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l.7-.7",
   person: "M8 7.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM3 13.5c.6-2.4 2.6-4 5-4s4.4 1.6 5 4",
@@ -4479,6 +4481,7 @@ async function loadClubs() {
   applyClubs(data);
   if (state.account) loadProfileExtra();
   if (state.account && state.tbr == null) loadTbr();
+  if (state.account && state.readList == null) loadReadList();
   // A temporary PIN from the admin has to be replaced, also when the page is reopened later.
   if (state.account && !state.pinChecked) {
     state.pinChecked = true;
@@ -4565,6 +4568,7 @@ function renderHome() {
   const items = state.clubs.map(clubTile);
   if (signedIn) {
     items.push(tbrTile());
+    items.push(readListTile());
     items.push(el("button", { class: "club-cta", type: "button", "data-key": "club-start", onclick: openStart },
       svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Start or join a club" })));
   } else {
@@ -6241,6 +6245,8 @@ function renderPerson(p) {
   const favs = p.favourites || [];
   const nothing = !p.bio && !favs.length && !links.length;
   const m = clubMembers.find((x) => x.id === p.id);
+  const readBox = el("div", { class: "member-field person-read", hidden: true });
+  let emptyNote = null;
   const since = p.joined ? `In the club since ${joinedMonth.format(new Date(p.joined))}` : "";
   byId("club-body").replaceChildren(...[
     el("div", { class: "person-hero" },
@@ -6254,10 +6260,37 @@ function renderPerson(p) {
         links.length ? el("div", { class: "profile-links person-links" }, ...links.map((l) => linkChip(l, p.links[l.key], `person-${l.key}`))) : null)),
     p.bio ? el("p", { class: "person-bio", text: p.bio }) : null,
     favs.length ? personFavourites(favs) : null,
-    nothing ? el("p", { class: "person-empty", text: mine ? "You haven't added anything yet. Add an About line, favourite books or links from Profile." : `${p.name} hasn't added anything yet.` }) : null,
+    readBox,
+    nothing ? (emptyNote = el("p", { class: "person-empty", text: mine ? "You haven't added anything yet. Add an About line, favourite books or links from Profile." : `${p.name} hasn't added anything yet.` })) : null,
     mine ? el("p", { class: "profile-note person-note", text: "This is how people in this club see you." }) : null,
     isOrganiser() && !mine && m ? el("div", { class: "club-foot person-manage" }, el("button", { class: "btn btn-quiet", type: "button", "data-key": "person-manage", onclick: () => openMember(m) }, "Role and removal")) : null,
   ].filter(Boolean));
+  loadPersonRead(p, readBox, () => emptyNote?.remove());
+}
+
+// Their Read list, under their favourites. It comes in its own call, after the rest of the page, and the
+// part stays out if there is nothing to show or the database doesn't have it yet.
+async function loadPersonRead(p, box, listed) {
+  const { data, error } = await db.rpc("member_read_list", { p_club: clubId(), p_member: p.id });
+  if (error || !data?.length || clubTab !== "person" || !box.isConnected) return;
+  listed();
+  const PREVIEW = 5;
+  const show = (all) => {
+    const rows = (all ? data : data.slice(0, PREVIEW)).map((b) => el("div", { class: "read-row" },
+      coverNode(b.cover_url, b.title, "cover cover-sm"),
+      el("span", { class: "fav-text" },
+        el("span", { class: "fav-title", text: b.title }),
+        [b.author, pagesText(b.pages)].filter(Boolean).length ? el("span", { class: "fav-author", text: [b.author, pagesText(b.pages)].filter(Boolean).join(" · ") }) : null)));
+    box.replaceChildren(...[
+      el("span", { class: "member-label", text: `Read list · ${tbrCount(data.length)}` }),
+      el("div", { class: "read-rows" }, ...rows),
+      !all && data.length > PREVIEW
+        ? el("button", { class: "btn btn-sm btn-quiet read-more", type: "button", "data-key": "person-read-all", onclick: () => { show(true); box.querySelectorAll(".read-row")[PREVIEW]?.focus({ preventScroll: true }); } }, `Show all ${tbrCount(data.length)}`)
+        : null].filter(Boolean));
+    box.querySelectorAll(".read-row").forEach((r, i) => { r.tabIndex = -1; if (all && i >= PREVIEW && !reduceMotion.matches) r.classList.add("settle-in"); });
+  };
+  show(false);
+  box.hidden = false;
 }
 
 // Your reading, under your photo: what the books you read with your clubs add up to.
@@ -6547,6 +6580,8 @@ async function logOut() {
   state.profileExtra = undefined;
   state.tbr = null;
   tbrIds = "";
+  state.readList = null;
+  readIds = "";
   state.clubs = [];
   goHome();
   toast("Logged out");
@@ -8925,6 +8960,277 @@ onKey("Escape", () => closeCardMenu({ focus: true }));
 
 // A redraw that takes the card away (it was suggested, started or removed) takes its menu with it.
 afterRender.push(() => { if (cardMenu && !cardMenu.node.isConnected) closeCardMenu({ instant: true }); });
+
+/* ---------- your Read list ---------- */
+
+// Books you have already read, kept on your account, so they follow you into every club. It opens
+// from Your clubs as a page beside the TBR, filled the same way: search for a book, paste a
+// Goodreads or Hardcover link, or add one a club of yours has read. A book on it that one of your
+// clubs suggests shows as read for you; the database sets that mark (`supabase/2026-12-15-read-list.sql`).
+// People in your clubs see the list when they open you from Members.
+const readEl = byId("readlist");
+const readBody = byId("readlist-body");
+const readHas = (book) => (state.readList || []).some((b) => tbrKey(b.title, b.author) === tbrKey(book.title, book.author));
+
+let readUi = null;
+let readFound = null;     // null: nothing searched; else { busy, list, note }
+let readClubBooks = null; // books your clubs have read: { club, books } for each club
+let readFresh = new Set(); // ids that just joined the list, so they ease in
+let readSeq = 0;
+let readTimer = 0;
+let readIds = "";
+let readCloseTimer = 0;
+
+async function loadReadList() {
+  if (!state.account) return;
+  const { data, error } = await db.from("read_list_books").select(TBR_COLS).order("created_at", { ascending: false });
+  // Before the SQL has run (or offline) the list is simply not there.
+  if (error) return;
+  state.readList = data;
+  readChanged();
+}
+
+// The list changed: the row on Your clubs and the page follow.
+function readChanged() {
+  const ids = (state.readList || []).map((b) => b.id).join();
+  if (ids !== readIds) {
+    readIds = ids;
+    if (!state.club && !homeEl.hidden) renderHome();
+  }
+  if (readEl.open) paintRead();
+}
+
+// The row on Your clubs, under the TBR.
+function readListTile() {
+  const n = state.readList?.length;
+  return el("button", { class: "tbr-row", type: "button", "data-key": "read-open", "aria-haspopup": "dialog", onclick: openRead },
+    el("span", { class: "tbr-row-icon" }, svgIcon(ICONS.check, 18, 1.8)),
+    el("span", { class: "tbr-row-text" },
+      el("b", { text: "Read" }),
+      el("span", { text: n ? tbrCount(n) : "Books you've read" })),
+    chevronIcon());
+}
+
+// A full-screen page closing: the content goes, then the colour lifts off.
+function closePage(dialog, done) {
+  if (!dialog.open || dialog.classList.contains("closing")) return;
+  dialog.classList.add("closing");
+  return setTimeout(() => {
+    dialog.close();
+    dialog.classList.remove("closing");
+    done?.();
+  }, reduceMotion.matches ? 150 : 200);
+}
+
+function openRead() {
+  if (!state.account) return;
+  readFound = null;
+  readClubBooks = null;
+  readFresh = new Set();
+  clearTimeout(readTimer);
+  readSeq++;
+  readEl.classList.remove("closing");
+  buildRead();
+  if (!readEl.open) readEl.showModal();
+  readBody.scrollTop = 0;
+  paintRead();
+  loadReadList();
+  loadReadClubBooks();
+}
+
+function closeRead() {
+  clearTimeout(readTimer);
+  readSeq++;
+  const t = closePage(readEl, () => {
+    readUi = null;
+    document.querySelector('[data-key="read-open"]')?.focus({ preventScroll: true });
+  });
+  if (t) readCloseTimer = t;
+}
+readEl.addEventListener("cancel", (e) => { e.preventDefault(); closeRead(); });
+
+// Built once per visit; searching and adding repaint only their own part, so the field you are
+// typing in is never replaced.
+function buildRead() {
+  clearTimeout(readCloseTimer);
+  const input = el("input", { id: "read-search", class: "tbr-input", type: "text", enterkeyhint: "search", autocomplete: "off", autocapitalize: "off", spellcheck: "false",
+    maxlength: "300", placeholder: "Search by title or author, or paste a link", "aria-label": "Search for a book you've read" });
+  input.addEventListener("input", onReadSearch);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); onReadSearch(); } });
+  readUi = {
+    input,
+    sub: el("p", { class: "tbr-sub" }),
+    msg: el("p", { class: "tbr-msg", role: "status", "aria-live": "polite" }),
+    found: el("div", { class: "tbr-found" }),
+    list: el("section", { class: "tbr-section", "aria-labelledby": "read-list-label" }),
+    clubs: el("div", { class: "tbr-clubs" }),
+  };
+  const back = el("button", { class: "mt-back", type: "button", "data-key": "read-back", onclick: closeRead },
+    svgIcon(ICONS.back, 16, 1.7), el("span", { text: "Your clubs" }));
+  readBody.replaceChildren(
+    el("div", { class: "mt-top" }, back),
+    el("div", { class: "mt-main" },
+      el("div", { class: "tbr-hero" },
+        el("p", { class: "mt-label mt-gold", text: "Your list" }),
+        el("h1", { id: "readlist-title", class: "tbr-title", text: "Read" }),
+        readUi.sub,
+        el("p", { class: "tbr-note", text: "People in your clubs can see this list on your profile." })),
+      el("div", { class: "tbr-search" }, input, readUi.msg),
+      readUi.found,
+      readUi.list,
+      readUi.clubs));
+}
+
+function paintRead() {
+  if (!readUi) return;
+  const list = state.readList;
+  const focusKey = readBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
+  readUi.sub.textContent = list == null ? "" : list.length ? tbrCount(list.length) : "Nothing here yet";
+  paintReadFound();
+  paintReadList();
+  paintReadClubs();
+  readFresh = new Set();
+  if (focusKey) readBody.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
+
+function readSays(text, isError = false) {
+  if (!readUi) return;
+  readUi.msg.textContent = text;
+  readUi.msg.classList.toggle("error", isError);
+}
+
+function readAddButton(book, key) {
+  if (readHas(book)) return el("span", { class: "tbr-added" }, checkIcon(), el("span", { text: "On your list" }));
+  const b = mtButton("Add", { cls: "pri tbr-act", key, icon: svgIcon(ICONS.plus, 14, 1.8) });
+  b.addEventListener("click", () => addToReadList(book, b));
+  return b;
+}
+
+async function addToReadList(book, btn) {
+  btn.disabled = true;
+  readSays("");
+  const row = {
+    p_title: book.title.trim().slice(0, 200),
+    p_author: book.author?.trim().slice(0, 200) || null,
+    p_pages: Number.isInteger(book.pages) && book.pages >= 1 && book.pages <= 20000 ? book.pages : null,
+    p_description: book.description?.trim().slice(0, 5000) || null,
+    p_cover_url: isCoverUrl(book.cover_url) ? book.cover_url : null,
+    p_link: book.link && isHttps(book.link) && book.link.length <= 500 ? book.link : null,
+    p_hc_url: book.hc_url?.startsWith("https://hardcover.app/") && book.hc_url.length <= 500 ? book.hc_url : null,
+  };
+  const { data, error } = await db.rpc("add_to_read_list", row);
+  if (error || !data) {
+    btn.disabled = false;
+    readSays(String(error?.message || "").includes("TOO_MANY") ? "Your list is full: 1,000 books is the most." : "Couldn't add it. Try again.", true);
+    return;
+  }
+  state.readList = [{ id: data, title: row.p_title, author: row.p_author, pages: row.p_pages, description: row.p_description,
+    cover_url: row.p_cover_url, link: row.p_link, hc_url: row.p_hc_url, created_at: new Date().toISOString() },
+    ...(state.readList || []).filter((b) => b.id !== data)];
+  readFresh.add(data);
+  readChanged();
+  // The database has now marked any open book of yours in a club that matches; the club pages read it when opened.
+}
+
+// Take it off the list: two taps, since a list is slow to build. The row closes up behind it.
+function readRemoveButton(book) {
+  const label = "Remove";
+  const b = mtButton(label, { cls: "quiet tbr-act", key: `read-rm-${book.id}` });
+  b.setAttribute("aria-label", `Remove ${book.title} from your list`);
+  let timer = 0;
+  b.addEventListener("click", async () => {
+    if (!b.classList.contains("armed")) {
+      b.classList.add("armed");
+      b.firstElementChild.textContent = "Sure?";
+      timer = setTimeout(() => { b.classList.remove("armed"); b.firstElementChild.textContent = label; }, 3000);
+      return;
+    }
+    clearTimeout(timer);
+    b.disabled = true;
+    readSays("");
+    const { error } = await db.rpc("remove_from_read_list", { p_id: book.id });
+    if (error) {
+      b.disabled = false;
+      b.classList.remove("armed");
+      b.firstElementChild.textContent = label;
+      readSays("Couldn't remove it. Try again.", true);
+      return;
+    }
+    const row = b.closest(".tbr-item");
+    if (row && !reduceMotion.matches) {
+      row.style.overflow = "hidden";
+      const h = row.offsetHeight;
+      await row.animate({ height: [`${h}px`, "0px"], opacity: [1, 0], paddingTop: [null, "0px"], paddingBottom: [null, "0px"] },
+        { duration: 220, easing: CALM, fill: "forwards" }).finished.catch(() => {});
+    }
+    state.readList = (state.readList || []).filter((x) => x.id !== book.id);
+    readChanged();
+  });
+  return b;
+}
+
+function paintReadList() {
+  const list = state.readList;
+  const title = el("h2", { id: "read-list-label", class: "mt-label", text: "On your list" });
+  let body;
+  if (list == null) body = el("p", { class: "tbr-empty", text: "Loading…" });
+  else if (!list.length) {
+    body = el("p", { class: "tbr-empty", text: readClubBooks?.length
+      ? "Nothing here yet. Search for a book above, or add one your clubs have read."
+      : "Nothing here yet. Search for a book above to add it." });
+  } else body = el("div", { class: "tbr-items" }, ...list.map((b) => tbrBookRow(b, readRemoveButton(b), { fresh: readFresh.has(b.id) })));
+  readUi.list.replaceChildren(title, body);
+}
+
+// Books your clubs have read that aren't on your list yet, club by club, newest first.
+async function loadReadClubBooks() {
+  const { data, error } = await db.from("books")
+    .select("id,title,author,pages,description,link,cover_url,hc_url,club_id,finished_at")
+    .eq("status", "read").is("deleted_at", null).order("finished_at", { ascending: false });
+  if (error || !readUi) return;
+  readClubBooks = state.clubs.filter((c) => !c.suspended)
+    .map((club) => ({ club, books: data.filter((b) => b.club_id === club.id) }))
+    .filter((g) => g.books.length);
+  paintRead();
+}
+
+function paintReadClubs() {
+  const groups = (readClubBooks || [])
+    .map((g) => ({ club: g.club, books: g.books.filter((b) => !readHas(b)).slice(0, 8) }))
+    .filter((g) => g.books.length);
+  if (!groups.length) { readUi.clubs.replaceChildren(); return; }
+  readUi.clubs.replaceChildren(el("section", { class: "tbr-section", "aria-labelledby": "read-clubs-label" },
+    el("h2", { id: "read-clubs-label", class: "mt-label", text: "Read in your clubs" }),
+    ...groups.map((g) => el("div", { class: "tbr-club" },
+      el("p", { class: "tbr-club-name", text: g.club.name }),
+      el("div", { class: "tbr-items" }, ...g.books.map((b) => tbrBookRow(b, readAddButton(b, `read-add-${b.id}`))))))));
+}
+
+function onReadSearch() {
+  const text = readUi.input.value.trim();
+  clearTimeout(readTimer);
+  const seq = ++readSeq;
+  readSays("");
+  if (text.length < 3 && !isLinkText(text)) { readFound = null; paintReadFound(); return; }
+  readFound = { busy: true, list: readFound?.list || [], note: "" };
+  paintReadFound();
+  readTimer = setTimeout(async () => {
+    const { list, note } = await findBooks(text);
+    if (seq !== readSeq || !readUi) return;
+    readFound = { busy: false, list, note };
+    paintReadFound();
+  }, 350);
+}
+
+function paintReadFound() {
+  if (!readUi) return;
+  const f = readFound;
+  readUi.found.classList.toggle("busy", !!f?.busy);
+  if (!f) { readUi.found.replaceChildren(); return; }
+  const rows = f.list.map((b, i) => tbrBookRow(b, readAddButton(b, `read-found-${i}`)));
+  readUi.found.replaceChildren(...(rows.length ? [el("div", { class: "tbr-items tbr-results" }, ...rows)]
+    : f.note && !f.busy ? [el("p", { class: "tbr-empty", text: f.note })] : []));
+}
 
 /* ---------- sorting the suggestions ---------- */
 

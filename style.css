@@ -2472,6 +2472,7 @@ button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .tbr-hero { padding: 20px 20px 0; }
 .tbr-title { margin: 10px 0 0; font-family: var(--serif); font-size: 36px; font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; color: var(--m-head); }
 .tbr-sub { min-height: 1.5em; margin: 8px 0 0; font-size: 16px; color: var(--m-ink-2); font-variant-numeric: tabular-nums; }
+.tbr-note { margin: 4px 0 0; font-size: 14px; line-height: 20px; color: var(--m-ink-3); }
 .tbr-search { margin: 14px 20px 0; }
 .tbr-input {
   display: block; width: 100%; min-height: 48px; padding: 0 14px; border-radius: 12px;
@@ -2508,6 +2509,14 @@ button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .tbr-added { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 6px; font-size: 14px; font-weight: 600; color: var(--m-ink-3); }
 .tbr-added .check-icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (prefers-reduced-motion: reduce) { .tbr-item.fresh { animation: none; } }
+
+.read-rows { display: flex; flex-direction: column; }
+.read-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.read-row:last-child { border-bottom: 0; }
+.read-row:focus { outline: none; }
+.read-row .cover { flex: none; }
+.read-row .fav-title { font-size: 16px; }
+.read-more { margin-left: -10px; }
 
 /* What the app is, for someone who has just arrived: a headline and a line. */
 .hello { grid-column: 1 / -1; max-width: 520px; margin: 4px 0 18px; }
