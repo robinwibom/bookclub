@@ -144,12 +144,16 @@
       </div>
     </section>
 
-    <section class="section" aria-labelledby="board-title">
+    <section class="section" aria-label="Suggestions and top candidates">
       <div class="section-head">
-        <h2 id="board-title" class="section-title">Suggestions</h2>
+        <div id="board-tabs" class="board-tabs" role="tablist" data-single>
+          <button id="tab-suggestions" class="board-tab" type="button" role="tab" aria-selected="true" aria-controls="board">Suggestions</button>
+          <button id="tab-candidates" class="board-tab" type="button" role="tab" aria-selected="false" aria-controls="candidates" tabindex="-1" hidden>Top candidates</button>
+        </div>
         <div id="board-tools" class="section-tools"></div>
       </div>
-      <div id="board" class="board" aria-busy="true">
+      <div id="candidates" class="candidates" role="tabpanel" aria-labelledby="tab-candidates" hidden></div>
+      <div id="board" class="board" role="tabpanel" aria-labelledby="tab-suggestions" aria-busy="true">
         <article class="book skeleton" data-id="skeleton-1" aria-hidden="true">
           <div class="cover-wrap"><div class="cover"></div></div>
           <div class="book-body">
@@ -226,16 +230,6 @@
       <p id="rank-live" class="sr-only" aria-live="polite"></p>
       <h3 class="rank-pool-title">Suggestions</h3>
       <ul id="rank-pool" class="rank-pool"></ul>
-    </div>
-  </dialog>
-
-  <dialog id="results" class="sheet results-sheet" aria-labelledby="results-title">
-    <div id="results-grip" class="sheet-grip">
-      <button id="results-close" class="sheet-handle" type="button" aria-label="Close top candidates"><span></span></button>
-    </div>
-    <div class="sheet-body">
-      <h2 id="results-title" class="rank-title">Top candidates</h2>
-      <div id="results-body"></div>
     </div>
   </dialog>
 
