@@ -1,6 +1,6 @@
 import { createClient } from "./vendor/supabase.js?v=2.120.0";
 import { CONFIG } from "./config.js";
-import { meetFrom, meetRange as meetRangeText, meetingEvent, icsFile } from "./ics.js?v=20261215-1115";
+import { meetFrom, meetRange as meetRangeText, meetingEvent, icsFile } from "./ics.js?v=20261215-1545";
 
 // How many places a list has, and the other settings a club's organisers choose (Club settings).
 // Clubs saved before the settings existed have none: they read as the old fixed rules.
@@ -8522,7 +8522,8 @@ const phone = matchMedia("(max-width: 560px)");
 function placeCover() {
   const pick = $("cover-pick");
   const beside = phone.matches && form.detailsOpen;
-  const home = beside ? document.querySelector(".book-fields-inner") : document.querySelector(".form-grid");
+  // The form card is off the page whenever the form is closed, so look inside the card, not the document.
+  const home = formCard.querySelector(beside ? ".book-fields-inner" : ".form-grid");
   if (pick.parentElement === home) return;
   if (beside) home.prepend(pick); else home.append(pick);
 }
