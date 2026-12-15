@@ -1335,15 +1335,19 @@ function fitTitles(root = document) {
 function fitAuthor(n) {
   const row = n.parentNode;
   if (!row.clientWidth) return;
-  const key = `${row.clientWidth}|${n.textContent}`;
+  const key = `${row.parentNode.clientWidth}|${n.textContent}`;
   if (n.dataset.fit === key) return;
   n.style.removeProperty("font-size");
+  // Below the round button (title on two lines) the row may use its column too; beside it, it can't.
+  row.style.marginRight = "0";
+  const below = row.getBoundingClientRect().top - row.closest(".book").getBoundingClientRect().top >= 48;
+  row.style.marginRight = below ? "-44px" : "";
   // Measured with the name at its full width (no flex shrinking, plus 1px for rounding): it fits when the row doesn't overflow.
   n.style.flex = "none";
   n.style.paddingRight = "1px";
   const fits = () => row.scrollWidth <= row.clientWidth;
   const max = parseFloat(getComputedStyle(n).fontSize);
-  const floor = Math.min(max, 10);
+  const floor = Math.min(max, 11.5);
   if (!fits()) {
     let a = floor, b = max; // a is the smallest allowed, b doesn't fit
     n.style.fontSize = `${a}px`;
