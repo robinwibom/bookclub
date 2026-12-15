@@ -289,8 +289,21 @@
       <h2 id="start-title" class="rank-title">Start or join</h2>
       <div class="club-navs">
         <button id="start-create" class="club-nav" type="button"><span class="club-nav-icon"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span><span class="club-nav-text">Start a new club</span><svg class="card-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>
+        <button id="start-find" class="club-nav" type="button"><span class="club-nav-icon"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="7" cy="7" r="4.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.2 10.2L13.5 13.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span><span class="club-nav-text">Find a club</span><svg class="card-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>
         <button id="start-join" class="club-nav" type="button"><span class="club-nav-icon"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M7 9a2.5 2.5 0 003.5 0l2-2A2.5 2.5 0 009 3.5l-.7.7M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l.7-.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="club-nav-text">Join with a code</span><svg class="card-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>
       </div>
+    </div>
+  </dialog>
+
+  <dialog id="find" class="sheet find-sheet" aria-labelledby="find-title">
+    <div id="find-grip" class="sheet-grip">
+      <button id="find-close" class="sheet-handle" type="button" aria-label="Close"><span></span></button>
+    </div>
+    <div class="sheet-body">
+      <h2 id="find-title" class="rank-title">Find a club</h2>
+      <input id="find-input" class="find-input" type="search" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" placeholder="Search by club name" aria-label="Search public clubs" aria-controls="find-results">
+      <p id="find-note" class="find-note" role="status"></p>
+      <div id="find-results" class="find-results"></div>
     </div>
   </dialog>
 
@@ -350,6 +363,18 @@
       <div class="confirm-actions">
         <button value="cancel" class="btn btn-quiet" type="submit" autofocus>Cancel</button>
         <button id="confirm-ok" value="ok" class="btn btn-primary" type="submit"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="trim" class="confirm trim" aria-labelledby="trim-title" aria-describedby="trim-text">
+    <form method="dialog">
+      <h2 id="trim-title">Remove a suggestion</h2>
+      <p id="trim-text" class="unsaved-text"></p>
+      <ul id="trim-list" class="trim-list"></ul>
+      <div class="confirm-actions trim-actions">
+        <p id="trim-more" class="trim-more" aria-live="polite"></p>
+        <button value="later" class="btn btn-quiet" type="submit" autofocus>Not now</button>
       </div>
     </form>
   </dialog>
