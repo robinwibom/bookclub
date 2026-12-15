@@ -1,6 +1,6 @@
 import { createClient } from "./vendor/supabase.js?v=2.120.0";
 import { CONFIG } from "./config.js";
-import { meetFrom, meetRange as meetRangeText, meetingEvent, icsFile } from "./ics.js?v=20261215-0930";
+import { meetFrom, meetRange as meetRangeText, meetingEvent, icsFile } from "./ics.js?v=20261215-1115";
 
 // How many places a list has, and the other settings a club's organisers choose (Club settings).
 // Clubs saved before the settings existed have none: they read as the old fixed rules.
@@ -5086,6 +5086,7 @@ const ICONS = {
   pen: "M10.5 3l2.5 2.5L6 12.5H3.5V10z",
   copy: "M6 6h7v7.5H6zM3 10.5V2.5h7",
   share: "M8 10V2.5M5 5l3-3 3 3M3.5 8v5.5h9V8",
+  chat: "M2.5 3h11v7.5H8L5 13v-2.5H2.5z",
 };
 
 const PHOTO_ICONS = {
@@ -6613,6 +6614,7 @@ function renderClubMenu() {
       ...(suggestions().length ? [navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); showCandidates(); })] : []),
       navRow("members", "Invite and members", ICONS.person),
       navRow("subscribe", "Subscribe to all meetings", ICONS.sync, (e) => openSubscribe(e.currentTarget)),
+      navRow("feedback", "Send feedback", ICONS.chat, (e) => openFeedback(e.currentTarget, "club menu")),
       ...(isOrganiser() ? [navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
     el("div", { class: "member-field club-name-field" },
       el("label", { class: "member-label", for: "profile-name", text: "Your name here" }),
@@ -6684,7 +6686,9 @@ function renderProfile() {
       el("span", { class: "member-label", text: "PIN" }),
       pinOpen ? el("div", { class: "member-pin settle-in" }, oldPin, newPin, pinSave) : pinOpenBtn,
       pinOpen ? pinMsg : null),
-    el("div", { class: "club-navs" }, navRow("subscribe", "Subscribe to all meetings", ICONS.sync, (e) => openSubscribe(e.currentTarget))),
+    el("div", { class: "club-navs" },
+      navRow("subscribe", "Subscribe to all meetings", ICONS.sync, (e) => openSubscribe(e.currentTarget)),
+      navRow("feedback", "Send feedback", ICONS.chat, (e) => openFeedback(e.currentTarget, "profile"))),
     state.isAdmin ? el("div", { class: "club-navs" }, navRow("admin", "Admin", ICONS.person)) : null,
     deleteSection(),
     el("div", { class: "club-foot" },
@@ -7171,6 +7175,7 @@ function deleteSection() {
     if (chk.blocking.length) { deleteInfo = chk; renderProfile(); return; }
     for (const c of chk.solo) await removeClubPhotos(c.id);
     try { await db.storage.from("profile-photos").remove([photoPath()]); } catch { /* no photo, or no such bucket yet */ }
+    await removeFeedbackShots();
     const { data, error } = await db.rpc("delete_account", { p_pin: pin.value });
     if (error || !data?.ok) { go.disabled = false; say(msg, "Couldn't delete the account. Try again.", true); return; }
     try { await db.auth.signOut({ scope: "local" }); } catch { /* the sign-in is gone already */ }
@@ -7362,9 +7367,53 @@ async function logOut() {
 const ADMIN_OPEN_MS = 14 * 60 * 1000;
 let adminRequests = [];
 let adminReports = { reports: [], suspended: [] }; // open reports by club, and the clubs that are suspended
+let adminFeedback = null; // { open: [...], done, urls }: notes people sent, with signed links to their screenshots; null until the SQL has run
 let adminFound = null; // { username, created_at, clubs } for the account just looked up
 let adminTemp = null;  // { username, pin }: a reset PIN, shown once
 const dayShort = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+// Links to the screenshots in the private bucket, good for 15 minutes (as long as the Admin screen stays open).
+async function signFeedbackShots(notes) {
+  const paths = notes.flatMap((n) => n.screenshots || []);
+  if (!paths.length) return {};
+  const { data } = await db.storage.from("feedback-screenshots").createSignedUrls(paths, 15 * 60);
+  return Object.fromEntries((data || []).filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
+}
+
+// One note someone sent, with its screenshots, the details the app attached and a button to mark it done.
+function feedbackCard(n, urls, reload, msgNode) {
+  const kindLabel = Object.fromEntries(FB_KINDS.map(([k, l]) => [k, l]))[n.kind] || n.kind;
+  const ctx = n.context || {};
+  const ua = ctx.ua || "";
+  const os = /iPhone|iPad|iPod/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "macOS" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";
+  const browser = /Edg\//.test(ua) ? "Edge" : /Firefox|FxiOS/.test(ua) ? "Firefox" : /Chrome|CriOS/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "";
+  const details = [ctx.from && `from ${ctx.from}`, ctx.club && `club ${ctx.club}`, [browser, os].filter(Boolean).join(" on "), ctx.viewport, ctx.standalone && "installed app", ctx.theme, ctx.lang, ctx.app && `v${ctx.app}`].filter(Boolean).join(" · ");
+  const done = async () => {
+    const paths = n.screenshots || [];
+    if (paths.length) {
+      const { error } = await db.storage.from("feedback-screenshots").remove(paths);
+      if (error) { say(msgNode, "Couldn't remove the screenshots. Try again.", true); return; }
+    }
+    const { data } = await adminCall("admin_resolve_feedback", { p_id: n.id });
+    if (!data?.ok) { say(msgNode, "Couldn't mark that done. Try again.", true); return; }
+    await reload();
+  };
+  return el("li", { class: "admin-card fb-card" },
+    el("div", { class: "fb-card-head" },
+      el("span", { class: `fb-tag fb-tag-${n.kind}`, text: kindLabel }),
+      el("span", { class: "admin-sub", text: `${n.username} · ${dayShort.format(new Date(n.at))}` })),
+    el("p", { class: "admin-note fb-card-note", text: n.note }),
+    (n.screenshots || []).length
+      ? el("div", { class: "fb-card-shots" }, ...n.screenshots.map((p, i) => urls[p]
+          ? el("a", { class: "fb-card-shot", href: urls[p], target: "_blank", rel: "noopener noreferrer", "aria-label": `Open screenshot ${i + 1}` }, el("img", { src: urls[p], alt: `Screenshot ${i + 1}`, loading: "lazy" }))
+          : el("span", { class: "fb-card-shot fb-card-gone", text: "Gone" })))
+      : null,
+    details ? el("span", { class: "admin-sub fb-card-ctx", text: details }) : null,
+    el("div", { class: "pin-request-actions" },
+      (n.screenshots || []).length
+        ? armButton("Done", "Done? Deletes the screenshots", done, `admin-fb-done-${n.id}`)
+        : el("button", { class: "btn", type: "button", "data-key": `admin-fb-done-${n.id}`, onclick: done }, "Done")));
+}
 
 // Two taps for anything that can't be taken back: the first only asks.
 function armButton(label, sure, action, key) {
@@ -7399,10 +7448,11 @@ async function renderAdmin() {
   if (Date.now() >= state.adminUntil) { renderAdminLock(); return; }
   if (!adminRequests.loaded) {
     byId("club-body").replaceChildren(el("p", { class: "rank-note club-wait", text: "Loading…" }));
-    const [{ data }, { data: rep }] = await Promise.all([adminCall("admin_requests"), adminCall("admin_reports")]);
+    const [{ data }, { data: rep }, { data: fbk }] = await Promise.all([adminCall("admin_requests"), adminCall("admin_reports"), adminCall("admin_feedback")]);
     if (clubTab !== "admin" || Date.now() >= state.adminUntil) return;
     adminRequests = Object.assign(data || [], { loaded: true });
     adminReports = rep || { reports: [], suspended: [] };
+    adminFeedback = fbk ? { ...fbk, urls: await signFeedbackShots(fbk.open) } : null;
   }
   const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
   const reset = async (username) => {
@@ -7473,6 +7523,13 @@ async function renderAdmin() {
               await reload();
             } }, "Dismiss")))))
       : el("p", { class: "join-msg profile-note", text: "No open reports." })));
+  if (adminFeedback) {
+    parts.push(el("div", { class: "member-field" },
+      el("span", { class: "member-label", text: adminFeedback.open.length ? `Feedback · ${adminFeedback.open.length} open` : "Feedback" }),
+      adminFeedback.open.length
+        ? el("ul", { class: "admin-list" }, ...adminFeedback.open.map((n) => feedbackCard(n, adminFeedback.urls, reload, msg)))
+        : el("p", { class: "join-msg profile-note", text: adminFeedback.done ? `Nothing waiting. ${adminFeedback.done} handled so far.` : "No feedback yet." })));
+  }
   if (adminReports.suspended.length) {
     parts.push(el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "Suspended clubs" }),
@@ -7516,13 +7573,13 @@ async function renderAdmin() {
           adminFound = null;
           adminRequests = [];
           await renderAdmin();
-          say(byId("admin-msg"), `${a.username} is deleted. If they had a profile photo, remove it in Storage (profile-photos) by hand.`);
+          say(byId("admin-msg"), `${a.username} is deleted. If they had a profile photo or feedback screenshots, remove them in Storage (profile-photos, feedback-screenshots) by hand.`);
         }, "admin-delete-found")),
       el("div", { class: "field-inline" }, rename, renameBtn), renameMsg));
   }
   parts.push(msg);
   parts.push(el("div", { class: "club-foot" },
-    el("button", { class: "btn btn-quiet", type: "button", "data-key": "admin-lock", onclick: () => { state.adminUntil = 0; adminFound = null; adminTemp = null; adminRequests = []; adminReports = { reports: [], suspended: [] }; renderAdmin(); } }, "Lock")));
+    el("button", { class: "btn btn-quiet", type: "button", "data-key": "admin-lock", onclick: () => { state.adminUntil = 0; adminFound = null; adminTemp = null; adminRequests = []; adminReports = { reports: [], suspended: [] }; adminFeedback = null; renderAdmin(); } }, "Lock")));
   byId("club-body").replaceChildren(...parts);
 }
 
@@ -9356,6 +9413,237 @@ function paintSubscribe() {
         el("p", { class: "sub-text", text: "Anyone with it can see your meetings. If it gets out, make a new one." }),
         reset)));
   if (focusKey) subBody.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
+
+/* ---------- send feedback ---------- */
+
+// A page of its own for telling the admin something broke or could be better: a kind, a note and up to three
+// screenshots. Opens from Profile and the club menu; Back returns there. A draft is kept until it is sent, so
+// closing the page by accident loses nothing. Screenshots are shrunk in the browser (1600 px on the long side,
+// a JPEG under 900 KB), uploaded to the private `feedback-screenshots` bucket under your own folder, and only
+// then does `send_feedback` save the note with their paths. If saving fails the uploads are removed again.
+// The admin reads them on the Admin screen. `supabase/2026-12-15-feedback.sql`.
+const fbEl = byId("feedback");
+const fbBody = byId("feedback-body");
+const FB_KINDS = [
+  ["bug", "A problem", "What happened? What did you expect instead?"],
+  ["idea", "An idea", "What would make Next Read better for you?"],
+  ["other", "Other", "What's on your mind?"],
+];
+const FB_MAX_SHOTS = 3;
+const FB_SHOT_PX = 1600;
+const FB_SHOT_BYTES = 900 * 1024;
+const FB_PICKED_MAX = 25 * 1024 * 1024;
+const FB_NOTE_MAX = 2000;
+let fb = { kind: "bug", note: "", shots: [], sending: false, error: "" }; // the draft; shots: { id, blob, url, leaving }
+let fbFrom = null;       // the button that opened the page, which gets the focus back
+let fbWhere = "";        // where it was opened from, sent along so the admin knows
+let fbCloseTimer = 0;
+let fbAdding = 0;        // screenshots still being shrunk
+
+function openFeedback(from, where) {
+  if (!state.account) return;
+  clearTimeout(fbCloseTimer);
+  fbFrom = from || null;
+  fbWhere = where || "";
+  fbEl.classList.remove("closing");
+  paintFeedback();
+  if (!fbEl.open) fbEl.showModal();
+  fbBody.scrollTop = 0;
+}
+function closeFeedback() {
+  if (!fbEl.open || fbEl.classList.contains("closing")) return;
+  fbEl.classList.add("closing");
+  fbCloseTimer = setTimeout(() => {
+    fbEl.close();
+    fbEl.classList.remove("closing");
+    if (fbFrom?.isConnected) fbFrom.focus({ preventScroll: true });
+  }, reduceMotion.matches ? 150 : 200);
+}
+fbEl.addEventListener("cancel", (e) => { e.preventDefault(); if (!fb.sending) closeFeedback(); });
+
+function resetFeedback() {
+  for (const s of fb.shots) URL.revokeObjectURL(s.url);
+  fb = { kind: fb.kind, note: "", shots: [], sending: false, error: "" };
+}
+
+// A screenshot, shrunk to a JPEG that fits the bucket (1 MB). A see-through PNG goes on white.
+async function shrinkScreenshot(file) {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, FB_SHOT_PX / Math.max(bitmap.width, bitmap.height));
+    const w = Math.max(1, Math.round(bitmap.width * scale)), h = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = el("canvas", { width: String(w), height: String(h) });
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    for (const q of [0.82, 0.68, 0.5, 0.35]) {
+      const blob = await new Promise((ok) => canvas.toBlob(ok, "image/jpeg", q));
+      if (blob && blob.size <= FB_SHOT_BYTES) return blob;
+    }
+    throw new Error("too big");
+  } finally { bitmap.close?.(); }
+}
+
+async function addScreenshots(files) {
+  const room = FB_MAX_SHOTS - fb.shots.length - fbAdding;
+  const list = [...files].filter((f) => f.type.startsWith("image/"));
+  if (!list.length) { fb.error = "That isn't a picture. Choose a screenshot or a photo."; paintFeedback(); return; }
+  fb.error = list.length > room ? `You can add ${FB_MAX_SHOTS} screenshots. The first ${room} were kept.` : "";
+  if (room <= 0) { fb.error = `You can add ${FB_MAX_SHOTS} screenshots at most.`; paintFeedback(); return; }
+  fbAdding += Math.min(room, list.length);
+  paintFeedback();
+  for (const f of list.slice(0, room)) {
+    try {
+      if (f.size > FB_PICKED_MAX) throw new Error("big");
+      const blob = await shrinkScreenshot(f);
+      fb.shots.push({ id: crypto.randomUUID(), blob, url: URL.createObjectURL(blob), fresh: true });
+    } catch {
+      fb.error = "One picture couldn't be opened, so it was left out.";
+    }
+    fbAdding--;
+    paintFeedback();
+  }
+}
+
+function pickScreenshots() {
+  const input = el("input", { type: "file", accept: "image/*", multiple: true });
+  input.addEventListener("change", () => { if (input.files?.length) addScreenshots(input.files); });
+  input.click();
+}
+
+function removeScreenshot(id) {
+  const shot = fb.shots.find((s) => s.id === id);
+  if (!shot || fb.sending) return;
+  const drop = () => { fb.shots = fb.shots.filter((s) => s.id !== id); URL.revokeObjectURL(shot.url); fb.error = ""; paintFeedback(); byId("fb-add")?.focus({ preventScroll: true }); };
+  const node = fbBody.querySelector(`[data-shot="${id}"]`);
+  if (!node || reduceMotion.matches) { drop(); return; }
+  node.classList.add("leaving");
+  setTimeout(drop, 150);
+}
+
+// What the admin gets besides the words: where the page was opened from, what was open behind it, the
+// screen and the browser. Nothing in it names anyone.
+function feedbackContext() {
+  const behind = ["club", "meeting", "bookscreen", "tbr", "readlist", "sheet"].filter((id) => byId(id)?.open);
+  const theme = document.documentElement.dataset.theme || document.body.dataset.theme || "";
+  const ctx = {
+    from: fbWhere,
+    behind: behind.join(","),
+    club: state.club?.name?.slice(0, 40) || "",
+    tab: clubTab || "",
+    viewport: `${innerWidth}x${innerHeight}@${devicePixelRatio}`,
+    standalone: matchMedia("(display-mode: standalone)").matches,
+    theme,
+    lang: navigator.language,
+    ua: navigator.userAgent.slice(0, 200),
+    app: new URL(import.meta.url).searchParams.get("v") || "",
+  };
+  return Object.fromEntries(Object.entries(ctx).filter(([, v]) => v !== "" && v !== false));
+}
+
+async function sendFeedback() {
+  const note = fb.note.trim();
+  if (fb.sending || !note || fbAdding) return;
+  fb.sending = true;
+  fb.error = "";
+  paintFeedback();
+  const bucket = db.storage.from("feedback-screenshots");
+  const paths = [];
+  try {
+    for (const s of fb.shots) {
+      const path = `${state.account}/${s.id}.jpg`;
+      const { error } = await bucket.upload(path, s.blob, { contentType: "image/jpeg", upsert: false });
+      if (error) throw error;
+      paths.push(path);
+    }
+    const { data, error } = await db.rpc("send_feedback", { p_kind: fb.kind, p_note: note, p_screenshots: paths, p_context: feedbackContext() });
+    if (error || !data?.ok) throw Object.assign(new Error(data?.error || error?.message || "failed"), { code: data?.error });
+  } catch (err) {
+    if (paths.length) bucket.remove(paths); // nothing is saved, so the files shouldn't stay
+    fb.sending = false;
+    fb.error = err.code === "RATE_LIMITED" ? "You've sent a lot of feedback this hour. Try again a little later." : "Couldn't send. Check your connection and try again.";
+    paintFeedback();
+    return;
+  }
+  resetFeedback();
+  toast("Thanks. It's on its way to the developer.");
+  closeFeedback();
+}
+
+function paintFeedback() {
+  const focusKey = fbBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
+  const kind = FB_KINDS.find(([k]) => k === fb.kind);
+  const full = fb.shots.length + fbAdding >= FB_MAX_SHOTS;
+  const note = fbBody.querySelector("#fb-note");
+  const caret = note && document.activeElement === note ? [note.selectionStart, note.selectionEnd] : null;
+  const scrolled = fbBody.scrollTop;
+
+  const back = el("button", { class: "mt-back", type: "button", "data-key": "fb-back", disabled: fb.sending, onclick: closeFeedback },
+    svgIcon(ICONS.back, 16, 1.7), el("span", { text: "Back" }));
+  const kinds = el("div", { class: "fb-kinds", role: "radiogroup", "aria-label": "What kind of feedback" },
+    ...FB_KINDS.map(([key, label]) => el("button", { class: "fb-kind", type: "button", role: "radio", "aria-checked": String(fb.kind === key),
+      "data-key": `fb-kind-${key}`, disabled: fb.sending, onclick: () => { fb.kind = key; paintFeedback(); } }, label)));
+  const field = el("textarea", { id: "fb-note", class: "fb-note", maxlength: String(FB_NOTE_MAX), rows: "5", placeholder: kind[2],
+    "aria-label": "Your note", "aria-describedby": "fb-count", disabled: fb.sending });
+  field.value = fb.note;
+  field.addEventListener("input", () => {
+    fb.note = field.value;
+    send.disabled = !fb.note.trim() || fbAdding > 0;
+    left.textContent = fb.note.length > FB_NOTE_MAX - 300 ? `${FB_NOTE_MAX - fb.note.length} left` : "";
+    if (fb.error) { fb.error = ""; err.textContent = ""; }
+  });
+  field.addEventListener("paste", (e) => {
+    const pics = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
+    if (pics.length) { e.preventDefault(); addScreenshots(pics); }
+  });
+  const left = el("span", { id: "fb-count", class: "fb-count", "aria-live": "polite", text: fb.note.length > FB_NOTE_MAX - 300 ? `${FB_NOTE_MAX - fb.note.length} left` : "" });
+
+  const tiles = fb.shots.map((s, i) => {
+    const t = el("div", { class: "fb-shot" + (s.fresh ? " enter" : ""), "data-shot": s.id },
+      el("img", { src: s.url, alt: `Screenshot ${i + 1}` }),
+      el("button", { class: "fb-shot-x", type: "button", "data-key": `fb-remove-${i}`, "aria-label": `Remove screenshot ${i + 1}`, disabled: fb.sending,
+        onclick: () => removeScreenshot(s.id) }, svgIcon("M4.5 4.5l7 7M11.5 4.5l-7 7", 14, 1.8)));
+    s.fresh = false;
+    return t;
+  });
+  for (let i = 0; i < fbAdding; i++) tiles.push(el("div", { class: "fb-shot fb-shot-wait", "aria-hidden": "true" }));
+  const add = full ? null : el("button", { id: "fb-add", class: "fb-add", type: "button", "data-key": "fb-add", disabled: fb.sending, onclick: pickScreenshots },
+    svgIcon(ICONS.plus, 18, 1.6), el("span", { text: fb.shots.length ? "Add another" : "Add a screenshot" }));
+  const err = el("p", { class: "fb-error", role: "alert", text: fb.error });
+  const send = el("button", { class: "mt-btn pri fb-send", type: "button", "data-key": "fb-send", disabled: !fb.note.trim() || fb.sending || fbAdding > 0,
+    onclick: sendFeedback }, fb.sending ? "Sending…" : "Send feedback");
+
+  fbBody.replaceChildren(
+    el("div", { class: "mt-top" }, back),
+    el("div", { class: "mt-main" },
+      el("div", { class: "tbr-hero" },
+        el("p", { class: "mt-label mt-gold", text: "Feedback" }),
+        el("h1", { id: "feedback-title", class: "tbr-title", text: "Send feedback" }),
+        el("p", { class: "sub-lead", text: "Found a bug, or have an idea? Tell the developer. A screenshot helps a lot." })),
+      el("div", { class: "fb-form" },
+        kinds,
+        el("div", { class: "fb-field" }, field, left),
+        el("section", { class: "fb-shots", "aria-labelledby": "fb-shots-h" },
+          el("h2", { id: "fb-shots-h", class: "mt-label", text: "Screenshots (optional)" }),
+          el("div", { class: "fb-grid" }, ...tiles, add)),
+        err,
+        send,
+        el("p", { class: "sub-note fb-fine", text: "Sent with your username and a few details about your screen and browser, so it can be reproduced. Screenshots may show other people's names; only the developer sees them, and they're deleted once the note is handled." }))));
+  fbBody.scrollTop = scrolled;
+  if (caret) { byId("fb-note").focus({ preventScroll: true }); byId("fb-note").setSelectionRange(...caret); }
+  else if (focusKey) fbBody.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
+
+// Account deletion: the screenshot files are in Storage, which SQL can't clear, so they go first.
+async function removeFeedbackShots() {
+  try {
+    const bucket = db.storage.from("feedback-screenshots");
+    const { data } = await bucket.list(state.account, { limit: 100 });
+    if (data?.length) await bucket.remove(data.map((f) => `${state.account}/${f.name}`));
+  } catch { /* a stray file is not worth blocking the deletion */ }
 }
 
 /* ---------- your TBR ---------- */
