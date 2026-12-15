@@ -117,6 +117,9 @@
             </div>
           </div>
         </div>
+        <label id="pitch-field" class="pitch-field"><span>Pitch <span class="optional">(optional)</span></span>
+          <textarea id="f-pitch" name="pitch" maxlength="300" rows="2" placeholder="Why should the club read this next?"></textarea>
+        </label>
         <div class="form-actions">
           <button id="cancel-form" class="btn btn-quiet" type="button">Cancel</button>
           <button id="save-form" class="btn btn-primary" type="submit" disabled>Suggest</button>
@@ -144,12 +147,16 @@
       </div>
     </section>
 
-    <section class="section" aria-labelledby="board-title">
+    <section class="section" aria-label="Suggestions and top candidates">
       <div class="section-head">
-        <h2 id="board-title" class="section-title">Suggestions</h2>
+        <div id="board-tabs" class="board-tabs" role="tablist" data-single>
+          <button id="tab-suggestions" class="board-tab" type="button" role="tab" aria-selected="true" aria-controls="board">Suggestions</button>
+          <button id="tab-candidates" class="board-tab" type="button" role="tab" aria-selected="false" aria-controls="candidates" tabindex="-1" hidden>Top candidates</button>
+        </div>
         <div id="board-tools" class="section-tools"></div>
       </div>
-      <div id="board" class="board" aria-busy="true">
+      <div id="candidates" class="candidates" role="tabpanel" aria-labelledby="tab-candidates" hidden></div>
+      <div id="board" class="board" role="tabpanel" aria-labelledby="tab-suggestions" aria-busy="true">
         <article class="book skeleton" data-id="skeleton-1" aria-hidden="true">
           <div class="cover-wrap"><div class="cover"></div></div>
           <div class="book-body">
@@ -174,6 +181,17 @@
             <p class="pitch"><span class="sk">A short pitch for the group about why this one is worth reading next month</span></p>
           </div>
         </article>
+      </div>
+    </section>
+
+    <section id="past-section" class="section past-section" aria-labelledby="past-title" hidden>
+      <div class="section-head">
+        <h2 id="past-title" class="section-title">Past suggestions <span id="past-count" class="section-count">0</span></h2>
+        <div class="section-tools"><button id="past-toggle" class="btn btn-quiet btn-sm" type="button" aria-expanded="false" aria-controls="past">Show</button></div>
+      </div>
+      <div id="past" class="past-list" hidden>
+        <p id="past-note" class="past-note">Suggestions from earlier rounds.</p>
+        <div id="past-grid" class="past-grid"></div>
       </div>
     </section>
 
@@ -234,16 +252,6 @@
     </div>
   </dialog>
 
-  <dialog id="results" class="sheet results-sheet" aria-labelledby="results-title">
-    <div id="results-grip" class="sheet-grip">
-      <button id="results-close" class="sheet-handle" type="button" aria-label="Close top candidates"><span></span></button>
-    </div>
-    <div class="sheet-body">
-      <h2 id="results-title" class="rank-title">Top candidates</h2>
-      <div id="results-body"></div>
-    </div>
-  </dialog>
-
   <dialog id="stats" class="sheet stats-sheet" aria-labelledby="stats-title">
     <div id="stats-grip" class="sheet-grip">
       <button id="stats-close" class="sheet-handle" type="button" aria-label="Close our books in numbers"><span></span></button>
@@ -292,6 +300,7 @@
           <button type="button" data-role="organiser" aria-pressed="false">Organiser</button>
         </div>
       </div>
+      <p id="member-founder" class="member-founder" hidden></p>
       <p id="member-msg" class="join-msg member-msg" aria-live="polite"></p>
       <div class="confirm-actions member-actions">
         <button id="member-remove" class="btn btn-quiet sheet-remove" type="button"><span id="member-remove-text">Remove from club</span></button>
@@ -356,6 +365,7 @@
       <h2 id="picker-title">Choose the next book</h2>
       <div id="picker-list" class="picker-list" role="radiogroup" aria-labelledby="picker-title"></div>
       <span id="picker-error" class="field-error" hidden>Pick a book first.</span>
+      <p class="picker-note">The other suggestions move to Past suggestions, where anyone can bring one back. Everyone’s top 3 is cleared.</p>
       <div class="confirm-actions">
         <button value="cancel" class="btn btn-quiet" type="submit" formnovalidate>Cancel</button>
         <button id="picker-ok" value="ok" class="btn btn-primary" type="submit">Start reading</button>
