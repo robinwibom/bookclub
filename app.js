@@ -670,7 +670,7 @@ function card(book, rank, readCount) {
     openBtn,
     coverWithReaders(book, readCount, "cover", null, "card"),
     el("div", { class: "book-body" },
-      el("h3", { text: book.title }),
+      el("h3", { class: "fit-title", text: book.title }),
       authorLine(book),
       book.description ? el("p", { class: "pitch", text: book.description }) : null,
     ),
@@ -917,7 +917,7 @@ function renderBookCard(book) {
     el("div", { class: "sheet-head" },
       coverNode(book.cover_url, book.title, "cover cover-lg sheet-cover"),
       el("div", { class: "sheet-meta" },
-        el("h2", { id: "sheet-title", text: book.title }),
+        el("h2", { id: "sheet-title", class: "fit-title", text: book.title }),
         book.author ? el("p", { class: "author", text: book.author }) : null,
         pages ? el("p", { class: "pages-line", text: pages }) : null,
         book.link && isHttps(book.link)
@@ -1003,7 +1003,7 @@ function renderSheet() {
     el("div", { class: "sheet-head" },
       coverWithReaders(book, readCount, "cover cover-lg sheet-cover", takeReadersReveal()),
       el("div", { class: "sheet-meta" },
-        el("h2", { id: "sheet-title", text: book.title }),
+        el("h2", { id: "sheet-title", class: "fit-title", text: book.title }),
         book.author ? el("p", { class: "author", text: book.author }) : null,
         pages ? el("p", { class: "pages-line", text: pages }) : null,
         book.link && isHttps(book.link)
@@ -1079,10 +1079,69 @@ function fitBrowseHeight() {
   sheetEl.style.setProperty("--browse-h", `${tallest}px`);
 }
 
+/* Titles that give way before they are cut. A title wraps to its lines (2 on a card, 3 on the
+   sheet); if it needs more, its text shrinks, a little at a time, until it fits, and only past a
+   floor does it end in an ellipsis. Only measurable while laid out: a card far down a long list
+   is skipped by content-visibility until it nears the screen, so it is fitted then. */
+const titleSeen = new IntersectionObserver((entries) => {
+  for (const e of entries) if (e.isIntersecting) fitTitle(e.target);
+});
+function fitTitle(h) {
+  if (!h.clientWidth) return false; // not laid out yet
+  if (h.dataset.fitW === String(h.clientWidth) && h.dataset.fitT === h.textContent) return true;
+  h.style.removeProperty("font-size");
+  h.style.removeProperty("--title-lines");
+  const max = parseFloat(getComputedStyle(h).fontSize);
+  const fits = () => h.scrollHeight <= h.clientHeight + 1;
+  // Shrink first: the usual number of lines, down to 80% of the size. Only if that isn't enough does
+  // it take one more line, at 80% or smaller. A title that still doesn't fit at the floor (72%, never
+  // under 14px) ends in an ellipsis on a card and runs on in full in the sheet.
+  const lines = h.closest("#sheet") ? [3, 4] : [2, 3];
+  const floor = Math.max(14, max * 0.72);
+  const levels = [{ n: lines[0], hi: max, lo: max * 0.8 }, { n: lines[1], hi: max * 0.8, lo: floor }];
+  let done = false;
+  for (const { n, hi, lo } of levels) {
+    h.style.setProperty("--title-lines", String(n));
+    h.style.fontSize = `${hi}px`;
+    if (fits()) { done = true; break; }
+    h.style.fontSize = `${lo}px`;
+    if (!fits()) continue;
+    let a = lo, b = hi; // a fits, b doesn't: the biggest size that fits sits between
+    for (let i = 0; i < 5; i++) {
+      const mid = (a + b) / 2;
+      h.style.fontSize = `${mid}px`;
+      if (fits()) a = mid; else b = mid;
+    }
+    h.style.fontSize = `${Math.floor(a * 4) / 4}px`;
+    done = true;
+    break;
+  }
+  if (!done) {
+    // The floor. A card ends in an ellipsis; the sheet has room, so it shows the whole title.
+    h.style.fontSize = `${floor}px`;
+    if (h.closest("#sheet")) h.style.setProperty("--title-lines", "99");
+  }
+  if (h.style.fontSize === `${max}px`) h.style.removeProperty("font-size");
+  h.dataset.fitW = String(h.clientWidth);
+  h.dataset.fitT = h.textContent;
+  return true;
+}
+function fitTitles(root = document) {
+  for (const h of root.querySelectorAll(".fit-title")) {
+    if (!fitTitle(h)) titleSeen.observe(h);
+  }
+}
+afterRender.push(() => fitTitles($("board")));
+// A narrower or wider card changes what fits; the title font arriving changes it too.
+let titleResize = 0;
+addEventListener("resize", () => { cancelAnimationFrame(titleResize); titleResize = requestAnimationFrame(() => fitTitles()); });
+document.fonts?.ready.then(() => fitTitles());
+
 // A clamped description that already fits needs no "Show more". Only measurable
 // once the sheet is on screen.
 function fitAbout() {
   if (!sheet.open) return;
+  fitTitles(sheetEl);
   const about = sheetEl.querySelector(".sheet-about.clamped[class*='lines-']");
   const p = about?.querySelector("p");
   if (!p) return;
@@ -3261,7 +3320,7 @@ function renderReadSheet(book) {
       coverNode(book.cover_url, book.title, "cover cover-lg sheet-cover"),
       el("div", { class: "sheet-meta" },
         prompt ? el("p", { class: "since", text: "Just finished" }) : null,
-        el("h2", { id: "sheet-title", text: book.title }),
+        el("h2", { id: "sheet-title", class: "fit-title", text: book.title }),
         authorLine(book),
         finishedLine,
         hardcoverNode(book, "more"),
@@ -3271,6 +3330,7 @@ function renderReadSheet(book) {
     actions,
     prompt ? null : readAbout(book),
   ].filter(Boolean));
+  fitAbout();
   if (focusKey) sheetEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
 }
 
