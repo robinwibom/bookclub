@@ -21,7 +21,7 @@ The covers are drawn here, not real: the book pictures need a network the sandbo
 
 ## The changelog pictures
 
-`changelog.html` shows phone screens of new features, in `docs/changelog/*.webp`. They come from the same world, with a few extras on top (profile text and favourites, reactions, public clubs to find, a series book with a pitch):
+`changelog.html` shows phone screens of new features, in `docs/changelog/*.webp`. They come from the same world, with a few extras on top (profile text and favourites, reactions, public clubs to find, a series book with a pitch, a page-count target, a meeting place and a calendar subscription). The author search answers from a made-up shelf, since Hardcover can't be reached from here:
 
 ```
 node seed.js && node seed-changelog.js

@@ -55,6 +55,10 @@ const ago = (h) => new Date(NOW.getTime() - h * 3600e3).toISOString();
            values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'suggested',$12,$13,$14,2,5,$15)`,
     [club, b.title, b.author, b.pages, b.desc, `https://covers.openlibrary.org/b/id/${b.id}-L.jpg`, b.color, b.hc, b.hcCount, "https://hardcover.app/books/the-man-who-died-twice", maya, ago(2),
       "Cosy, clever and funny. A good one for a dark December.", "The Thursday Murder Club", ["Mystery", "Humour"]]);
+  // A target page count for Tuesday Night Readers, a place for the next meeting, and a calendar subscription
+  await q("update public.clubs set pages_min=200, pages_max=300 where id=$1", [club]);
+  await q("update public.sessions set place=$2 where id=$1", [s, "Sara\u2019s flat, Storgatan 12"]);
+  await q("insert into private.calendar_links (member_id, token, last_fetched_at) values ($1,$2,now()) on conflict (member_id) do update set last_fetched_at=now()", [maya, "demo-calendar-token"]);
   console.log("changelog extras added");
   await pool.end();
 })().catch((e) => { console.error(e); process.exit(1); });

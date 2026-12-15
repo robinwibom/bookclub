@@ -14,6 +14,20 @@ const only = process.argv[2] ? process.argv[2].split(",") : null;
   const h = await open({ user });
   const p = h.page;
   const wait = (ms) => p.waitForTimeout(ms);
+  // Hardcover can't be reached from here, so the author search answers from a made-up shelf of Richard Osman's books.
+  const cover = (id) => `https://covers.openlibrary.org/b/id/${id}-L.jpg`;
+  const osman = (title, id, pages, rating, position) => ({ title, author: "Richard Osman", pages, rating, genre: "Mystery", cover_url: cover(id), description: null, hc_url: null, position });
+  const murder = [osman("The Thursday Murder Club", 9100011, 382, 4.03, 1), osman("The Man Who Died Twice", 9100014, 400, 4.08, 2), osman("The Bullet That Missed", 9100015, 416, 4.07, 3), osman("The Last Devil to Die", 9100016, 368, 4.1, 4), osman("The Impossible Fortune", 9100017, 448, 4.1, 5)];
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+  await p.route("**/functions/v1/catalog-search", async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    const body = JSON.parse(route.request().postData() || "{}");
+    const out = body.author
+      ? { ok: true, name: "Richard Osman", slug: "richard-osman", image: null, books_count: 9, hc_url: "https://hardcover.app/authors/richard-osman",
+          series: [{ name: "The Thursday Murder Club", books: murder }], standalone: [osman("We Solve Murders", 9100018, 416, 3.96, null)] }
+      : { ok: true, authors: [{ name: "Richard Osman", slug: "richard-osman", image: null, books_count: 9, top_books: murder.slice(0, 3).map((b) => b.title) }], books: murder.map(({ position, ...b }) => b) };
+    await route.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify(out) });
+  });
   const taken = [];
   // Crops the phone screen to `height` px (default: all of it) and keeps it for framing.
   const shot = async (name, height = 844, ms = 1500) => {
@@ -31,11 +45,31 @@ const only = process.argv[2] ? process.argv[2].split(",") : null;
   };
 
   const shots = {
+    async yourClubs() { await home(); await shot("your-clubs", 700, 800); },
+    async authorSearch() {
+      await home(); await p.getByText("Your TBR", { exact: true }).first().click(); await p.getByText("The Overstory").first().waitFor(); await wait(800);
+      await p.locator("input:visible[placeholder^=\"Search by title or author\"]").first().pressSequentially("osman", { delay: 60 }); await shot("author-search", 844, 1300);
+    },
+    async authorPage() {
+      await home(); await p.getByText("Your TBR", { exact: true }).first().click(); await p.getByText("The Overstory").first().waitFor(); await wait(800);
+      await p.locator("input:visible[placeholder^=\"Search by title or author\"]").first().pressSequentially("osman", { delay: 60 }); await wait(2200);
+      await p.getByText("Richard Osman").first().click(); await shot("author-page", 640, 1800);
+    },
+    async pagesTarget() {
+      await club(); await clubMenu("Club settings"); await p.getByText("Rules", { exact: true }).first().click(); await wait(600);
+      await p.getByText("Book length").first().evaluate((e) => e.scrollIntoView({ block: "start" })); await shot("pages-target", 640, 800);
+    },
+    async meetingPlace() { await club(); await p.getByText("Next meeting").first().click(); await shot("meeting-place", 560, 1500); },
+    async feedback() {
+      await home(); await p.getByRole("button", { name: "Profile" }).click(); await wait(1500);
+      await p.getByText("Send feedback", { exact: true }).first().click(); await wait(900);
+      await p.locator("textarea:visible").first().fill("The meeting page is lovely. Could the Where link open my maps app?"); await shot("feedback", 760, 800);
+    },
     async clubSettings() { await club(); await clubMenu("Club settings"); await p.getByText("Rules", { exact: true }).first().click(); await shot("club-settings", 760); },
     async findClub() { await home(); await p.getByText("Start or join a club").first().click(); await wait(900); await p.getByText("Find a club").first().click(); await shot("find-a-club", 700, 1000); },
     async profilePage() { await club(); await clubMenu("Invite and members"); await p.getByText("Priya").first().click(); await shot("profile-page", 844, 2200); },
-    async readList() { await home(); await p.getByText("Read", { exact: true }).first().click(); await shot("read-list", 760); },
-    async tbr() { await home(); await p.getByText("To be read").first().click(); await shot("to-be-read", 760); },
+    async readList() { await home(); await p.getByText("Books you've read", { exact: true }).first().click(); await shot("read-list", 760); },
+    async tbr() { await home(); await p.getByText("Your TBR", { exact: true }).first().click(); await shot("to-be-read", 760); },
     async holdMenu() {
       await club(); const c = p.locator("article.book").filter({ hasText: "Pachinko" }).first();
       await c.scrollIntoViewIfNeeded(); await wait(500); await c.click({ button: "right", force: true }); await shot("hold-menu", 844, 900);
