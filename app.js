@@ -8868,8 +8868,7 @@ function showMatch() {
   $("cover-match-info").textContent = m.author ? `by ${m.author}` : "";
   const yes = $("cover-match-yes");
   yes.disabled = false;
-  // For a new book a yes is the whole confirmation: it goes straight into the suggestions.
-  yes.textContent = state.editingId ? "Yes, use it" : "Yes, suggest it";
+  yes.textContent = "Yes, use it";
 }
 
 function clearFilled() {
@@ -8944,15 +8943,24 @@ async function useMatch() {
   syncForm();
   loadExtras();
   if (state.editingId) return;
-  // "Yes" is the confirmation, so there's no second Suggest to press. Only a missing page count
-  // stops it: the details open on the Pages field instead.
-  if (canSubmit()) {
-    $("cover-match-yes").textContent = "Suggesting…";
-    $("book-form").requestSubmit();
-  } else if (parsePages().missing) {
+  // A yes fills the book in but doesn't suggest it yet: the pitch comes next, and Suggest saves with
+  // or without one. A missing page count opens the details on the Pages field first.
+  if (!canSubmit() && parsePages().missing) {
     setDetails(true);
     form.pages.focus({ preventScroll: true });
-  }
+  } else offerPitch();
+}
+
+// Brings the pitch box and Suggest into view, ready to type. On a touch screen the keyboard stays down
+// until the box is tapped, so Suggest isn't pushed off the screen.
+function offerPitch() {
+  const field = $("pitch-field");
+  if (field.hidden) return;
+  requestAnimationFrame(() => {
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    $("save-form").scrollIntoView({ block: "end", behavior: reduce ? "auto" : "smooth" });
+    if (!matchMedia("(pointer: coarse)").matches) form.pitch.focus({ preventScroll: true });
+  });
 }
 
 // Search once the typing has settled: a pause, or leaving the field.
@@ -9252,11 +9260,6 @@ async function saveForm(event) {
     return;
   }
   if (state.editingId) toast("Changes saved");
-  // Without a pitch the toast offers one, since Yes suggests the book before there is a chance to write it.
-  else if (!row.pitch) toast(`Suggested “${title}”`, { label: "Add a pitch", run: () => {
-    const mine = state.books.find((b) => b.status === "suggested" && isMine(b) && sameBook(b, { title, author: row.author }));
-    if (mine) openForm(mine);
-  } });
   else toast(`Suggested “${title}”`);
   closeForm();
   scheduleReload();

@@ -3348,6 +3348,8 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .past-cover:active { transform: scale(0.96); }
 .past-cover:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .pitch-field { margin-top: 16px; }
+/* Suggest scrolls into view clear of the fixed bar at the bottom. */
+#save-form { scroll-margin-bottom: 104px; }
 
 /* Past suggestions: the sheet's two buttons stack, and a note about a taken suggestion sits above them. */
 .past-sheet-actions { grid-template-columns: 1fr; }
