@@ -4178,6 +4178,7 @@ const ICONS = {
   calendar: "M3 4.5h10v9H3zM3 7.5h10M5.5 2.5v3M10.5 2.5v3",
   trophy: "M5 2.5h6v3.5a3 3 0 01-6 0zM5 4H3a2 2 0 002 2.5M11 4h2a2 2 0 01-2 2.5M8 9v2.5M5.5 13.5h5",
   brush: "M10.5 2.5l3 3-6 6H4.5v-3zM2.5 13.5h4",
+  sliders: "M2.5 5h11M2.5 11h11M10 3v4M6 9v4",
   pen: "M10.5 3l2.5 2.5L6 12.5H3.5V10z",
 };
 
@@ -4587,7 +4588,7 @@ clubHead.addEventListener("click", (e) => {
   if (!state.member || e.target.closest(".glyph-btn")) return;
   // Once the big name has faded out on scroll, its count can't be tapped any more.
   const onCount = e.target.closest("#club-meta") && Number(foldVars["--out"] || 0) < 0.5;
-  openClubTab(onCount || !isOrganiser() ? "members" : "settings");
+  openClubTab(onCount || !isOrganiser() ? "members" : "details");
 });
 
 /* Moving between Your clubs and a club */
@@ -5164,7 +5165,7 @@ byId("join-form").addEventListener("submit", async (e) => {
   for (const key of ["badge", "banner"]) releaseCreatePhoto(f, key);
   flow = null;
   await loadClubs().catch(() => {});
-  if (photosFailed) toast("Club created, but the photos didn't upload. Add them in Club settings.");
+  if (photosFailed) toast("Club created, but the photos didn't upload. Add them in Club details.");
   if (data.must_change_pin) { state.pinChecked = true; openForcedPin(); }
   if (data.slug) await openClubBySlug(data.slug);
   else if (state.club) await load().catch(() => {});
@@ -5357,7 +5358,7 @@ const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   return false;
 });
 const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", organiser: "Organiser" };
-const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", invite: "menu", crop: "settings", admin: "profile" };
+const TAB_PARENT = { members: "menu", history: "menu", details: "menu", settings: "menu", invite: "menu", crop: "details", admin: "profile" };
 let clubTab = "profile";
 let crop = null; // the photo being framed in Club settings, see openCrop
 let clubMembers = [];
@@ -5369,7 +5370,7 @@ function setClubTab(tab) {
   if (tab !== "crop" && crop) { crop.done(); crop = null; }
   clubTab = tab;
   byId("club-title").textContent = {
-    profile: "Profile", admin: "Admin", menu: state.club?.name || "", members: "Members", history: "History", settings: "Club settings", invite: "Invite",
+    profile: "Profile", admin: "Admin", menu: state.club?.name || "", members: "Members", history: "History", details: "Club details", settings: "Club settings", invite: "Invite",
     crop: crop?.key === "badge" ? "Badge photo" : "Banner photo",
   }[tab];
   byId("club-back").hidden = !TAB_PARENT[tab];
@@ -5405,7 +5406,7 @@ function goTo(tab) {
     (tab === "members" ? loadMembers() : loadHistory());
   } else if (tab === "invite") renderInvite();
   else if (tab === "admin") renderAdmin();
-  else if (tab === "settings") { clubDraft = null; renderSettings(); }
+  else if (tab === "details" || tab === "settings") { clubDraft = null; renderSettings(); }
   byId("club-back").focus({ preventScroll: true });
 }
 
@@ -5587,7 +5588,7 @@ function renderClubMenu() {
       navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); openResults(); }),
       navRow("invite", "Invite", ICONS.link),
       navRow("members", "Members", ICONS.person),
-      ...(isOrganiser() ? [navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
+      ...(isOrganiser() ? [navRow("history", "History", ICONS.calendar), navRow("details", "Club details", ICONS.brush), navRow("settings", "Club settings", ICONS.sliders)] : [])),
     el("div", { class: "member-field club-name-field" },
       el("label", { class: "member-label", for: "profile-name", text: "Your name here" }),
       el("div", { class: "field-inline" }, nameField, nameSave), nameMsg),
@@ -6207,14 +6208,14 @@ async function renderInvite() {
   ].filter(Boolean));
 }
 
-/* Club settings: name, colour, badge and banner (people who manage the club) */
+/* Club details (name, about, colour, badge, banner) and Club settings (the rules), for people who manage the club. One draft, one Save. */
 
 let clubDraft = null;
 const RULE_KEYS = ["max_suggestions", "show_suggester", "show_top3", "top_n", "is_public", "description"];
 const RULE_DEFAULTS = { max_suggestions: 1, show_suggester: false, show_top3: false, top_n: 3, is_public: false, description: "" };
 const SETTING_KEYS = ["name", "colour", "badge", "symbol", "badge_url", "banner", "banner_url", ...RULE_KEYS];
 const savedSetting = (k) => state.club[k] ?? RULE_DEFAULTS[k] ?? null;
-const settingsOpen = () => clubSheet.open && (clubTab === "settings" || clubTab === "crop");
+const settingsOpen = () => clubSheet.open && (clubTab === "details" || clubTab === "settings" || clubTab === "crop");
 const settingsChanged = () => !!clubDraft && clubDraft.id === state.club?.id && SETTING_KEYS.some((k) => (clubDraft[k] ?? null) !== savedSetting(k));
 let saveSettings = async () => false; // set by renderSettings: saves the draft, true when it worked
 
@@ -6336,7 +6337,7 @@ function renderSettings() {
       Object.fromEntries(RULE_KEYS.map((k) => [k, d[k]])));
     renderClubHead();
     scheduleReload(); // the cards and bar follow the new settings
-    setClubTab("settings");
+    setClubTab(clubTab === "crop" ? "details" : clubTab);
     say(msg, "Saved");
     foot.classList.remove("has-changes");
     save.classList.add("is-idle");
@@ -6350,9 +6351,9 @@ function renderSettings() {
   about.value = d.description; // a textarea's text is set as a property, not an attribute
   about.addEventListener("input", () => { d.description = about.value; sync(); });
 
-  byId("club-body").replaceChildren(
+  const detailsOnly = clubTab !== "settings"; // Club details: how the club looks. Club settings: how it behaves.
+  const details = [
     preview,
-    el("h3", { class: "settings-heading", text: "Details" }),
     el("div", { class: "member-field" }, el("label", { class: "member-label", for: "settings-name", text: "Name" }), nameField),
     el("div", { class: "member-field" }, el("label", { class: "member-label", for: "settings-about", text: "About the club" }), about),
     el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Colour" }),
@@ -6363,9 +6364,8 @@ function renderSettings() {
     el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Banner" }),
       seg("banner", [["covers", "Covers"], ["photo", "Photo"]]),
       d.banner === "photo" ? photoPanel("banner") : null),
-    ...rulesBlock(d, renderSettings, sync),
-    foot,
-  );
+  ];
+  byId("club-body").replaceChildren(...(detailsOnly ? details : rulesBlock(d, renderSettings, sync)), foot);
   sync();
 }
 
@@ -6434,7 +6434,7 @@ function openCrop(key, file, bitmap) {
 function leaveCrop(used) {
   crop?.done();
   crop = null;
-  setClubTab("settings");
+  setClubTab("details");
   renderSettings();
   slideView(-1);
   if (used) say(byId("club-body").querySelector(".settings-foot .profile-msg"), "Save to use it.");
