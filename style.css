@@ -3513,3 +3513,16 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .shelf-rating svg { fill: var(--star); }
 .au-link { display: inline-block; margin: 22px 0 0; font-size: 14px; font-weight: 600; color: var(--m-gold); }
 @media (prefers-reduced-motion: reduce) { .au-av img { transition: none; } }
+
+/* An author's name that opens their page: it reads as text, with a quiet underline and a small chevron. */
+.au-lnk {
+  display: inline; padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  position: relative; z-index: 2; -webkit-tap-highlight-color: transparent;
+}
+.au-lnk > span { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); transition: text-decoration-color 160ms var(--ease-out); }
+.au-lnk svg { width: 10px; height: 10px; margin-left: 3px; vertical-align: -1px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0.6; }
+.au-lnk::after { content: ""; position: absolute; inset: -8px -6px; }
+@media (hover: hover) and (pointer: fine) { .au-lnk:hover > span { text-decoration-color: currentColor; } }
+.au-lnk:active > span { text-decoration-color: currentColor; }
+.au-lnk:focus-visible { outline: 2px solid var(--m-gold, var(--focus)); outline-offset: 2px; border-radius: 3px; }
+.tbr-item-sub .au-lnk svg { display: none; }

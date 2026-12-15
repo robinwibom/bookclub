@@ -1147,6 +1147,8 @@ const closeSheet = () => sheet.close();
 // your top rated book on Profile. It has the cover, the facts and the description, and one
 // button: on or off your TBR.
 function openBookCard(book) {
+  // A card opened from an author's page must sit above it: one already open below it is put away first.
+  if (authorEl.open && sheetEl.open) sheetEl.close();
   cardReturn = { key: document.activeElement?.dataset?.key || null, id: null };
   state.cardBook = book;
   state.sheetId = null;
@@ -1174,7 +1176,7 @@ function renderBookCard(book) {
       bookCover(book, "cover cover-lg sheet-cover"),
       el("div", { class: "sheet-meta" },
         el("h2", { id: "sheet-title", class: "fit-title", text: book.title }),
-        book.author ? el("p", { class: "author", text: book.author }) : null,
+        book.author ? el("p", { class: "author" }, authorLink(book.author)) : null,
         pages ? el("p", { class: "pages-line" + pageFitClass(book.pages), text: pages }) : null,
         book.link && isHttps(book.link)
           ? el("a", { class: "more", href: book.link, target: "_blank", rel: "noopener noreferrer", text: "More about it" })
@@ -1260,7 +1262,7 @@ function renderSheet() {
       coverWithReaders(book, readCount, "cover cover-lg sheet-cover", takeReadersReveal()),
       el("div", { class: "sheet-meta" },
         el("h2", { id: "sheet-title", class: "fit-title", text: book.title }),
-        book.author ? el("p", { class: "author", text: book.author }) : null,
+        book.author ? el("p", { class: "author" }, authorLink(book.author)) : null,
         pages ? el("p", { class: "pages-line" + pageFitClass(book.pages), text: pages }) : null,
         seriesLine(book),
         genreTags(book),
@@ -2402,7 +2404,7 @@ function renderBookScreen() {
     el("div", { class: "bk-meta" },
       el("p", { class: "mt-label mt-gold", text: week }),
       el("h1", { id: "bookscreen-title", class: "bk-title", text: book.title }),
-      book.author ? el("p", { class: "bk-author", text: book.author }) : null,
+      book.author ? el("p", { class: "bk-author" }, authorLink(book.author)) : null,
       pages ? el("p", { class: "bk-pages", text: pages }) : null,
       seriesLine(book, "bk-series")));
 
@@ -5231,6 +5233,7 @@ function svgIcon(d, size, stroke = 1.5, cls = "", grid = 16) {
 }
 const ICONS = {
   back: "M10 3.5L5.5 8l4.5 4.5",
+  chev: "M6 3.5L10.5 8 6 12.5",
   check: "M3.5 8.5l3 3 6-7",
   plus: "M8 3v10M3 8h10",
   link: "M7 9a2.5 2.5 0 003.5 0l2-2A2.5 2.5 0 009 3.5l-.7.7M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l.7-.7",
@@ -9938,6 +9941,10 @@ async function removeFeedbackShots() {
 // Hardcover link to add it, or add one a club has suggested. Suggesting a book to a club
 // can start from it (Pick from my TBR). Only you can see it. `supabase/2026-12-14-tbr.sql`.
 const tbrEl = byId("tbr");
+const authorEl = byId("author");
+const authorBody = byId("author-body");
+let authorCloseTimer = 0;
+const authorSlugs = new Map(); // name -> the author card Hardcover answered with, so asking twice costs nothing
 const tbrBody = byId("tbr-body");
 const TBR_COLS = "id,title,author,pages,description,cover_url,link,hc_url,created_at";
 const tbrKey = (title, author) => `${plainTitle(title)}|${plainTitle(author || "")}`;
@@ -9952,7 +9959,7 @@ let tbrFresh = new Set(); // ids that just joined the list, so they ease in
 let tbrSeq = 0;
 let tbrTimer = 0;
 let tbrIds = "";
-let authorView = null; // null, or { card, state: "loading" | "ready" | "error", data, seq, back }
+let authorView = null; // null, or { card, state: "loading" | "ready" | "error" | "missing", data, seq, focusKey }
 let authorSlots = [];  // the add buttons on the page, so they follow your list
 let authorSeq = 0;
 
@@ -9972,7 +9979,8 @@ function tbrChanged() {
     tbrIds = ids;
     if (!state.club && !homeEl.hidden) renderHome();
   }
-  if (tbrEl.open) { paintTbr(); if (authorView) syncAuthor(); }
+  if (tbrEl.open) paintTbr();
+  if (authorEl.open) syncAuthor();
   // A book card that is open shows whether its book is on the list.
   if (sheet.open) renderSheet();
   syncTbrPick();
@@ -9991,8 +9999,6 @@ function openTbr() {
   tbrFound = null;
   tbrClubBooks = null;
   tbrFresh = new Set();
-  authorView = null;
-  authorSlots = [];
   clearTimeout(tbrTimer);
   tbrSeq++;
   tbrEl.classList.remove("closing");
@@ -10017,7 +10023,7 @@ function closeTbr() {
     document.querySelector('[data-key="tbr-open"]')?.focus({ preventScroll: true });
   }, reduceMotion.matches ? 150 : 200);
 }
-tbrEl.addEventListener("cancel", (e) => { e.preventDefault(); if (authorView) closeAuthor(); else closeTbr(); });
+tbrEl.addEventListener("cancel", (e) => { e.preventDefault(); closeTbr(); });
 
 // The page's parts are built once per visit; searching and adding repaint only their own part,
 // so the field you are typing in is never replaced.
@@ -10065,7 +10071,7 @@ function paintTbr() {
 
 function tbrSays(text, isError = false) {
   // On an author's page the message line isn't on screen.
-  if (authorView) { if (isError && text) toast(text); return; }
+  if (authorEl.open && !tbrEl.open) { if (isError && text) toast(text); return; }
   if (!tbrUi) return;
   tbrUi.msg.textContent = text;
   tbrUi.msg.classList.toggle("error", isError);
@@ -10086,10 +10092,11 @@ function tbrBookRow(book, action, { fresh = false, key = null, author = true } =
     el("div", { class: "tbr-item-text" },
       el("span", { class: "tbr-item-title", text: book.title }),
       ...(rich
-        ? [author && book.author ? el("span", { class: "tbr-item-sub", text: book.author }) : null,
+        ? [author && book.author ? el("span", { class: "tbr-item-sub" }, authorLink(book.author)) : null,
           meta.length ? el("span", { class: "rich-meta" }, ...meta.flatMap((m, i) => (i ? [el("span", { class: "rich-sep", "aria-hidden": "true", text: "·" }), m] : [m]))) : null,
           book.genre ? el("span", { class: "rich-genre", text: book.genre }) : null]
-        : [plain ? el("span", { class: "tbr-item-sub", text: plain }) : null])),
+        : [plain ? el("span", { class: "tbr-item-sub" }, ...(author && book.author
+          ? [authorLink(book.author), ...(book.pages ? [` · ${pagesText(book.pages)}`] : [])] : [plain])) : null])),
     action);
 }
 
@@ -10372,7 +10379,7 @@ function authorAvatar(name, image, cls = "") {
 }
 
 function authorCard(a, i) {
-  return el("button", { class: "au-card", type: "button", "data-key": `tbr-author-${i}`, "aria-label": `${a.name}: their books`, onclick: () => openAuthor(a, `tbr-author-${i}`) },
+  return el("button", { class: "au-card", type: "button", "data-key": `tbr-author-${i}`, "aria-label": `${a.name}: their books`, onclick: () => openAuthor(a) },
     authorAvatar(a.name, a.image),
     el("span", { class: "au-text" },
       el("span", { class: "au-name", text: a.name }),
@@ -10382,23 +10389,60 @@ function authorCard(a, i) {
 }
 
 
-function openAuthor(card, focusKey) {
-  if (!tbrUi || authorView) return;
-  authorView = { card, state: "loading", data: null, seq: ++authorSeq,
-    back: { nodes: [...tbrBody.childNodes], scroll: tbrBody.scrollTop, focusKey } };
+
+// The author's page is a screen of its own over whatever is open (the To be read search, a book card, the
+// book screen, a list): Back closes it and you are where you were.
+function showAuthor(card, state) {
+  clearTimeout(authorCloseTimer);
+  authorView = { card, state, data: null, seq: ++authorSeq, focusKey: document.activeElement?.dataset?.key || null };
+  authorEl.classList.remove("closing");
   paintAuthor();
-  tbrBody.scrollTop = 0;
+  if (!authorEl.open) authorEl.showModal();
+  authorBody.scrollTop = 0;
+}
+
+// From a card we already know: a search result.
+function openAuthor(card) {
+  showAuthor(card, "loading");
+  loadAuthor();
+}
+
+// From a book's author name: Hardcover is asked who that is. Only an author whose name is exactly it counts, so a
+// common name never opens the wrong person.
+async function openAuthorNamed(name) {
+  const known = authorSlugs.get(plainTitle(name));
+  if (known) return openAuthor(known);
+  showAuthor({ name, slug: null, image: null, books_count: null, top_books: [] }, "loading");
+  const v = authorView;
+  const found = await findCatalog(name);
+  if (authorView !== v) return;
+  const card = found?.authors.find((a) => plainTitle(a.name) === plainTitle(name));
+  if (!card) { v.state = found ? "missing" : "error"; paintAuthor(); return; }
+  authorSlugs.set(plainTitle(name), card);
+  v.card = card;
   loadAuthor();
 }
 
 function closeAuthor() {
-  if (!authorView) return;
-  const { nodes, scroll, focusKey } = authorView.back;
-  authorView = null;
-  authorSlots = [];
-  tbrBody.replaceChildren(...nodes);
-  tbrBody.scrollTop = scroll;
-  if (focusKey) tbrBody.querySelector(`[data-key="${focusKey}"]`)?.focus({ preventScroll: true });
+  if (!authorEl.open || authorEl.classList.contains("closing")) return;
+  const focusKey = authorView?.focusKey;
+  authorEl.classList.add("closing");
+  authorCloseTimer = setTimeout(() => {
+    authorEl.close();
+    authorEl.classList.remove("closing");
+    authorView = null;
+    authorSlots = [];
+    if (focusKey) document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+  }, reduceMotion.matches ? 150 : 200);
+}
+authorEl.addEventListener("cancel", (e) => { e.preventDefault(); closeAuthor(); });
+
+// The name of an author as a link to their page (book cards, the book screen, lists).
+function authorLink(name, cls = "") {
+  const b = el("button", { class: `au-lnk ${cls}`.trim(), type: "button", "aria-haspopup": "dialog", "aria-label": `${name}: more books by this author` },
+    el("span", { text: name }), svgIcon(ICONS.chev, 10, 2));
+  b.addEventListener("click", (e) => { e.stopPropagation(); openAuthorNamed(name); });
+  return b;
 }
 
 async function loadAuthor() {
@@ -10470,13 +10514,14 @@ function paintAuthor() {
   const name = v.data?.name || v.card.name;
   const count = v.data?.books_count ?? v.card.books_count;
   const back = el("button", { class: "mt-back", type: "button", "data-key": "author-back", onclick: closeAuthor },
-    svgIcon(ICONS.back, 16, 1.7), el("span", { text: "Search" }));
+    svgIcon(ICONS.back, 16, 1.7), el("span", { text: "Back" }));
   const sub = [count ? tbrCount(count) : null, v.data?.series.length ? `${v.data.series.length} series` : null].filter(Boolean).join(" · ");
   let body;
   if (v.state === "loading") body = el("p", { class: "tbr-empty au-wait", text: "Loading their books…" });
+  else if (v.state === "missing") body = el("p", { class: "tbr-empty au-wait", text: `Couldn't find ${name} on Hardcover.` });
   else if (v.state === "error") {
     body = el("div", { class: "au-wait" }, el("p", { class: "tbr-empty", text: "Couldn't load their books right now." }),
-      el("button", { class: "btn btn-quiet btn-sm", type: "button", onclick: () => { v.state = "loading"; paintAuthor(); loadAuthor(); } }, "Try again"));
+      el("button", { class: "btn btn-quiet btn-sm", type: "button", onclick: () => { v.state = "loading"; paintAuthor(); v.card.slug ? loadAuthor() : openAuthorNamed(v.card.name); } }, "Try again"));
   } else {
     const d = v.data;
     body = el("div", { class: "au-body" },
@@ -10487,17 +10532,17 @@ function paintAuthor() {
       !d.series.length && !d.standalone.length ? el("p", { class: "tbr-empty", text: "No books found for them." }) : null,
       d.hc_url ? el("a", { class: "au-link", href: d.hc_url, target: "_blank", rel: "noopener noreferrer", text: "View on Hardcover" }) : null);
   }
-  tbrBody.replaceChildren(
+  authorBody.replaceChildren(
     el("div", { class: "mt-top" }, back),
     el("div", { class: "mt-main" },
       el("div", { class: "au-hero" },
         authorAvatar(name, v.data?.image ?? v.card.image, "lg"),
         el("div", { class: "au-hero-text" },
           el("p", { class: "mt-label mt-gold", text: "Author" }),
-          el("h1", { class: "au-title", id: "tbr-title", text: name }),
+          el("h1", { class: "au-title", id: "author-title", text: name }),
           sub ? el("p", { class: "au-count", text: sub }) : null)),
       body));
-  fitRichSoon(tbrBody);
+  fitRichSoon(authorBody);
 }
 
 /* Suggesting from your list: the button under the title field opens your TBR, and the book
