@@ -1,6 +1,6 @@
 import { createClient } from "./vendor/supabase.js?v=2.120.0";
 import { CONFIG } from "./config.js";
-import { meetFrom, meetRange as meetRangeText, meetingEvent, icsFile } from "./ics.js?v=20261215-1545";
+import { meetFrom, meetRange as meetRangeText, meetingEvent, icsFile } from "./ics.js?v=20261215-1640";
 
 // How many places a list has, and the other settings a club's organisers choose (Club settings).
 // Clubs saved before the settings existed have none: they read as the old fixed rules.
@@ -310,7 +310,20 @@ async function loadMeetings() {
   state.meetings = data.sessions || [];
   state.memberCount = data.members || 0;
   await loadMeetingPages(now.id);
+  await loadMeetingPlaces(now.id);
 }
+// Where each meeting is (supabase/2026-12-15-meeting-place.sql), read from the table like the pages.
+// Left out if the column isn't there yet.
+let placeReady = true;
+async function loadMeetingPlaces(bookId) {
+  if (!placeReady || !state.meetings.length) return;
+  const { data, error } = await db.from("sessions").select("id,place").eq("book_id", bookId);
+  if (error) { if (error.code === "42703") placeReady = false; return; }
+  const byId = new Map(data.map((r) => [r.id, r.place]));
+  for (const m of state.meetings) m.place = byId.get(m.id) || null;
+}
+// A map search for a place, which opens the maps app on a phone.
+const mapsUrl = (place) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`;
 // The pages a chapters meeting reads (supabase/2026-12-14-meeting-pages.sql), read from the table so
 // book_sessions stays as it is. Left out if the columns aren't there yet.
 let pagesReady = true;
@@ -894,6 +907,45 @@ addEventListener("keydown", () => { lastInputWasKey = true; }, true);
 addEventListener("pointerdown", () => { lastInputWasKey = false; }, true);
 const focusForKeyboard = (node) => { if (lastInputWasKey) node?.focus({ preventScroll: true }); };
 
+// The on-screen keyboard on phones. Android Chrome and iPhone Safari both leave
+// the page's layout size alone and let the keyboard cover the bottom of it, so a
+// sheet sitting at the bottom, a full-screen page or a centred dialog ends up with
+// its input under the keys. While a text field has focus and the keyboard is up, we
+// hand the CSS the part of the screen that is still visible (--vvt: where it starts,
+// --kb: how much is covered) and it fits the open dialog into that; then the field
+// is scrolled into view inside whatever scrolls it.
+const kbRoot = document.documentElement;
+const kbView = window.visualViewport;
+const EDITABLE = 'input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="button"]):not([type="submit"]), textarea, [contenteditable=""], [contenteditable="true"]';
+let kbBase = innerHeight; // the window's height with no keyboard up
+function syncKeyboard() {
+  if (!kbView) return;
+  const field = document.activeElement?.matches?.(EDITABLE) ? document.activeElement : null;
+  if (!field) { kbBase = Math.max(innerHeight, kbView.height); }
+  // A pinch zoom also shrinks the visual viewport, so it only counts at normal scale.
+  const covered = field && kbView.scale < 1.05 && kbBase - kbView.height > 120;
+  kbRoot.classList.toggle("kb-open", !!covered);
+  kbRoot.style.setProperty("--vvt", covered ? `${Math.round(kbView.offsetTop)}px` : "0px");
+  kbRoot.style.setProperty("--kb", covered ? `${Math.max(0, Math.round(innerHeight - kbView.height - kbView.offsetTop))}px` : "0px");
+  return covered ? field : null;
+}
+let kbScrollTimer = 0;
+function keepFieldInView(delay = 0) {
+  clearTimeout(kbScrollTimer);
+  kbScrollTimer = setTimeout(() => {
+    const field = syncKeyboard();
+    if (field) field.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+  }, delay);
+}
+if (kbView) {
+  kbView.addEventListener("resize", () => keepFieldInView(0));
+  kbView.addEventListener("scroll", syncKeyboard);
+  addEventListener("orientationchange", () => { kbBase = 0; setTimeout(syncKeyboard, 400); });
+  // The keyboard slides up over about 300 ms after focus; look again once it is there.
+  document.addEventListener("focusin", (e) => { if (e.target.matches?.(EDITABLE)) { syncKeyboard(); keepFieldInView(350); } });
+  document.addEventListener("focusout", () => setTimeout(syncKeyboard, 0));
+}
+
 // A bottom sheet on phones and a centred panel on larger screens: the book
 // details, your top 3 and the organiser results all use it. Swipe down, tap
 // outside, press Escape or the handle to close.
@@ -1325,6 +1377,53 @@ function fitTitles(root = document) {
   for (const h of root.querySelectorAll(".fit-title")) {
     if (!fitTitle(h)) titleSeen.observe(h);
   }
+  for (const n of root.querySelectorAll(".board > .book .author-name")) fitAuthor(n);
+  for (const g of root.querySelectorAll(".board > .book .card-genres")) fitGenres(g);
+}
+
+/* An author's name on a card stays on one line, so the card keeps its height: its text shrinks, down to
+   11px, until the whole name shows, and only a name longer than that ends in an ellipsis. The page count
+   beside it keeps its size. The full name is always on the book's own screen. */
+function fitAuthor(n) {
+  const row = n.parentNode;
+  if (!row.clientWidth) return;
+  const key = `${row.parentNode.clientWidth}|${n.textContent}`;
+  if (n.dataset.fit === key) return;
+  n.style.removeProperty("font-size");
+  // Below the round button (title on two lines) the row may use its column too; beside it, it can't.
+  row.style.marginRight = "0";
+  const below = row.getBoundingClientRect().top - row.closest(".book").getBoundingClientRect().top >= 48;
+  row.style.marginRight = below ? "-44px" : "";
+  // Measured with the name at its full width (no flex shrinking, plus 1px for rounding): it fits when the row doesn't overflow.
+  n.style.flex = "none";
+  n.style.paddingRight = "1px";
+  const fits = () => row.scrollWidth <= row.clientWidth;
+  const max = parseFloat(getComputedStyle(n).fontSize);
+  const floor = Math.min(max, 11.5);
+  if (!fits()) {
+    let a = floor, b = max; // a is the smallest allowed, b doesn't fit
+    n.style.fontSize = `${a}px`;
+    if (fits()) {
+      for (let i = 0; i < 5; i++) {
+        const mid = (a + b) / 2;
+        n.style.fontSize = `${mid}px`;
+        if (fits()) a = mid; else b = mid;
+      }
+      n.style.fontSize = `${Math.floor(a * 4) / 4}px`;
+    }
+  }
+  n.style.removeProperty("flex"); // back to shrinking, so a name past the floor ends in an ellipsis
+  n.dataset.fit = key;
+}
+
+/* The row of genres on a card is one line: the second one shows when both fit whole beside each other,
+   and a single genre that is too long ends in an ellipsis. */
+function fitGenres(ul) {
+  if (!ul.clientWidth) return;
+  const items = [...ul.children];
+  if (items.length < 2) return;
+  items[1].hidden = false;
+  items[1].hidden = ul.scrollWidth > ul.clientWidth;
 }
 afterRender.push(() => fitTitles($("board")));
 // A narrower or wider card changes what fits; the title font arriving changes it too.
@@ -2052,6 +2151,17 @@ function calendarFile(items) {
   const book = current()?.title || "Book club";
   return icsFile(items.map(({ m, i }) => meetingEvent(m, i, state.meetings, { book, club: club.name, url })));
 }
+// Whether this person's calendar app is following the subscription (the database notes each time the feed
+// is asked for). Asked each time the meeting screen opens; until it is answered the button stays as it was.
+let calSubscribed = false;
+async function loadCalSubscribed() {
+  if (!state.account) return;
+  const { data, error } = await db.rpc("calendar_subscribed");
+  const now = !error && data === true;   // before the SQL file has run, the rpc is missing: Add to calendar stays
+  if (now === calSubscribed) return;
+  calSubscribed = now;
+  renderMeeting();
+}
 let calBusy = false;
 function saveCalendar(btn, say, items, name) {
   if (calBusy) return;
@@ -2112,6 +2222,7 @@ function openMeeting(fromRect = coverRect()) {
   meetingEl.classList.remove("closing", "leaving");
   if (!meetingEl.open) meetingEl.showModal();
   renderMeeting();
+  loadCalSubscribed();
   meetingBody.scrollTop = 0;
   const cover = meetingBody.querySelector(".mt-cover");
   if (cover) flyCover(meetingEl, cover, fromRect, cover.getBoundingClientRect(), FLY_IN);
@@ -2454,8 +2565,22 @@ const bookShare = (m, book) => {
 };
 
 // One calendar button. With more than one meeting still to come it asks: this one, or all of them.
+// Where it is, as a link that opens the place in a map.
+function placeLine(m) {
+  if (!m.place) return null;
+  return el("a", { class: "mt-place", href: mapsUrl(m.place), target: "_blank", rel: "noopener", "data-key": "meet-place-link" },
+    svgIcon(ICONS.pin, 16, 1.4), el("span", { class: "mt-place-text", text: m.place }), el("span", { class: "sr-only", text: " (opens in maps)" }));
+}
 function calendarButton(m, sel, list, book) {
   if (daysUntil(m.meets_at) < 0) return null;
+  // Someone whose calendar already follows every meeting has nothing to add by hand: say so instead,
+  // and let the row open the page where the link and its settings live.
+  if (calSubscribed) {
+    return el("div", { class: "mt-cal" },
+      el("button", { class: "mt-calbtn is-subscribed", type: "button", "data-key": "cal-subscribed", "aria-haspopup": "dialog",
+        "aria-label": "Subscribed to all meetings. Open the calendar link", onclick: (e) => openSubscribe(e.currentTarget) },
+      checkIcon(), "Subscribed to all meetings"));
+  }
   const when = new Date(m.meets_at);
   const coming = list.map((x, n) => ({ m: x, i: n })).filter((x) => daysUntil(x.m.meets_at) >= 0);
   const say = el("span", { class: "sr-only", role: "status" });
@@ -2867,8 +2992,9 @@ function renderMeeting() {
       el("h1", { id: "meeting-title", class: "mt-date" }, meetDate.format(when), el("span", { class: "mt-time", text: ` · ${meetTime.format(when)}` })),
       sub,
       pagesLine,
+      placeLine(m),
       calendarButton(m, sel, list, book),
-      subNudge && !subNudgeDone() && daysUntil(m.meets_at) >= 0 ? subscribeNudge() : null),
+      subNudge && !calSubscribed && !subNudgeDone() && daysUntil(m.meets_at) >= 0 ? subscribeNudge() : null),
     ...(today ? [liveEntry(m)] : askBlocks(m, today, past, plan)),
     sel === at ? rsvpRow(m) : null,
     reactionBoard(m, sel, list),
@@ -3221,6 +3347,8 @@ function planDefaults(book, editing) {
     from,
     to,
     pFrom,
+    // Where: its own, or where the last meeting was (a club tends to meet in the same place).
+    place: editing ? editing.place || "" : [...list].reverse().find((x) => x.place)?.place || "",
     pTo: editing ? editing.to_page ?? "" : "",
     // How far To sits from From while the person leaves To alone; an existing meeting keeps its own.
     span: typeof to === "number" ? to - from : null,
@@ -3505,6 +3633,9 @@ function renderPlanSheet(book, view) {
       el("h2", { id: "sheet-title", tabindex: "-1", text: editing ? "Meeting" : "Next meeting" }),
       el("label", {}, "When", el("input", { type: "datetime-local", required: true, value: d.when,
         oninput: (e) => { d.when = e.target.value; showRun(); } })),
+      placeReady ? el("label", {}, el("span", {}, "Where ", el("span", { class: "optional", text: "(optional)" })),
+        el("input", { type: "text", class: "meet-place", "data-key": "meet-place", maxlength: "120", autocomplete: "off", enterkeyhint: "done",
+          placeholder: "Sara's flat, or Café Rosa, Storgatan 4", value: d.place, oninput: (e) => { d.place = e.target.value; } })) : null,
       editing ? null : el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Repeat" }), repeatSeg),
       el("div", { class: "meet-field" }, el("span", { class: "meet-field-label", text: "Read" }),
         seg([["pages", "Pages"], ["chapters", "Chapters"]], "unit", () => { unitPicked(); showPages(); showRun(); }),
@@ -3553,11 +3684,20 @@ async function saveMeeting(book, editing, view) {
   const rows = run?.rows || [{ at: when, from, to }];
   const have = (r) => state.meetings.some((m) => +new Date(m.meets_at) === +r.at && m.unit === d.unit && m.to_n === r.to_n);
   let error = null, done = 0, sid = null;
+  const saved = [];
   for (const [i, r] of rows.entries()) {
     if (run && have(r)) { done++; continue; }
     ({ error, data: sid } = await save(run ? { at: r.at, from: r.from_n, to: r.to_n } : r, i === 0));
     if (error) break;
+    saved.push(sid);
     done++;
+  }
+  // The place goes on separately, to every meeting that was just saved (a repeat meets in one place).
+  let placeLost = false;
+  const place = d.place.trim();
+  if (placeReady && saved.length && (place || editing?.place)) {
+    const results = await Promise.all(saved.map((id) => db.rpc("set_session_place", { p_session: id, p_place: place || null })));
+    placeLost = results.some((r) => r.error) && !!place;
   }
   // The pages a chapters meeting reads go on separately (a changed meeting that no longer reads chapters clears them).
   let pagesLost = false;
@@ -3575,6 +3715,7 @@ async function saveMeeting(book, editing, view) {
   }
   await loadMeetings();
   if (pagesLost) toast("Saved the meeting, but not its pages. Try again from Change.");
+  else if (placeLost) toast("Saved the meeting, but not where it is. Try again from Change.");
   if (run) {
     const first = state.meetings.findIndex((m) => +new Date(m.meets_at) === +rows[0].at);
     if (first >= 0) state.meetSel = first;
@@ -5079,6 +5220,7 @@ const ICONS = {
   plus: "M8 3v10M3 8h10",
   link: "M7 9a2.5 2.5 0 003.5 0l2-2A2.5 2.5 0 009 3.5l-.7.7M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l.7-.7",
   person: "M8 7.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM3 13.5c.6-2.4 2.6-4 5-4s4.4 1.6 5 4",
+  pin: "M8 14s4.5-4 4.5-7.5a4.5 4.5 0 00-9 0C3.5 10 8 14 8 14zM8 8.5a2 2 0 100-4 2 2 0 000 4z",
   calendar: "M3 4.5h10v9H3zM3 7.5h10M5.5 2.5v3M10.5 2.5v3",
   sync: "M13 8a5 5 0 01-9 3M3 8a5 5 0 019-3M12.5 2.5V5H10M3.5 13.5V11H6",
   trophy: "M5 2.5h6v3.5a3 3 0 01-6 0zM5 4H3a2 2 0 002 2.5M11 4h2a2 2 0 01-2 2.5M8 9v2.5M5.5 13.5h5",

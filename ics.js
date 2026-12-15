@@ -15,7 +15,7 @@ export function meetRange(m, i, list) {
   return from >= m.to_n ? `${word.slice(0, -1)} ${m.to_n}` : `${word} ${from}–${m.to_n}`;
 }
 
-const icsText = (s) => String(s).replace(/\\/g, "\\\\").replace(/;/g, "\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+const icsText = (s) => String(s).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 const icsStamp = (d) => d.toISOString().replace(/[-:]|\.\d{3}/g, "");
 // Lines are folded at 75 octets (not characters), never in the middle of a character.
 function icsFold(line) {
@@ -46,6 +46,7 @@ export function meetingEvent(m, i, list, { book, club, url }) {
     book,
     summary: `${book}: ${range[0].toLowerCase()}${range.slice(1)}`,
     description: [club, range, ask].filter(Boolean).join("\n"),
+    location: m.place || "",
     url,
   };
 }
@@ -64,6 +65,7 @@ export function icsFile(events, { name, refresh } = {}) {
     lines.push(`DTSTART:${icsStamp(e.start)}`, `DTEND:${icsStamp(new Date(e.start.getTime() + 2 * 3600000))}`,
       `SUMMARY:${icsText(e.summary)}`,
       `DESCRIPTION:${icsText(e.description)}`,
+      ...(e.location ? [`LOCATION:${icsText(e.location)}`] : []),
       `URL:${e.url}`,
       // Two reminders: three days ahead, to make room for it, and an hour before.
       "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(`${e.book} in 3 days`)}`, "TRIGGER:-P3D", "END:VALARM",

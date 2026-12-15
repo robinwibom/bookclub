@@ -76,6 +76,25 @@ select pg_temp.check('a done note leaves the list', json_array_length((public.ad
 reset role;
 select pg_temp.check('a done note loses its screenshots', (select cardinality(screenshots) from public.feedback where note = 'The button does nothing') = 0);
 
+-- The bucket's rules, with row security switched on for the local stand-in table (Supabase has it on already):
+-- the admin, with Admin open, can read a screenshot; a reader can read only their own folder's.
+alter table storage.objects enable row level security;
+grant usage on schema storage to authenticated;
+grant select on storage.objects to authenticated;
+insert into storage.objects (bucket_id, name) values
+  ('feedback-screenshots', (select priya from t)::text || '/11111111-1111-1111-1111-111111111111.jpg'),
+  ('feedback-screenshots', (select maya from t)::text || '/22222222-2222-2222-2222-222222222222.jpg');
+select pg_temp.act_as('maya');
+select pg_temp.check('the admin can read any screenshot', (select count(*) from storage.objects where bucket_id = 'feedback-screenshots') = 2);
+reset role;
+update public.service_admins set unlocked_until = now() - interval '1 minute' where member_id = (select maya from t);
+select pg_temp.act_as('maya');
+select pg_temp.check('a locked admin reads only their own folder', (select count(*) from storage.objects where bucket_id = 'feedback-screenshots') = 1);
+reset role;
+select pg_temp.act_as('priya');
+select pg_temp.check('a reader reads only their own folder', (select count(*) from storage.objects where bucket_id = 'feedback-screenshots') = 1);
+reset role;
+
 -- Ten notes an hour, then it asks to wait.
 select pg_temp.act_as('priya');
 do $$ declare i int; r json; begin

@@ -422,12 +422,17 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
    (its name gives way, the page count stays), and the description fills what is left. */
 .board > .book:not(.skeleton) .book-body { max-height: 132px; overflow: hidden; }
 .board > .book:not(.skeleton) h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.board > .book:not(.skeleton) .author { display: flex; white-space: nowrap; }
+.board > .book:not(.skeleton) .author { display: flex; align-items: center; white-space: nowrap; }
 .board > .book:not(.skeleton) .author-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .board > .book:not(.skeleton) .author .pages { flex: none; }
-.board > .book:not(.skeleton) .pitch { margin-top: 6px; flex: 0 1 auto; min-height: 0; }
+.board > .book:not(.skeleton) .pitch { margin-top: 6px; margin-right: -44px; flex: 0 1 auto; min-height: 0; } /* runs under the rank button column: the button sits above it */
 .board > .book.long-title:not(.skeleton) .pitch { -webkit-line-clamp: 1; }
-.board > .book:not(.skeleton) .card-genres { flex: none; height: 24px; box-sizing: content-box; overflow: hidden; margin-top: auto; padding-top: 6px; }
+.board > .book:not(.skeleton) .card-genres { flex: none; flex-wrap: nowrap; height: 24px; box-sizing: content-box; overflow: hidden; margin-top: auto; padding-top: 6px; }
+/* The round button sits at the top right, so the genres at the foot can run under its column. */
+.board > .book:not(.skeleton) .card-genres { margin-right: -44px; }
+.board > .book:not(.skeleton) .card-genres { gap: 4px; }
+.board > .book:not(.skeleton) .card-genres li { flex: none; padding-inline: 8px; }
+.board > .book:not(.skeleton) .card-genres li[hidden] { display: none; }
 .board > .book:not(.skeleton) .author .sep { flex: none; margin-inline: 0.4em; }
 
 /* The whole card is one button underneath; the star sits above it. */
@@ -986,6 +991,23 @@ input.flag { outline: 2px solid var(--flag-base); outline-offset: 0; animation: 
 @media (hover: hover) and (pointer: fine) {
   .add-card:not(.add-card-used):hover { color: var(--ink); border-color: var(--ink-3); background: var(--surface); }
 }
+
+/* ---------- on-screen keyboard ---------- */
+
+/* app.js sets --vvt and --kb while a text field has focus and the keyboard covers
+   part of the screen: --vvt is where the visible part starts, --kb how much of the
+   bottom is covered. Each kind of dialog fits itself into what is left, so the
+   field being typed in is never under the keys. Percentages, not dvh, because
+   viewport units ignore the keyboard on iPhone. */
+:root { --vvt: 0px; --kb: 0px; }
+.kb-open .sheet,
+.kb-open .meeting,
+.kb-open .confirm { inset-block: var(--vvt) var(--kb); }
+.kb-open .sheet { max-height: min(88dvh, calc(100% - var(--vvt) - var(--kb) - 8px)); }
+.kb-open .meeting { height: calc(100% - var(--vvt) - var(--kb)); }
+.kb-open .confirm { max-height: calc(100% - var(--vvt) - var(--kb) - 16px); overflow-y: auto; overscroll-behavior: contain; }
+/* A little air so the field isn't pressed against the keyboard or a sticky bar. */
+input, textarea { scroll-margin-block: 24px; }
 
 /* ---------- loading ---------- */
 
@@ -2218,6 +2240,7 @@ button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .mt-calbtn:active { transform: scale(0.97); }
 @media (hover: hover) and (pointer: fine) { .mt-calbtn:hover { background: var(--m-faint); } }
 .mt-calbtn svg { color: var(--m-ink-2); }
+.mt-calbtn.is-subscribed { color: var(--m-ink); }
 .mt-calbtn .check-icon { width: 18px; height: 18px; fill: none; stroke: var(--m-gold); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .mt-menu {
   position: absolute; left: -6px; top: calc(100% + 4px); z-index: 5; min-width: 240px; padding: 6px; display: flex; flex-direction: column;
@@ -3355,3 +3378,14 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .sheet-bring { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
 .sheet-bring:disabled { opacity: 0.4; cursor: default; }
 .sheet-remove-past { color: var(--ink-3); }
+
+/* Where the meeting is: a link under the pages that opens it in a map. */
+.mt-place {
+  display: inline-flex; align-items: flex-start; gap: 8px; max-width: 100%; margin: 8px 0 0 -6px; padding: 6px 8px; border-radius: 10px;
+  color: var(--m-ink-2); font-size: 15px; line-height: 1.35; text-decoration: none; -webkit-tap-highlight-color: transparent;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease;
+}
+.mt-place svg { flex: none; margin-top: 2px; color: var(--m-gold); }
+.mt-place-text { min-width: 0; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--m-track); text-underline-offset: 3px; }
+.mt-place:active { transform: scale(0.97); }
+@media (hover: hover) and (pointer: fine) { .mt-place:hover { background: var(--m-faint); } }

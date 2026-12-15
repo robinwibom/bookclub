@@ -144,9 +144,21 @@ drop policy if exists "Remove own feedback screenshots" on storage.objects;
 create policy "Remove own feedback screenshots" on storage.objects as permissive for delete to authenticated
   using (bucket_id = 'feedback-screenshots' and split_part(name, '/', 1) = (select public.current_member())::text);
 -- The admin reads and removes any of them, but only while the Admin screen is open.
+-- `admin_ok()` itself can't be called by signed-in people (the baseline revokes it), and a storage rule runs as
+-- them, so the rules ask through this one-line wrapper instead.
+create function public.feedback_admin_ok()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$ select public.admin_ok(); $$;
+revoke all on function public.feedback_admin_ok() from public, anon, authenticated, service_role;
+grant execute on function public.feedback_admin_ok() to authenticated;
+
 drop policy if exists "Admin sees feedback screenshots" on storage.objects;
 create policy "Admin sees feedback screenshots" on storage.objects as permissive for select to authenticated
-  using (bucket_id = 'feedback-screenshots' and (select public.admin_ok()));
+  using (bucket_id = 'feedback-screenshots' and (select public.feedback_admin_ok()));
 drop policy if exists "Admin removes feedback screenshots" on storage.objects;
 create policy "Admin removes feedback screenshots" on storage.objects as permissive for delete to authenticated
-  using (bucket_id = 'feedback-screenshots' and (select public.admin_ok()));
+  using (bucket_id = 'feedback-screenshots' and (select public.feedback_admin_ok()));
