@@ -9952,7 +9952,7 @@ let tbrFresh = new Set(); // ids that just joined the list, so they ease in
 let tbrSeq = 0;
 let tbrTimer = 0;
 let tbrIds = "";
-let authorView = null; // null, or { card, state: "loading" | "ready" | "error", data, open: Set of series names, seq, back }
+let authorView = null; // null, or { card, state: "loading" | "ready" | "error", data, seq, back }
 let authorSlots = [];  // the add buttons on the page, so they follow your list
 let authorSeq = 0;
 
@@ -10384,7 +10384,7 @@ function authorCard(a, i) {
 
 function openAuthor(card, focusKey) {
   if (!tbrUi || authorView) return;
-  authorView = { card, state: "loading", data: null, open: new Set(), seq: ++authorSeq,
+  authorView = { card, state: "loading", data: null, seq: ++authorSeq,
     back: { nodes: [...tbrBody.childNodes], scroll: tbrBody.scrollTop, focusKey } };
   paintAuthor();
   tbrBody.scrollTop = 0;
@@ -10458,21 +10458,9 @@ function shelfItem(book, key) {
 }
 
 function seriesSection(s, n) {
-  const open = authorView.open.has(s.name);
-  const section = el("section", { class: "se" });
-  const head = el("button", { class: "se-head", type: "button", "aria-expanded": String(open), "data-key": `series-${n}` },
-    el("h3", { text: s.name }), el("span", { class: "se-count", text: tbrCount(s.books.length) }), chevronIcon());
-  head.addEventListener("click", () => {
-    if (open) authorView.open.delete(s.name); else authorView.open.add(s.name);
-    const next = seriesSection(s, n);
-    section.replaceWith(next);
-    next.querySelector(".se-head")?.focus({ preventScroll: true });
-    fitRichSoon(next);
-  });
-  section.append(head, open
-    ? el("div", { class: "tbr-items se-list" }, ...s.books.map((b, i) => tbrBookRow(b, addSlot(b, "row", `series-${n}-add-${i}`), { author: false, key: `series-${n}-card-${i}` })))
-    : el("div", { class: "shelf" }, ...s.books.map((b, i) => shelfItem(b, `series-${n}-add-${i}`))));
-  return section;
+  return el("section", { class: "se" },
+    el("div", { class: "se-head" }, el("h3", { text: s.name }), el("span", { class: "se-count", text: tbrCount(s.books.length) })),
+    el("div", { class: "shelf" }, ...s.books.map((b, i) => shelfItem(b, `series-${n}-add-${i}`))));
 }
 
 function paintAuthor() {
