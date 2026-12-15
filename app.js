@@ -9569,7 +9569,7 @@ async function sendFeedback() {
     return;
   }
   resetFeedback();
-  toast("Thanks. It's on its way to the admin.");
+  toast("Thanks. It's on its way to the developer.");
   closeFeedback();
 }
 
@@ -9622,7 +9622,7 @@ function paintFeedback() {
       el("div", { class: "tbr-hero" },
         el("p", { class: "mt-label mt-gold", text: "Feedback" }),
         el("h1", { id: "feedback-title", class: "tbr-title", text: "Send feedback" }),
-        el("p", { class: "sub-lead", text: "Found a bug, or have an idea? Tell the admin. A screenshot helps a lot." })),
+        el("p", { class: "sub-lead", text: "Found a bug, or have an idea? Tell the developer. A screenshot helps a lot." })),
       el("div", { class: "fb-form" },
         kinds,
         el("div", { class: "fb-field" }, field, left),
@@ -9631,7 +9631,7 @@ function paintFeedback() {
           el("div", { class: "fb-grid" }, ...tiles, add)),
         err,
         send,
-        el("p", { class: "sub-note fb-fine", text: "Sent with your username and a few details about your screen and browser, so it can be reproduced. Screenshots may show other people's names; only the admin sees them, and they're deleted once the note is handled." }))));
+        el("p", { class: "sub-note fb-fine", text: "Sent with your username and a few details about your screen and browser, so it can be reproduced. Screenshots may show other people's names; only the developer sees them, and they're deleted once the note is handled." }))));
   fbBody.scrollTop = scrolled;
   if (caret) { byId("fb-note").focus({ preventScroll: true }); byId("fb-note").setSelectionRange(...caret); }
   else if (focusKey) fbBody.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
