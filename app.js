@@ -1,5 +1,6 @@
 import { createClient } from "./vendor/supabase.js?v=2.120.0";
 import { CONFIG } from "./config.js";
+import { meetFrom, meetRange, meetingEvent, icsFile } from "./ics.js?v=20261215-0700";
 
 const TOP = 3;
 const byId = (id) => document.getElementById(id);
@@ -1576,17 +1577,6 @@ function meetDay(iso) {
   return meetDate.format(new Date(iso));
 }
 
-// Where a meeting starts: its own from, or just after the one before.
-function meetFrom(m, i, list) {
-  if (m.from_n != null) return m.from_n;
-  const prev = list[i - 1];
-  return prev && prev.unit === m.unit ? prev.to_n + 1 : 1;
-}
-function meetRange(m, i, list) {
-  const from = meetFrom(m, i, list);
-  const word = m.unit === "chapters" ? "Chapters" : "Pages";
-  return from >= m.to_n ? `${word.slice(0, -1)} ${m.to_n}` : `${word} ${from}–${m.to_n}`;
-}
 // The meeting to read for: the first one that isn't over (today still counts).
 const nextMeetingIndex = () => state.meetings.findIndex((m) => daysUntil(m.meets_at) >= 0);
 const askIsMine = (m) => m.ask === "task" && state.member && m.ask_member === state.member.id;
@@ -1783,53 +1773,21 @@ async function answerRsvp(m, next, sync) {
 }
 
 
-// Add to calendar: the coming meetings as an .ics file, built in the browser.
-// The UID is the meeting's id, so importing again updates instead of doubling.
-// Nothing here names a member: the ask is "Bring a quote" or the task's own text.
-const icsText = (s) => String(s).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
-const icsStamp = (d) => d.toISOString().replace(/[-:]|\.\d{3}/g, "");
-// Lines are folded at 75 octets (not characters), never in the middle of a character.
-function icsFold(line) {
-  const enc = new TextEncoder();
-  const out = [];
-  let cur = "", size = 0;
-  for (const ch of line) {
-    const n = enc.encode(ch).length;
-    if (size + n > (out.length ? 74 : 75)) { out.push(cur); cur = ""; size = 0; }
-    cur += ch;
-    size += n;
-  }
-  out.push(cur);
-  return out.join("\r\n ");
-}
-function icsFile(items) {
-  const list = state.meetings;
+// Add to calendar: the coming meetings as an .ics file, built in the browser (ics.js).
+// The UID is the meeting's id and the file says when each meeting last changed, so adding it
+// again after a change updates the event instead of doubling it. For a calendar that follows
+// changes on its own, see Subscribe to all meetings.
+function calendarFile(items) {
   const club = state.club;
   const url = `${location.origin}${location.pathname}?club=${encodeURIComponent(club.slug)}`;
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Next Read//Meetings//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
-  for (const { m, i } of items) {
-    const start = new Date(m.meets_at);
-    const range = meetRange(m, i, list).replace("–", "-");
-    const title = current()?.title || "Book club";
-    const ask = m.ask === "quote" ? "Bring a quote" : m.ask === "task" ? m.ask_text : "";
-    lines.push("BEGIN:VEVENT", `UID:meeting-${m.id}@next-read`, `DTSTAMP:${icsStamp(new Date())}`,
-      `DTSTART:${icsStamp(start)}`, `DTEND:${icsStamp(new Date(start.getTime() + 2 * 3600000))}`,
-      `SUMMARY:${icsText(`${title}: ${range[0].toLowerCase()}${range.slice(1)}`)}`,
-      `DESCRIPTION:${icsText([club.name, range, ask].filter(Boolean).join("\n"))}`,
-      `URL:${url}`,
-      // Two reminders: three days ahead, to make room for it, and an hour before.
-      "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(`${title} in 3 days`)}`, "TRIGGER:-P3D", "END:VALARM",
-      "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(`${title} in 1 hour`)}`, "TRIGGER:-PT1H", "END:VALARM",
-      "END:VEVENT");
-  }
-  lines.push("END:VCALENDAR");
-  return lines.map(icsFold).join("\r\n") + "\r\n";
+  const book = current()?.title || "Book club";
+  return icsFile(items.map(({ m, i }) => meetingEvent(m, i, state.meetings, { book, club: club.name, url })));
 }
 let calBusy = false;
 function saveCalendar(btn, say, items, name) {
   if (calBusy) return;
   calBusy = true;
-  const a = el("a", { href: URL.createObjectURL(new Blob([icsFile(items)], { type: "text/calendar" })), download: name, hidden: true });
+  const a = el("a", { href: URL.createObjectURL(new Blob([calendarFile(items)], { type: "text/calendar" })), download: name, hidden: true });
   document.body.append(a);
   a.click();
   a.remove();
@@ -1839,7 +1797,23 @@ function saveCalendar(btn, say, items, name) {
   btn.style.minWidth = `${btn.offsetWidth}px`;
   btn.replaceChildren(checkIcon(), "Added");
   say.textContent = "Calendar file ready";
-  setTimeout(() => { btn.replaceChildren(...was); btn.style.minWidth = ""; say.textContent = ""; calBusy = false; }, 2000);
+  setTimeout(() => {
+    btn.replaceChildren(...was); btn.style.minWidth = ""; say.textContent = ""; calBusy = false;
+    // A person who just added a meeting by hand is the one who may want them all added for them.
+    if (!subNudgeDone()) { subNudge = true; btn.closest(".mt-hero")?.append(subscribeNudge()); }
+  }, 2000);
+}
+
+// After adding a meeting to the calendar, offer the subscription once. It is a one-time choice, so
+// there is no standing button for it: the prompt stays until it is answered, either way, and never
+// comes back after that. The club menu and Profile keep a row for anyone who looks for it.
+let subNudge = false;
+const SUB_NUDGE_KEY = "nr-sub-prompt";
+const subNudgeDone = () => { try { return localStorage.getItem(SUB_NUDGE_KEY) === "done"; } catch { return false; } };
+function endSubNudge() {
+  subNudge = false;
+  try { localStorage.setItem(SUB_NUDGE_KEY, "done"); } catch { /* private mode: it just asks again next time */ }
+  document.querySelectorAll(".mt-subnudge").forEach((n) => n.remove());
 }
 /* ---------- the meeting screen ---------- */
 
@@ -2233,6 +2207,15 @@ function calendarButton(m, sel, list, book) {
   return el("div", { class: "mt-cal" }, btn, menu, say);
 }
 
+// The prompt under Add to calendar, once a meeting has been added.
+function subscribeNudge() {
+  const go = el("button", { class: "mt-btn pri", type: "button", "data-key": "meet-subscribe", "aria-haspopup": "dialog", onclick: () => { endSubNudge(); openSubscribe(); } }, "Subscribe to all meetings");
+  const no = el("button", { class: "mt-btn quiet", type: "button", "data-key": "meet-subscribe-no", onclick: endSubNudge }, "Not now");
+  return el("div", { class: "mt-subnudge", role: "group", "aria-label": "Subscribe to all meetings" },
+    el("p", { text: "Want every meeting in your calendar, kept up to date?" }),
+    el("div", { class: "mt-subnudge-btns" }, no, go));
+}
+
 function renderMeeting() {
   if (!meetingEl.open) return;
   const book = current();
@@ -2282,7 +2265,8 @@ function renderMeeting() {
       el("p", { class: "mt-label mt-gold", text: meetWhenLabel(m) }),
       el("h1", { id: "meeting-title", class: "mt-date" }, meetDate.format(when), el("span", { class: "mt-time", text: ` · ${meetTime.format(when)}` })),
       sub,
-      calendarButton(m, sel, list, book)),
+      calendarButton(m, sel, list, book),
+      subNudge && !subNudgeDone() && daysUntil(m.meets_at) >= 0 ? subscribeNudge() : null),
     ...(today ? [liveEntry(m)] : askBlocks(m, today, past, plan)),
     sel === at ? rsvpRow(m) : null,
     plan && at < 0 && sel === list.length - 1 ? el("div", { class: "mt-offer" }, meetOffer(book)) : null);
@@ -4374,6 +4358,7 @@ const ICONS = {
   link: "M7 9a2.5 2.5 0 003.5 0l2-2A2.5 2.5 0 009 3.5l-.7.7M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l.7-.7",
   person: "M8 7.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM3 13.5c.6-2.4 2.6-4 5-4s4.4 1.6 5 4",
   calendar: "M3 4.5h10v9H3zM3 7.5h10M5.5 2.5v3M10.5 2.5v3",
+  sync: "M13 8a5 5 0 01-9 3M3 8a5 5 0 019-3M12.5 2.5V5H10M3.5 13.5V11H6",
   trophy: "M5 2.5h6v3.5a3 3 0 01-6 0zM5 4H3a2 2 0 002 2.5M11 4h2a2 2 0 01-2 2.5M8 9v2.5M5.5 13.5h5",
   brush: "M10.5 2.5l3 3-6 6H4.5v-3zM2.5 13.5h4",
   pen: "M10.5 3l2.5 2.5L6 12.5H3.5V10z",
@@ -5845,6 +5830,7 @@ function renderClubMenu() {
       ...(suggestions().length ? [navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); showCandidates(); })] : []),
       navRow("invite", "Invite", ICONS.link),
       navRow("members", "Members", ICONS.person),
+      navRow("subscribe", "Subscribe to all meetings", ICONS.sync, (e) => openSubscribe(e.currentTarget)),
       ...(isOrganiser() ? [navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
     el("div", { class: "member-field club-name-field" },
       el("label", { class: "member-label", for: "profile-name", text: "Your name here" }),
@@ -5916,6 +5902,7 @@ function renderProfile() {
       el("span", { class: "member-label", text: "PIN" }),
       pinOpen ? el("div", { class: "member-pin settle-in" }, oldPin, newPin, pinSave) : pinOpenBtn,
       pinOpen ? pinMsg : null),
+    el("div", { class: "club-navs" }, navRow("subscribe", "Subscribe to all meetings", ICONS.sync, (e) => openSubscribe(e.currentTarget))),
     state.isAdmin ? el("div", { class: "club-navs" }, navRow("admin", "Admin", ICONS.person)) : null,
     deleteSection(),
     el("div", { class: "club-foot" },
@@ -8221,6 +8208,116 @@ $("manual-entry").addEventListener("click", () => {
 });
 $("cancel-form").addEventListener("click", closeForm);
 onKey("Escape", () => { if (state.formOpen) closeForm(); });
+
+/* ---------- subscribe to all meetings ---------- */
+
+// A page of its own that explains how to put every meeting of every club you're in into your calendar
+// app and keep it there. The link is private to the account (my_calendar_link) and is served by the
+// `calendar` Edge Function, which builds the calendar from the club's meetings each time the calendar
+// app asks, so a moved or cancelled meeting follows without anyone doing anything.
+// Opens from the meeting screen, the club menu and Profile; Back returns to wherever it came from.
+// `supabase/2026-12-14-calendar-feed.sql`, `supabase/functions/calendar/`.
+const subEl = byId("subscribe");
+const subBody = byId("subscribe-body");
+let subLink = undefined;   // your link's token: undefined while asking, null when it couldn't be had
+let subArmed = false;      // Make a new link, asked once more before it stops the old one
+let subFrom = null;        // the button that opened the page, which gets the focus back
+let subCloseTimer = 0;
+const feedUrl = (token) => `${CONFIG.supabaseUrl}/functions/v1/calendar/${token}.ics`;
+
+async function loadSubLink(again = false) {
+  if (subLink !== undefined && !again) return;
+  subLink = undefined;
+  const { data, error } = await db.rpc("my_calendar_link");
+  subLink = error || !data ? null : data;
+  if (subEl.open) paintSubscribe();
+}
+
+function openSubscribe(from) {
+  if (!state.account) return;
+  if (subNudge) endSubNudge();
+  clearTimeout(subCloseTimer);
+  subFrom = from || null;
+  subArmed = false;
+  subEl.classList.remove("closing");
+  paintSubscribe();
+  if (!subEl.open) subEl.showModal();
+  subBody.scrollTop = 0;
+  loadSubLink();
+}
+function closeSubscribe() {
+  if (!subEl.open || subEl.classList.contains("closing")) return;
+  subEl.classList.add("closing");
+  subCloseTimer = setTimeout(() => {
+    subEl.close();
+    subEl.classList.remove("closing");
+    if (subFrom?.isConnected) subFrom.focus({ preventScroll: true });
+  }, reduceMotion.matches ? 150 : 200);
+}
+subEl.addEventListener("cancel", (e) => { e.preventDefault(); closeSubscribe(); });
+
+function paintSubscribe() {
+  const focusKey = subBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
+  const url = subLink ? feedUrl(subLink) : "";
+  const back = el("button", { class: "mt-back", type: "button", "data-key": "sub-back", onclick: closeSubscribe },
+    svgIcon(ICONS.back, 16, 1.7), el("span", { text: "Back" }));
+  const copyMsg = el("span", { class: "sr-only", role: "status" });
+  const copy = el("button", { class: "mt-btn", type: "button", "data-key": "sub-copy", disabled: !subLink, onclick: async (e) => {
+    const btn = e.currentTarget;
+    try { await navigator.clipboard.writeText(url); } catch { copyMsg.textContent = "Couldn't copy. Select the link and copy it."; byId("sub-link")?.select(); return; }
+    const was = [...btn.childNodes];
+    btn.style.minWidth = `${btn.offsetWidth}px`;
+    btn.replaceChildren(checkIcon(), "Copied");
+    copyMsg.textContent = "Link copied";
+    setTimeout(() => { btn.replaceChildren(...was); btn.style.minWidth = ""; copyMsg.textContent = ""; }, 1800);
+  } }, "Copy link");
+  const linkField = el("input", { id: "sub-link", class: "sub-link", readonly: true, value: url || (subLink === null ? "" : "Getting your link…"),
+    "aria-label": "Your calendar link", onfocus: (e) => e.target.select() });
+  const apple = subLink
+    ? el("a", { class: "mt-btn pri sub-go", href: url.replace(/^https:/, "webcal:"), "data-key": "sub-apple" }, "Subscribe")
+    : el("button", { class: "mt-btn pri sub-go", type: "button", disabled: true }, "Subscribe");
+  const reset = el("button", { class: "mt-btn quiet sub-reset" + (subArmed ? " armed" : ""), type: "button", "data-key": "sub-reset", disabled: !subLink, onclick: async () => {
+    // Asking again changes this button in place, so its colour eases over instead of the page redrawing.
+    if (!subArmed) { subArmed = true; reset.classList.add("armed"); reset.textContent = "Calendars using the old link stop updating. Make a new link?"; return; }
+    subArmed = false;
+    const { data, error } = await db.rpc("reset_calendar_link");
+    if (error || !data) { toast("Couldn't make a new link. Try again."); paintSubscribe(); return; }
+    subLink = data;
+    paintSubscribe();
+    toast("New link made. The old one stopped working.");
+  } }, subArmed ? "Calendars using the old link stop updating. Make a new link?" : "Make a new link");
+
+  subBody.replaceChildren(
+    el("div", { class: "mt-top" }, back),
+    el("div", { class: "mt-main" },
+      el("div", { class: "tbr-hero" },
+        el("p", { class: "mt-label mt-gold", text: "Calendar" }),
+        el("h1", { id: "subscribe-title", class: "tbr-title", text: "Subscribe to all meetings" }),
+        el("p", { class: "sub-lead", text: "Every meeting of every club you're in, in your own calendar. When a time changes or a meeting is cancelled, your calendar follows. You do nothing." })),
+      subLink === null ? el("p", { class: "sub-note sub-error", role: "alert", text: "Couldn't get your link. Check your connection and try again." }) : null,
+      subLink === null ? el("div", { class: "sub-section" }, el("button", { class: "mt-btn", type: "button", "data-key": "sub-retry", onclick: () => { paintSubscribe(); loadSubLink(true); } }, "Try again")) : null,
+      el("section", { class: "sub-section", "aria-labelledby": "sub-apple-h" },
+        el("h2", { id: "sub-apple-h", class: "sub-h", text: "iPhone, iPad and Mac" }),
+        el("p", { class: "sub-text", text: "Tap Subscribe, then Subscribe again in Calendar." }),
+        apple),
+      el("section", { class: "sub-section", "aria-labelledby": "sub-google-h" },
+        el("h2", { id: "sub-google-h", class: "sub-h", text: "Google Calendar" }),
+        el("ol", { class: "sub-steps" },
+          el("li", { text: "Copy your link." }),
+          el("li", { text: "On a computer, open Google Calendar. Next to Other calendars, choose + and then From URL." }),
+          el("li", { text: "Paste the link and choose Add calendar. It shows up on your phone too." })),
+        el("div", { class: "sub-copy" }, linkField, copy), copyMsg),
+      el("section", { class: "sub-section", "aria-labelledby": "sub-other-h" },
+        el("h2", { id: "sub-other-h", class: "sub-h", text: "Outlook and others" }),
+        el("p", { class: "sub-text", text: "Look for Subscribe from web, or Add calendar from URL, and paste the same link." })),
+      el("p", { class: "sub-note", text: "Calendars check for changes on their own schedule. Apple usually within the hour, Google up to a day." }),
+      el("p", { class: "sub-note", text: "Want one meeting only? Use Add to calendar on the meeting. If its time changes, add it again and it updates." }),
+      el("section", { class: "sub-section sub-private", "aria-labelledby": "sub-private-h" },
+        el("h2", { id: "sub-private-h", class: "sub-h", text: "Keep the link to yourself" }),
+        el("p", { class: "sub-text", text: "Anyone with it can see your meetings. If it gets out, make a new one." }),
+        reset)));
+  if (focusKey) subBody.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
 
 /* ---------- your TBR ---------- */
 

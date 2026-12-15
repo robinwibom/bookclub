@@ -18,7 +18,8 @@
     // the code has asked the database which club it is, so the page doesn't start blank.
     if (/[?&]club=/.test(location.search)) document.documentElement.classList.add("club-link");
   </script>
-  <link rel="modulepreload" href="app.js?v=20261215-0100">
+  <link rel="modulepreload" href="app.js?v=20261215-0700">
+  <link rel="modulepreload" href="ics.js?v=20261215-0700">
   <link rel="modulepreload" href="vendor/supabase.js?v=2.120.0">
   <link rel="modulepreload" href="config.js">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -212,6 +213,11 @@
   <!-- The book screen: the book being read, full screen. It and the meeting screen swap places. -->
   <dialog id="bookscreen" class="meeting bookscreen" aria-labelledby="bookscreen-title">
     <div id="bookscreen-body" class="meeting-body"></div>
+  </dialog>
+
+  <!-- Subscribe to all meetings: how to put every meeting in a calendar app that keeps itself up to date. Opens from the meeting screen, the club menu and Profile. -->
+  <dialog id="subscribe" class="meeting subscribe" aria-labelledby="subscribe-title">
+    <div id="subscribe-body" class="meeting-body"></div>
   </dialog>
 
   <!-- Your TBR: books you want to read, kept on your account. Opens from Your clubs. -->
