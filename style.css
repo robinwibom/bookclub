@@ -3526,3 +3526,9 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .au-lnk:active > span { text-decoration-color: currentColor; }
 .au-lnk:focus-visible { outline: 2px solid var(--m-gold, var(--focus)); outline-offset: 2px; border-radius: 3px; }
 .tbr-item-sub .au-lnk svg { display: none; }
+
+/* Under the cover: what doesn't fit beside it. */
+.sheet-extras { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.sheet-extras .genres, .sheet-extras .suggester, .sheet-extras .more { margin: 0; }
+.sheet-extras .suggester { flex-basis: 100%; }
+.sheet-head.tight .series-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
