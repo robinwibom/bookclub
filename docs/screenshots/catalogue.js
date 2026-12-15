@@ -15,6 +15,7 @@ const books = {
   smallthings: B(9100010, "Small Things Like These", "Claire Keegan", 128, "#43584a", "A coal merchant in 1985 Ireland finds something at the convent that he can't stop thinking about.", 3.91, 150000),
   murderclub: B(9100011, "The Thursday Murder Club", "Richard Osman", 382, "#496a8c", "Four retirees with a weekly habit of solving cold cases get a fresh one on their doorstep.", 4.03, 350000),
   neverlet: B(9100012, "Never Let Me Go", "Kazuo Ishiguro", 288, "#7b8a6d", "Three friends grow up at an English boarding school with a secret that everybody half-knows.", 3.88, 240000),
+  manDied: B(9100014, "The Man Who Died Twice", "Richard Osman", 400, "#496a8c", "The Thursday Murder Club are back, with a stolen diamond, an old friend in trouble and a killer who has already died once.", 4.08, 210000),
   normal: B(9100013, "Normal People", "Sally Rooney", 273, "#6f6a5e", "Two teenagers in a small Irish town, on and off for years, across school, Dublin and everything after.", 3.8, 380000),
 
   hailmary: B(9100020, "Project Hail Mary", "Andy Weir", 476, "#26466d", "A man wakes alone on a spaceship with no memory and a very large problem.", 4.52, 410000),

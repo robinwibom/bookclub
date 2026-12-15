@@ -19,6 +19,17 @@ node capture.js
 
 The covers are drawn here, not real: the book pictures need a network the sandbox doesn't have, and the generated ones keep the pictures the same from run to run. A new file in `supabase/` is picked up by `setup-db.sh` automatically, as long as it runs on a plain Postgres.
 
+## The changelog pictures
+
+`changelog.html` shows phone screens of new features, in `docs/changelog/*.webp`. They come from the same world, with a few extras on top (profile text and favourites, reactions, public clubs to find, a series book with a pitch):
+
+```
+node seed.js && node seed-changelog.js
+node capture-changelog.js            # all of them, or name some: node capture-changelog.js reactions,meeting
+```
+
+The picture names are used by `changelog.html`, so keep them when a screen changes.
+
 ## The same world on the live site
 
 `live/add-demo.sql` puts the same people, clubs and books in the live Supabase project, so the app looks alive. It was run once on 14 December 2026. Everything in it is tagged: usernames start with `demo.`, club slugs with `demo-`. It sets no cover pictures (the app draws a plain cover) and gives every demo account a random PIN that nobody knows; to sign in as one, use the Admin screen's temporary PIN.
