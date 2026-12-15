@@ -18,8 +18,8 @@ const clubs = [
       sessions: [
         { at: ago(20, 18), from: 1, to: 86, ask: "none" },
         { at: ago(6, 18), from: 87, to: 172, ask: "quote" },
-        { at: day(1, 18), from: 173, to: 215, ask: "quote" },
-        { at: day(15, 18), from: 216, to: 258, ask: "task", askMember: "priya", askText: "Bring one question for the group" },
+        { at: day(1, 18), from: 173, to: 215, ask: "quote", tasks: [{ who: "priya", text: "Open with a one-minute recap" }, { who: null, text: "Mark one line you disagree with" }] },
+        { at: day(15, 18), from: 216, to: 258, ask: "none", tasks: [{ who: "priya", text: "Bring one question for the group" }] },
       ] },
     suggestions: { piranesi: "tomas", station: "priya", secret: "jonas", klara: "elin", pachinko: "sam", gentleman: "noor", tomorrow: "ravi" },
     ranks: {
@@ -126,9 +126,11 @@ const hcUrl = (b) => `https://hardcover.app/books/${b.title.toLowerCase().replac
       const rid = await addBook(clubId, club.reading.book, club.reading.by, "reading", { created: ago(40), started: ago(club.reading.startedAgo) });
       for (const s of club.reading.sessions) {
         const sid = (await c.query(
-          `insert into public.sessions (book_id, meets_at, unit, from_n, to_n, ask, ask_member, ask_text, created_by)
-           values ($1,$2,'pages',$3,$4,$5,$6,$7,$8) returning id`,
-          [rid, s.at, s.from, s.to, s.ask, s.askMember ? member[s.askMember] : null, s.askText ?? null, member[club.reading.by]])).rows[0].id;
+          `insert into public.sessions (book_id, meets_at, unit, from_n, to_n, ask, created_by)
+           values ($1,$2,'pages',$3,$4,$5,$6) returning id`,
+          [rid, s.at, s.from, s.to, s.ask, member[club.reading.by]])).rows[0].id;
+        for (const [pos, t] of (s.tasks || []).entries())
+          await c.query("insert into public.session_tasks (session_id, member_id, text, position) values ($1,$2,$3,$4)", [sid, t.who ? member[t.who] : null, t.text, pos]);
         const going = Object.keys(club.members).filter((_, i) => (i + s.from) % 5 !== 0);
         for (const who of Object.keys(club.members))
           if (new Date(s.at) > new Date("2026-12-10")) await c.query("insert into public.session_rsvps (session_id, member_id, going) values ($1,$2,$3)", [sid, member[who], going.includes(who)]);

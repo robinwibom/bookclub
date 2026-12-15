@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>What's new · Next Read</title>
+  <meta name="description" content="A running log of what's new in Next Read: the features and fixes we've written into the app, newest first.">
+  <meta property="og:title" content="What's new in Next Read">
+  <meta property="og:description" content="A running log of what's new in Next Read, newest first.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    /* The same Paper palette as the app: cream pages, amber ink for the gold
+       details, and it follows the system's dark mode. */
+    :root {
+      --bg: #f5efe3;
+      --page: #fffaf0;
+      --page-edge: #efe5d0;
+      --line: #e7dcc8;
+      --ink: #2a211b;
+      --ink-2: #6b5c4e;
+      --ink-3: #9c8c7b;
+      --gold: #c8790d;
+      --gold-soft: #f6e5c4;
+      --leather: #7a3e2b;
+      --leather-dark: #5e2e20;
+      --new-soft: #f6e5c4;
+      --new-ink: #8a520a;
+      --better-soft: #e9e1f3;
+      --better-ink: #5a3d86;
+      --fixed-soft: #e1ebdd;
+      --fixed-ink: #3f6a3a;
+      --focus: #2f6fb5;
+      --shadow-rgb: 40 30 20;
+      --serif: "Fraunces", Georgia, "Times New Roman", serif;
+      --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+      color-scheme: light;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #14110e;
+        --page: #241f1a;
+        --page-edge: #1d1914;
+        --line: #3a3129;
+        --ink: #f0e7da;
+        --ink-2: #b7a998;
+        --ink-3: #85786a;
+        --gold: #f0a93a;
+        --gold-soft: #46341a;
+        --leather: #9a5238;
+        --leather-dark: #6f3a28;
+        --new-soft: #46341a;
+        --new-ink: #f0c47a;
+        --better-soft: #352b45;
+        --better-ink: #cdb8f0;
+        --fixed-soft: #26372a;
+        --fixed-ink: #a6d3a0;
+        --focus: #7fb2ec;
+        --shadow-rgb: 0 0 0;
+        color-scheme: dark;
+      }
+    }
+
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; scroll-padding-top: 16px; }
+    @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 400 16px/1.6 var(--sans);
+      -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
+      padding: 40px 16px calc(56px + env(safe-area-inset-bottom));
+    }
+    a { color: inherit; }
+    a:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+
+    /* ---------- the page ---------- */
+
+    .book {
+      position: relative;
+      max-width: 760px;
+      margin: 0 auto;
+    }
+    /* Two thin sheets peeking out from under the page, like a closed stack. */
+    .book::before,
+    .book::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 6px 14px 14px 6px;
+      background: var(--page-edge);
+      border: 1px solid var(--line);
+      z-index: 0;
+    }
+    .book::before { transform: translate(6px, 7px); }
+    .book::after { transform: translate(3px, 3.5px); }
+
+    .sheet {
+      position: relative;
+      z-index: 1;
+      background: var(--page);
+      border: 1px solid var(--line);
+      border-radius: 6px 14px 14px 6px;
+      padding: 56px 64px 40px 72px;
+      box-shadow:
+        0 1px 2px rgb(var(--shadow-rgb) / 0.06),
+        0 14px 36px rgb(var(--shadow-rgb) / 0.10);
+      overflow: hidden;
+    }
+    /* The spine: a soft shadow where the pages curve into the binding. */
+    .sheet::before {
+      content: "";
+      position: absolute;
+      top: 0; bottom: 0; left: 0;
+      width: 38px;
+      background: linear-gradient(90deg, rgb(var(--shadow-rgb) / 0.10), rgb(var(--shadow-rgb) / 0.03) 55%, transparent);
+      pointer-events: none;
+    }
+    .sheet::after {
+      content: "";
+      position: absolute;
+      top: 0; bottom: 0; left: 38px;
+      width: 1px;
+      background: var(--line);
+      opacity: 0.7;
+      pointer-events: none;
+    }
+
+    /* A ribbon bookmark hanging from the top edge. */
+    .ribbon {
+      position: absolute;
+      top: -1px;
+      right: 54px;
+      width: 26px;
+      height: 84px;
+      background: var(--leather);
+      clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%);
+      filter: drop-shadow(0 2px 2px rgb(var(--shadow-rgb) / 0.25));
+    }
+    .ribbon::after {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 5px;
+      width: 3px;
+      background: var(--leather-dark);
+      opacity: 0.55;
+    }
+
+    /* ---------- title page ---------- */
+
+    .title-page { text-align: center; padding-bottom: 8px; }
+    .eyebrow {
+      font: 600 11.5px/1 var(--sans);
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--ink-3);
+      margin: 0 0 18px;
+    }
+    h1 {
+      font: 600 clamp(34px, 7vw, 50px)/1.08 var(--serif);
+      letter-spacing: -0.02em;
+      margin: 0;
+      text-wrap: balance;
+    }
+    .tagline {
+      font: italic 500 18px/1.55 var(--serif);
+      color: var(--ink-2);
+      max-width: 30em;
+      margin: 18px auto 0;
+      text-wrap: balance;
+    }
+    .actions { margin-top: 26px; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font: 600 14.5px/1 var(--sans);
+      text-decoration: none;
+      padding: 12px 18px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      color: var(--ink);
+      background: transparent;
+      transition: transform 160ms var(--ease-out), background-color 160ms ease;
+    }
+    .btn.primary { background: var(--gold); border-color: var(--gold); color: #fff; }
+    @media (prefers-color-scheme: dark) { .btn.primary { color: #1a1612; } }
+    .btn:active { transform: scale(0.97); }
+    @media (hover: hover) and (pointer: fine) {
+      .btn:not(.primary):hover { background: var(--gold-soft); }
+      .btn.primary:hover { filter: brightness(1.06); }
+    }
+
+    /* A printer's ornament between sections. */
+    .fleuron {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      color: var(--ink-3);
+      margin: 36px 0;
+    }
+    .fleuron::before,
+    .fleuron::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+    .fleuron svg { width: 18px; height: 18px; fill: var(--gold); flex: none; }
+
+    /* ---------- contents ---------- */
+
+    .contents h2,
+    .chapter-head h2 {
+      font: 600 13px/1 var(--sans);
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--ink-3);
+      margin: 0 0 16px;
+    }
+    .contents ol { list-style: none; margin: 0; padding: 0; }
+    .contents li { margin: 0; }
+    .contents a {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      padding: 9px 0;
+      text-decoration: none;
+      font: 500 17px/1.3 var(--serif);
+    }
+    .contents .dots {
+      flex: 1;
+      min-width: 20px;
+      border-bottom: 2px dotted var(--line);
+      transform: translateY(-4px);
+    }
+    .contents .when { font: 500 13.5px/1 var(--sans); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .contents .num { color: var(--gold); font-style: italic; min-width: 2.9em; }
+    @media (hover: hover) and (pointer: fine) {
+      .contents a:hover .title { text-decoration: underline; text-decoration-color: var(--gold); text-underline-offset: 4px; text-decoration-thickness: 2px; }
+    }
+
+    /* ---------- chapters ---------- */
+
+    .chapter { margin: 0; }
+    .chapter-head { margin-bottom: 8px; }
+    .chapter-head .kicker {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font: 600 12px/1 var(--sans);
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--gold);
+      margin-bottom: 12px;
+    }
+    .latest {
+      font: 600 10.5px/1 var(--sans);
+      letter-spacing: 0.1em;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: var(--gold-soft);
+      color: var(--new-ink);
+    }
+    .chapter h2.title {
+      font: 600 clamp(27px, 5vw, 34px)/1.15 var(--serif);
+      letter-spacing: -0.015em;
+      text-transform: none;
+      color: var(--ink);
+      margin: 0;
+      text-wrap: balance;
+    }
+    .chapter .date { font: 500 14px/1 var(--sans); color: var(--ink-3); margin-top: 10px; }
+    .lead {
+      font: 500 18px/1.65 var(--serif);
+      color: var(--ink-2);
+      margin: 20px 0 6px;
+      text-wrap: pretty;
+    }
+    /* A drop cap opens each chapter, as in a printed book. */
+    .lead::first-letter {
+      float: left;
+      font: 600 3.35em/0.82 var(--serif);
+      color: var(--leather);
+      padding: 6px 6px 0 0;
+      margin-right: 2px;
+    }
+    @media (prefers-color-scheme: dark) { .lead::first-letter { color: var(--gold); } }
+
+    .group {
+      font: 600 12px/1 var(--sans);
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--ink-3);
+      margin: 30px 0 4px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--line);
+    }
+    .entries { list-style: none; margin: 0; padding: 0; }
+    .entry {
+      display: grid;
+      grid-template-columns: 62px 1fr;
+      column-gap: 14px;
+      padding: 15px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .entry:last-child { border-bottom: 0; }
+    .tag {
+      align-self: start;
+      justify-self: start;
+      margin-top: 3px;
+      font: 600 10.5px/1 var(--sans);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 5px 8px;
+      border-radius: 5px;
+      white-space: nowrap;
+    }
+    .tag.new { background: var(--new-soft); color: var(--new-ink); }
+    .tag.better { background: var(--better-soft); color: var(--better-ink); }
+    .tag.fixed { background: var(--fixed-soft); color: var(--fixed-ink); }
+    .entry h3 { font: 600 17px/1.35 var(--serif); margin: 0; letter-spacing: -0.005em; text-wrap: balance; }
+    .entry p { margin: 4px 0 0; color: var(--ink-2); font-size: 15px; line-height: 1.6; text-wrap: pretty; }
+    .try {
+      margin-top: 10px;
+      padding: 8px 12px;
+      border-left: 3px solid var(--gold);
+      background: var(--gold-soft);
+      border-radius: 0 8px 8px 0;
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--ink);
+    }
+    .try b {
+      font: 600 10.5px/1 var(--sans);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--new-ink);
+      margin-right: 6px;
+    }
+
+    /* ---------- colophon ---------- */
+
+    .colophon { text-align: center; color: var(--ink-3); font-size: 13.5px; line-height: 1.7; }
+    .colophon p { margin: 0; }
+    .colophon a { text-decoration-color: var(--line); text-underline-offset: 3px; }
+    .colophon .end { font: italic 500 17px/1.4 var(--serif); color: var(--ink-2); margin-bottom: 10px; }
+
+    /* ---------- phones ---------- */
+
+    @media (max-width: 640px) {
+      body { padding: 20px 12px calc(40px + env(safe-area-inset-bottom)); }
+      .sheet { padding: 44px 22px 30px 30px; border-radius: 4px 12px 12px 4px; }
+      .sheet::before { width: 22px; }
+      .sheet::after { left: 22px; }
+      .ribbon { right: 24px; width: 22px; height: 68px; }
+      .entry { grid-template-columns: 1fr; row-gap: 8px; }
+      .tag { margin-top: 0; }
+      .lead { font-size: 17px; }
+      .contents .when { font-size: 12.5px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="book">
+    <div class="sheet">
+      <div class="ribbon" aria-hidden="true"></div>
+
+      <header class="title-page">
+        <p class="eyebrow">Next Read</p>
+        <h1>What's new</h1>
+        <p class="tagline">A running log of what we've been writing into the app, newest page first. Come back often, there is always something new to try.</p>
+        <div class="actions">
+          <a class="btn primary" href="./">Open Next Read</a>
+          <a class="btn" href="https://github.com/robinwibom/bookclub">See the source</a>
+        </div>
+      </header>
+
+      <div class="fleuron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1l3.1 7.6 8.2.7-6.2 5.4 1.9 8L12 18.4 5 22.7l1.9-8L.7 9.3l8.2-.7z"/></svg></div>
+
+      <nav class="contents" aria-labelledby="contents-title">
+        <h2 id="contents-title">Contents</h2>
+        <ol>
+          <li><a href="#ch-3"><span class="num">III</span><span class="title">Shared notes and wider shelves</span><span class="dots"></span><span class="when">15 Dec</span></a></li>
+          <li><a href="#ch-2"><span class="num">II</span><span class="title">Your own shelf</span><span class="dots"></span><span class="when">14 Dec</span></a></li>
+          <li><a href="#ch-1"><span class="num">I</span><span class="title">Meetings find their feet</span><span class="dots"></span><span class="when">13 Dec</span></a></li>
+          <li><a href="#prologue"><span class="num">&#9733;</span><span class="title">Prologue: what Next Read is</span><span class="dots"></span><span class="when">The basics</span></a></li>
+        </ol>
+      </nav>
+
+      <div class="fleuron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1l3.1 7.6 8.2.7-6.2 5.4 1.9 8L12 18.4 5 22.7l1.9-8L.7 9.3l8.2-.7z"/></svg></div>
+
+      <!-- Chapter III -->
+      <article class="chapter" id="ch-3" aria-labelledby="ch-3-title">
+        <div class="chapter-head">
+          <div class="kicker"><span>Chapter III</span><span class="latest">Latest</span></div>
+          <h2 class="title" id="ch-3-title">Shared notes and wider shelves</h2>
+          <div class="date"><time datetime="2026-12-15">Tuesday 15 December 2026</time></div>
+        </div>
+        <p class="lead">The biggest update yet. Clubs get settings of their own and can be found by name, people get profile pages, and a meeting gets a wall for reactions. Books are quicker to save for later, and calendars now keep up when a meeting moves.</p>
+
+        <h3 class="group">Clubs and people</h3>
+        <ul class="entries">
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Club settings</h3>
+              <p>Organisers choose how their club works: how many books each person can suggest (one to three), whether to show who suggested what, whether everyone can see each other’s picks, and whether the club ranks a top three or a top five. You can also write a short About the club.</p>
+              <div class="try"><b>Try it</b>Open Club settings from a club you organise.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Find a club</h3>
+              <p>Make a club public and people can find it by name, read its About and join. Private clubs never show up. It sits in Start or join, and in Join with a code.</p>
+              <div class="try"><b>Try it</b>Open Start or join and choose Find a club.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Profile pages</h3>
+              <p>Tap a name in Members to see their profile: photo, when they joined, a short About line, up to three favourite books with a few words on why, and links to Hardcover and Goodreads. Add your own on your Profile. Your username, PIN and reading stats stay private.</p>
+              <div class="try"><b>Try it</b>Open Profile and add an About line and your three favourites.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>A Read list, next to your TBR</h3>
+              <p>Keep a list of books you have already read. Add them by search, a pasted link, or from what your clubs have finished. When a club suggests a book on your list, it is marked “You’ve read it” for you. Other members can see your list on your profile.</p>
+              <div class="try"><b>Try it</b>Open the Read row under To be read on Your clubs.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag better">Better</span>
+            <div>
+              <h3>The person who started a club is protected</h3>
+              <p>Nobody can remove them or change their role. They’re marked Founder in Members, and they can still leave whenever they like.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag better">Better</span>
+            <div>
+              <h3>Delete account tucked away</h3>
+              <p>It now lives in a ⋯ menu at the top of Profile, so it’s much harder to tap by accident.</p>
+            </div>
+          </li>
+        </ul>
+
+        <h3 class="group">Books and suggestions</h3>
+        <ul class="entries">
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Swipe a suggestion to save it</h3>
+              <p>Swipe a suggestion to the right and it goes on your TBR, with an Undo if you slip. Press and hold for a menu: add to your TBR, add to your top 3, open details or view it on Hardcover.</p>
+              <div class="try"><b>Try it</b>Swipe a suggestion card to the right on your phone, then try holding one.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Top candidates is a tab</h3>
+              <p>Suggestions and Top candidates now sit side by side as tabs, so the club’s ranking is one tap away instead of hidden in the menu.</p>
+              <div class="try"><b>Try it</b>Open a club that has suggestions and tap Top candidates.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Every book opens its book card</h3>
+              <p>Tap any book, on your TBR, in search results, in your top 3 or in your top rated, to see its card and add it to your TBR. Long titles now shrink to fit instead of being cut off.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Past suggestions and pitch notes</h3>
+              <p>When a book is started, the other suggestions wait in a Past suggestions list, and anyone can bring one back. You can add a short pitch to your suggestion, and “Yes, this is the one” now suggests the book straight away.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Series, genres and cover choice</h3>
+              <p>See “Book 2 of 10” and the series name, and the book’s main genres. Tap the cover in the book form to swipe between covers and choose the one you like. A book with no cover gets a few drawn ones to pick from.</p>
+            </div>
+          </li>
+        </ul>
+
+        <h3 class="group">Meetings</h3>
+        <ul class="entries">
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Reactions board</h3>
+              <p>Each stretch of the book gets a wall of short notes for the pages that lead up to a meeting. Mark a note as a spoiler and it stays blurred until someone taps it. Swipe between meetings to read older boards.</p>
+              <div class="try"><b>Try it</b>Open a meeting and leave a note about the pages you just read.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Subscribe to all your meetings</h3>
+              <p>Put every meeting from every club into your calendar app, and when a meeting moves, the calendar follows. Apple Calendar is one tap, Google Calendar and Outlook take a pasted link.</p>
+              <div class="try"><b>Try it</b>Add a meeting to your calendar and look for the Subscribe prompt.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag better">Better</span>
+            <div>
+              <h3>“Can you come?” gets calmer</h3>
+              <p>Going is now on the right, where your thumb is. The counts stay hidden until you have answered, then your answer folds into “You’re going” with a row of faces.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Several tasks per meeting, and Finish book</h3>
+              <p>A meeting can have a quote and several tasks, each for one person or for everyone. A Finish book switch fills in the last page for you. Finishing a book with meetings still planned asks if you want to cancel them.</p>
+            </div>
+          </li>
+        </ul>
+
+        <h3 class="group">How it feels</h3>
+        <ul class="entries">
+          <li class="entry">
+            <span class="tag better">Better</span>
+            <div>
+              <h3>A smoother banner stretch</h3>
+              <p>Pulling the club banner down now starts and settles without any snap, whether you use a finger, a trackpad or a mouse wheel.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag fixed">Fixed</span>
+            <div>
+              <h3>No more blue ring on iPhone drawers</h3>
+              <p>The top of a drawer no longer looks selected the moment it opens.</p>
+            </div>
+          </li>
+        </ul>
+
+      </article>
+
+      <div class="fleuron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1l3.1 7.6 8.2.7-6.2 5.4 1.9 8L12 18.4 5 22.7l1.9-8L.7 9.3l8.2-.7z"/></svg></div>
+
+      <!-- Chapter II -->
+      <article class="chapter" id="ch-2" aria-labelledby="ch-2-title">
+        <div class="chapter-head">
+          <div class="kicker"><span>Chapter II</span></div>
+          <h2 class="title" id="ch-2-title">Your own shelf</h2>
+          <div class="date"><time datetime="2026-12-14">Monday 14 December 2026</time></div>
+        </div>
+        <p class="lead">Next Read got a little more personal. You now have a private list of books for someday, a page of your own reading numbers, and gentler help when you're suggesting a book.</p>
+
+        <h3 class="group">Your books</h3>
+        <ul class="entries">
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>A personal To be read list</h3>
+              <p>Keep a private list of books you'd like to read some day. Add a book by searching for it, pasting a Goodreads or Hardcover link, or picking one from what your clubs are suggesting. Only you can see it.</p>
+              <div class="try"><b>Try it</b>Open the To be read row on Your clubs and add your first book.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Your reading, on your Profile</h3>
+              <p>See books read, pages read, your average stars, how many of your suggestions your clubs went on to read, and your top rated book. In more than one club? You'll get a count for each. The numbers are only shown to you.</p>
+              <div class="try"><b>Try it</b>Open Profile and look for Your reading under your photo.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Every book links to Hardcover</h3>
+              <p>Each suggestion now has a link to its page on Hardcover, so you can read reviews and see more about a book before you vote.</p>
+            </div>
+          </li>
+        </ul>
+
+        <h3 class="group">Suggesting a book</h3>
+        <ul class="entries">
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>"Already suggested" while you type</h3>
+              <p>If someone in the club has already put forward the book you're typing, Next Read tells you straight away, before you've filled in anything else.</p>
+              <div class="try"><b>Try it</b>Start typing the title of a book your club has already suggested.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>One open suggestion each</h3>
+              <p>Everyone can have one book in the club's suggestions at a time, which keeps the list short and fair. Once your book is read, started or removed, you can suggest another. The same book can't be suggested twice.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag fixed">Fixed</span>
+            <div>
+              <h3>The book picker no longer wobbles sideways</h3>
+              <p>The list of search results used to slide left and right under your thumb. It now stays put.</p>
+            </div>
+          </li>
+        </ul>
+
+        <h3 class="group">Starting a club</h3>
+        <ul class="entries">
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>A photo for your club's badge and banner</h3>
+              <p>Give a new club its own photos right from the start, instead of coming back to add them afterwards.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag better">Better</span>
+            <div>
+              <h3>"Start" a club, not "Create" one</h3>
+              <p>The buttons and headings now say Start, which feels more like what you're doing: beginning something with your friends.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag better">Better</span>
+            <div>
+              <h3>Sheets on your phone follow your finger anywhere</h3>
+              <p>Drag a sheet down from any spot to close it, and the page behind it stays still instead of scrolling along.</p>
+              <div class="try"><b>Try it</b>Open any sheet on your phone and drag it down from the middle.</div>
+            </div>
+          </li>
+        </ul>
+      </article>
+
+      <div class="fleuron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1l3.1 7.6 8.2.7-6.2 5.4 1.9 8L12 18.4 5 22.7l1.9-8L.7 9.3l8.2-.7z"/></svg></div>
+
+      <!-- Chapter I -->
+      <article class="chapter" id="ch-1" aria-labelledby="ch-1-title">
+        <div class="chapter-head">
+          <div class="kicker"><span>Chapter I</span></div>
+          <h2 class="title" id="ch-1-title">Meetings find their feet</h2>
+          <div class="date"><time datetime="2026-12-13">Sunday 13 December 2026</time></div>
+        </div>
+        <p class="lead">A big day for meetings. Your club can plan them, repeat them, put them in a calendar and say who's coming. The book being read got a screen of its own, and starting a club became easier.</p>
+
+        <h3 class="group">Meetings</h3>
+        <ul class="entries">
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>A screen for each meeting</h3>
+              <p>One calm page per meeting, with a row of date tabs along the top. It shows the day and time, which pages to read and how far into the book that takes you, and what to bring. On the day, a gold Tonight's meeting button opens the evening itself, with the quotes or the task, and who is there.</p>
+              <div class="try"><b>Try it</b>Open the Reading now card on a club's page and tap a meeting.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Repeat a meeting</h3>
+              <p>Plan one meeting, then repeat it weekly, every other week or every four weeks. You see every date and page range before you save. The form also guesses the next meeting for you, on the same weekday and time as the last one.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Add to calendar</h3>
+              <p>Save a meeting, or all the coming ones, to your calendar. It reminds you three days before and one hour before. Add it again after a change and it updates, rather than doubling up.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>"Can you come?"</h3>
+              <p>Tell your club if you're going or can't make it. Everyone sees how many are coming, and on the night, who.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Quotes, kept for the meeting</h3>
+              <p>Bring a favourite line. The club's quotes stay hidden until a moderator shows them at the meeting, and you can always see and edit your own.</p>
+            </div>
+          </li>
+        </ul>
+
+        <h3 class="group">Books</h3>
+        <ul class="entries">
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>A book screen for the book you're reading</h3>
+              <p>A page just for the current book: cover, details, and the way through it. Editing starts straight in the form. A moderator can also move the book back to the suggestions if the club changes its mind.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Hardcover's rating beside your group's</h3>
+              <p>Once you've voted, you can see your club's average next to Hardcover's, clearly labelled. If Hardcover has no match, Open Library fills in.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag better">Better</span>
+            <div>
+              <h3>"Vote 4 stars" says what it does</h3>
+              <p>The button now shows your rating, so you know what you're about to send. The "keep holding" hint only appears if you let go of the finish button too early.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag better">Better</span>
+            <div>
+              <h3>Every book has a page count</h3>
+              <p>Suggesting or editing a book now asks for its pages, which is what lets a meeting show how far into the book you'll get.</p>
+            </div>
+          </li>
+        </ul>
+
+        <h3 class="group">Clubs and people</h3>
+        <ul class="entries">
+          <li class="entry">
+            <span class="tag better">Better</span>
+            <div>
+              <h3>Starting a club takes two steps</h3>
+              <p>First your profile, then the club, with its name asked for right away. Inviting someone is two steps too, and a red outline shows exactly which field needs fixing.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag better">Better</span>
+            <div>
+              <h3>One invite page for everyone</h3>
+              <p>Following an invite signs you in if you already have a username and signs you up if you don't.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>A banner that stretches</h3>
+              <p>Pull the club banner down at the top of the page and it stretches, then settles back. It gives a little more the faster you pull, and it never bounces. The banner is tappable for everyone now, and everyone can see who the members are.</p>
+              <div class="try"><b>Try it</b>Open a club, scroll to the top and pull down.</div>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Leave a club, or delete your account</h3>
+              <p>You're in control of your data: leave a club whenever you like, or remove your account and everything with it.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag new">New</span>
+            <div>
+              <h3>Club limits and reporting</h3>
+              <p>Clubs have sensible limits, and there's a way to report one that shouldn't be there.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag better">Better</span>
+            <div>
+              <h3>Your colour is a thin outline around your photo</h3>
+              <p>With a photo, your colour frames it rather than tinting it. Prefer no colour at all? There's a choice for that.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag better">Better</span>
+            <div>
+              <h3>The first screen says what Next Read is</h3>
+              <p>New here? You now get a line telling you what the app is for, before you're asked to do anything.</p>
+            </div>
+          </li>
+        </ul>
+
+        <h3 class="group">How it feels</h3>
+        <ul class="entries">
+          <li class="entry">
+            <span class="tag better">Better</span>
+            <div>
+              <h3>Screens open and close as one motion</h3>
+              <p>The book and meeting screens grow out of the card you tapped and shrink back into it. Covers lost the thin rim around them.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag better">Better</span>
+            <div>
+              <h3>It feels more like a real phone app</h3>
+              <p>No grey flash when you tap, taps register at once, buttons don't get selected when you hold them, and the page fits your screen properly.</p>
+            </div>
+          </li>
+          <li class="entry">
+            <span class="tag fixed">Fixed</span>
+            <div>
+              <h3>Sheets close cleanly</h3>
+              <p>The dark backdrop no longer blinks back in as a sheet closes, and closing the Top 3 sheet doesn't redraw the page behind it.</p>
+            </div>
+          </li>
+        </ul>
+      </article>
+
+      <div class="fleuron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1l3.1 7.6 8.2.7-6.2 5.4 1.9 8L12 18.4 5 22.7l1.9-8L.7 9.3l8.2-.7z"/></svg></div>
+
+      <!-- Prologue -->
+      <section class="chapter" id="prologue" aria-labelledby="prologue-title">
+        <div class="chapter-head">
+          <div class="kicker">Before page one</div>
+          <h2 class="title" id="prologue-title">Prologue: what Next Read is</h2>
+        </div>
+        <p class="lead">Next Read helps a book club decide what to read next. Anyone can suggest a book, everyone ranks their top three, and the most popular picks rise to the top. Once a book is chosen, it helps you split it into meetings, each with a date and how far to read. Belong to more than one club? Keep them all in one place, each with its own name and look.</p>
+      </section>
+
+      <div class="fleuron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 1l3.1 7.6 8.2.7-6.2 5.4 1.9 8L12 18.4 5 22.7l1.9-8L.7 9.3l8.2-.7z"/></svg></div>
+
+      <footer class="colophon">
+        <p class="end">To be continued.</p>
+        <p>Set in Fraunces and Inter. This page is updated as new things reach the app.</p>
+        <p><a href="./">Open Next Read</a> · <a href="https://github.com/robinwibom/bookclub">GitHub</a></p>
+      </footer>
+    </div>
+  </main>
+</body>
+</html>
