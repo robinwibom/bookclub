@@ -3629,3 +3629,34 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .vote-title em { font-style: normal; color: var(--star); }
 .vote-foot { min-height: 1.45em; margin: 16px 0 4px; font-size: 14px; color: var(--ink-2); text-align: center; }
 @media (prefers-reduced-motion: reduce) { .vote-rank { transition: opacity 160ms ease; transform: none; } }
+
+/* ---------- press-feedback: every tappable surface answers a press ---------- */
+/* One recipe: sink a little on press (fast, ease-out), settle back on release. Cards sink
+   less than small controls because the same percentage moves more pixels. Hover is untouched. */
+:root { --press-scale: 0.97; --press-scale-card: 0.975; --press-ms: 140ms; }
+/* Cards, banners, covers: sink and lose their shadow, so the press reads under the finger. */
+.club-tile:active, .invite-tile:active { transform: scale(var(--press-scale-card)); box-shadow: 0 1px 2px rgb(40 30 20 / 0.1); transition-duration: var(--press-ms), var(--press-ms); }
+.book:has(.card-open:active) { transform: scale(var(--press-scale-card)); transition-duration: var(--press-ms); }
+.read-tile:has(.card-open:active) .cover-shelf { transform: scale(var(--press-scale)); transition-duration: var(--press-ms); }
+.fav-hit:active, button.fav-card:active { transform: scale(var(--press-scale-card)); }
+/* Small controls that had no press at all. */
+.board-tab, .pick, .more-toggle, .club-menu-btn, .mt-tab-add, .tbr-pick-btn, .toast-action, .sub-go, .sub-reset, .sheet-bring, .rate-vote, .rate-update, .fb-send, .hello-signin, .pri, .trio-label {
+  transition-property: transform, color, background-color, border-color, opacity, box-shadow;
+  transition-duration: var(--press-ms); transition-timing-function: var(--ease-out);
+}
+.board-tab:active, .pick:active, .more-toggle:active, .club-menu-btn:active, .mt-tab-add:active, .tbr-pick-btn:active, .toast-action:active, .sub-go:active, .sub-reset:active, .sheet-bring:active, .rate-vote:active, .rate-update:active, .fb-send:active, .hello-signin:active, .pri:active { transform: scale(var(--press-scale)); }
+/* Text-only links just dim. */
+.read-more:active, .link-edit:active, .link-field:active, .link-underlined:active, .manual-entry:active, .rate-remove:active, .meet-remove:active, .sheet-remove:active, .sheet-remove-past:active, .trim-remove:active, .rx-edit-btn:active, .rx-more:active, .se-lnk:active, .quiet:active { opacity: 0.6; }
+/* Rows and menu items already tint on press; give them the same quick release. */
+.row-open, .sheet-menu-item, .press-item, .club-person { transition-duration: var(--press-ms); }
+/* Taps fire at once and show no grey flash on anything tappable, drawn or not. */
+.club-tile, .invite-tile, .card-open, .row-open, .read-tile, .fav-hit, .fav-cover, .board-tab, .sheet-menu-item, .press-item, .pick, [role="tab"], [role="menuitem"], summary {
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+/* Cards that take a long press or a vertical pan keep their own touch-action. */
+.board > .book:not(.skeleton), .read-tile, .fav-cover { touch-action: pan-y; }
+@media (prefers-reduced-motion: reduce) {
+  .club-tile:active, .invite-tile:active, .book:has(.card-open:active), .fav-hit:active, button.fav-card:active,
+  .board-tab:active, .pick:active, .more-toggle:active, .club-menu-btn:active, .mt-tab-add:active, .tbr-pick-btn:active, .toast-action:active, .sub-go:active, .sub-reset:active, .sheet-bring:active, .rate-vote:active, .rate-update:active, .fb-send:active, .hello-signin:active, .pri:active { transform: none; opacity: 0.7; }
+  .read-tile:has(.card-open:active) .cover-shelf { transform: none; opacity: 0.8; }
+}
