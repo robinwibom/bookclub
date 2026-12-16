@@ -3629,3 +3629,21 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .vote-title em { font-style: normal; color: var(--star); }
 .vote-foot { min-height: 1.45em; margin: 16px 0 4px; font-size: 14px; color: var(--ink-2); text-align: center; }
 @media (prefers-reduced-motion: reduce) { .vote-rank { transition: opacity 160ms ease; transform: none; } }
+
+/* ---------- dark-polish: Midnight, quieter and clearer ----------
+   Variables first. ink-3 was 3.8:1 on the page and 3.4:1 on cards, so voter names, labels and
+   empty slots were hard to read; lines were 1.25:1 and cards, covers and dashed edges melted away. */
+[data-theme="midnight"] {
+  --ink-3: #8f8c85;
+  --line: #363b48;
+  --star: #e2b250;
+  --focus: #9cc4f5;
+  --shadow-cover: 0 0 0 1px rgb(255 255 255 / 0.09), 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 18px rgb(0 0 0 / 0.35);
+  color-scheme: dark;
+}
+/* A faint edge keeps covers and photos from reading as flat patches on dark. */
+[data-theme="midnight"] img { outline: 1px solid rgb(255 255 255 / 0.08); outline-offset: -1px; }
+[data-theme="midnight"] :focus-visible { outline-color: var(--focus); }
+[data-theme="midnight"] .board-tab:focus-visible { outline-color: var(--focus); }
+[data-theme="midnight"] .voter.uncounted { color: var(--ink-2); border-color: color-mix(in srgb, var(--ink-3) 60%, transparent); }
+[data-theme="midnight"] .voter.uncounted .voter-pos { color: var(--ink); }
