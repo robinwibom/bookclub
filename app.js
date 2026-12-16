@@ -4008,7 +4008,10 @@ async function toggleMark(bookId, has) {
     state.marks = before;
     render();
     toast("Couldn't save that. Try again.");
+    return;
   }
+  // The database also adds the book to your Read list (or takes it off again), so the profile follows.
+  if (state.account) loadReadList();
 }
 
 /* ---------- ratings ---------- */
