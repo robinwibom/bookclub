@@ -9047,7 +9047,7 @@ function syncForm() {
   const errorSpan = $("f-title-error");
   errorSpan.textContent = "Keep it under 200 characters.";
   errorSpan.hidden = !tooLong;
-  $("save-form").disabled = !canSubmit();
+  $("save-form").disabled = !canSuggest();
   // A drawn cover shows the title as it is typed.
   if (form.coverStyle && !form.cover) showCover($("cover-status").textContent);
   else showCoverChoices();
@@ -9075,6 +9075,15 @@ function canSubmit() {
   if (bad || missing) return false;
   if (state.editingId) return true;
   return !!form.pickedBy || form.detailsOpen;
+}
+
+// While the search offers a book, pressing Suggest is a yes to it: Suggest never sits dead
+// next to a cover that's waiting for an answer.
+const matchOffered = () => !!form.match && !form.coverFromLink && !form.pickedBy && !state.editingId;
+function canSuggest() {
+  if (canSubmit()) return true;
+  const title = form.title.value.trim();
+  return matchOffered() && !!title && title.length <= 200 && !isLinkText(title) && !form.linking;
 }
 
 // The line under the field: what a pasted link is doing, or a quiet hint while it's empty.
@@ -9482,6 +9491,7 @@ function showMatch() {
   const yes = $("cover-match-yes");
   yes.disabled = false;
   yes.textContent = "Yes, use it";
+  $("save-form").disabled = !canSuggest();
 }
 
 function clearFilled() {
@@ -9528,7 +9538,7 @@ async function workDescription(key) {
   }
 }
 
-async function useMatch() {
+async function useMatch(thenSuggest = false) {
   const m = form.match;
   if (!m) return;
   const yes = $("cover-match-yes");
@@ -9555,7 +9565,7 @@ async function useMatch() {
   showCover(m.author ? `by ${m.author}` : "");
   syncForm();
   loadExtras();
-  if (state.editingId) return;
+  if (state.editingId || thenSuggest) return;
   // A yes fills the book in but doesn't suggest it yet: the pitch comes next, and Suggest saves with
   // or without one. A missing page count opens the details on the Pages field first.
   if (!canSubmit() && parsePages().missing) {
@@ -9791,7 +9801,19 @@ async function findExistingBook(title, author) {
 async function saveForm(event) {
   event.preventDefault();
   // Enter before there's a book to suggest does nothing.
-  if (!canSubmit()) return;
+  if (!canSuggest()) return;
+  // Suggest with a match on offer says yes to it first. A match with no page count stops there,
+  // with the details open on Pages.
+  if (!canSubmit()) {
+    const btn = $("save-form");
+    btn.disabled = true;
+    await useMatch(true);
+    if (!canSubmit()) {
+      btn.disabled = !canSuggest();
+      if (parsePages().missing) { setDetails(true); form.pages.focus({ preventScroll: true }); }
+      return;
+    }
+  }
   const title = form.title.value.trim();
   const link = form.linkUrl || "";
   let ok = true;
@@ -9912,7 +9934,7 @@ $("hc-lookup").addEventListener("click", async () => {
   toast(message);
 });
 $("book-form").addEventListener("submit", saveForm);
-$("cover-match-yes").addEventListener("click", useMatch);
+$("cover-match-yes").addEventListener("click", () => useMatch());
 $("manual-entry").addEventListener("click", () => {
   setDetails(true);
   // Opening the details is for typing in what the search didn't find.
