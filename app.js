@@ -5503,6 +5503,8 @@ function clubTile(c) {
   return el("button", { class: "club-tile", type: "button", "data-key": `club-${c.slug}`,
     style: `--club: ${clubColour(c)}`, onclick: () => enterClub(c) },
     bannerArt(c, 64),
+    // The book being read, for wide screens (phones don't show it).
+    c.reading?.title ? el("span", { class: "club-tile-book", "aria-hidden": "true" }, coverNode(c.reading.cover_url, c.reading.title, "cover club-tile-cover", `home-${c.id}`, c.reading)) : null,
     el("span", { class: "club-tile-text" },
       clubBadge(c, 44, "club-badge ringed"),
       el("span", { class: "club-tile-words" },
@@ -5530,6 +5532,8 @@ function welcomeHello() {
   return hello;
 }
 
+const wideHome = matchMedia("(min-width: 900px)");
+wideHome.addEventListener("change", () => { if (!state.club && !homeEl.hidden) renderHome(); });
 function renderHome() {
   const signedIn = !!state.account;
   byId("home-title").textContent = signedIn ? "Your clubs" : CONFIG.siteName;
@@ -5537,14 +5541,16 @@ function renderHome() {
   byId("account-btn").hidden = !signedIn;
   if (signedIn) paintAccount();
   const focusKey = document.activeElement?.dataset?.key;
-  const items = state.clubs.map(clubTile);
+  let items = state.clubs.map(clubTile);
   if (signedIn) {
     if (!iconVote) loadIconVote();
-    items.push(iconVoteTile());
-    items.push(tbrTile());
-    items.push(readListTile());
-    items.push(el("button", { class: "club-cta", type: "button", "data-key": "club-start", onclick: openStart },
-      svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Start or join a club" })));
+    const vote = iconVoteTile(), tbr = tbrTile(), read = readListTile();
+    const start = el("button", { class: "club-cta", type: "button", "data-key": "club-start", onclick: openStart },
+      svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Start or join a club" }));
+    // Wide screens: the clubs and Start or join as one block, your shelves in a column beside it.
+    // Phones keep the one plain list.
+    if (wideHome.matches) items = [el("div", { class: "home-clubs" }, ...items, start), el("div", { class: "home-shelf" }, tbr, read, vote)];
+    else items.push(vote, tbr, read, start);
     loadNews();
     items.push(el("div", { class: "home-foot" },
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "home-feedback", onclick: (e) => openFeedback(e.currentTarget, "start page") }, "Send feedback"),

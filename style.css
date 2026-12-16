@@ -3629,3 +3629,43 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .vote-title em { font-style: normal; color: var(--star); }
 .vote-foot { min-height: 1.45em; margin: 16px 0 4px; font-size: 14px; color: var(--ink-2); text-align: center; }
 @media (prefers-reduced-motion: reduce) { .vote-rank { transition: opacity 160ms ease; transform: none; } }
+
+/* start-desktop: Your clubs on wide screens. Clubs and Start or join on the left, your shelves in a column
+   on the right, the footer links on the page edge. Phones don't get any of this. */
+.club-tile-book { display: none; }
+@media (min-width: 900px) {
+  .home { padding-bottom: 72px; }
+  .home-top, .club-list-home { padding-left: 32px; padding-right: 32px; }
+  .club-list-home { grid-template-columns: minmax(0, 1fr) 300px; column-gap: 40px; row-gap: 28px; align-items: start; }
+  .home-clubs { display: grid; gap: 20px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+  .home-shelf { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 24px; }
+  .home-foot { grid-column: 1 / -1; justify-content: flex-start; margin-top: 0; padding-top: 14px; border-top: 1px solid var(--line); gap: 8px; }
+  .home-foot .btn:first-child { margin-left: -14px; }
+
+  .home-clubs .club-tile { height: 200px; transition: transform 380ms cubic-bezier(0.33, 0, 0.2, 1), box-shadow 380ms cubic-bezier(0.33, 0, 0.2, 1); }
+  .home-clubs .club-tile.has-about { height: auto; min-height: 200px; }
+  .club-tile-book { display: block; position: absolute; right: 18px; top: 18px; z-index: 1; transition: transform 380ms cubic-bezier(0.33, 0, 0.2, 1); }
+  .club-tile-cover { width: 66px; aspect-ratio: 2 / 3; height: auto; border-radius: 4px; overflow: hidden; box-shadow: 0 2px 4px rgb(0 0 0 / 0.3), 0 8px 20px rgb(0 0 0 / 0.35); }
+  .club-tile-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .home-clubs .club-tile:not(.has-about) .club-tile-text { left: 18px; right: 18px; bottom: 16px; flex-direction: column; align-items: flex-start; gap: 12px; }
+  .home-clubs .club-tile:not(.has-about) .club-tile-words { width: 100%; flex: none; }
+  .home-clubs .club-tile-name { font-size: 23px; }
+  .home-clubs .club-tile-sub { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin-top: 3px; }
+  .home-clubs .club-tile .card-chev { display: none; }
+  .home-clubs .club-tile .banner-scrim { background: linear-gradient(rgb(0 0 0 / 0.05) 30%, rgb(0 0 0 / 0.6)); }
+
+  .home-clubs .club-cta { height: 200px; flex-direction: column; gap: 10px; border-radius: 16px; color: var(--ink-2); transition: transform 380ms cubic-bezier(0.33, 0, 0.2, 1), border-color 200ms ease, background-color 200ms ease, color 200ms ease; }
+  .home-shelf .tbr-row, .home-shelf .vote-row { min-height: 60px; }
+
+  .club-tile:active, .club-cta:active { transition-duration: 120ms; }
+}
+@media (min-width: 900px) and (hover: hover) and (pointer: fine) {
+  .home-clubs .club-tile:hover { transform: translateY(-4px); box-shadow: 0 3px 8px rgb(var(--shadow-rgb) / 0.1), 0 18px 36px rgb(var(--shadow-rgb) / 0.22); }
+  .home-clubs .club-tile:hover .club-tile-book { transform: translateY(-3px); }
+  .home-clubs .club-tile:active { transform: translateY(-1px) scale(0.985); }
+  .home-clubs .club-cta:hover { transform: translateY(-2px); background: var(--surface); color: var(--ink); }
+}
+@media (min-width: 900px) and (prefers-reduced-motion: reduce) {
+  .home-clubs .club-tile, .club-tile-book, .home-clubs .club-cta { transition-duration: 1ms; }
+  .home-clubs .club-tile:hover, .home-clubs .club-tile:hover .club-tile-book, .home-clubs .club-cta:hover { transform: none; }
+}
