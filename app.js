@@ -790,16 +790,21 @@ function genreTags(book, cls = "genres") {
 }
 
 // Books suggested before series and genres existed get them the first time they are opened:
-// the book-extras Edge Function asks Hardcover once and saves the answer on the book.
+// the book-extras Edge Function asks Hardcover once and saves the answer on the book. A book with no
+// Hardcover page yet also gets that link, so it opens with "View on Hardcover" like the others.
 const factsAsked = new Set();
 async function ensureFacts(book) {
-  if (!book || !factsReady || book.facts_at || !state.canWrite || factsAsked.has(book.id)) return;
+  if (!book || !factsReady || (book.facts_at && book.hc_url) || !state.canWrite || factsAsked.has(book.id)) return;
   factsAsked.add(book.id);
   const { data } = await db.functions.invoke("book-extras", { body: { book_id: book.id } });
   if (!data?.ok) return;
   const mine = state.books.find((b) => b.id === book.id);
   if (!mine) return;
-  mine.facts_at = new Date().toISOString();
+  if (data.done) return;
+  mine.facts_at ||= new Date().toISOString();
+  if (data.hc_url) mine.hc_url = data.hc_url;
+  if (data.description) mine.description = data.description;
+  if (data.pages != null) mine.pages = data.pages;
   if (data.series) Object.assign(mine, { series_name: data.series.name, series_position: data.series.position, series_books: data.series.books });
   if (data.genres?.length) mine.genres = data.genres;
   render();
