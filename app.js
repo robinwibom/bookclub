@@ -8966,7 +8966,7 @@ const form = {
   searchedTitle: null,
   // The Goodreads or Hardcover page the book was imported from, saved on the book.
   linkUrl: null,
-  // How the book was picked: "match" (Yes, use it), "link" (imported), or not yet.
+  // How the book was picked: "match" (Suggest or Enter on an offered book), "link" (imported), or not yet.
   pickedBy: null,
   detailsOpen: false,
   // The Hardcover page a pasted link led to, saved on the book.
@@ -9077,7 +9077,7 @@ function canSubmit() {
   return !!form.pickedBy || form.detailsOpen;
 }
 
-// While the search offers a book, pressing Suggest is a yes to it: Suggest never sits dead
+// While the search offers a book, pressing Suggest takes it: Suggest never sits dead
 // next to a cover that's waiting for an answer.
 const matchOffered = () => !!form.match && !form.coverFromLink && !form.pickedBy && !state.editingId;
 function canSuggest() {
@@ -9478,7 +9478,7 @@ function showCover(status, searching = false, instant = false) {
   refreshStatus();
 }
 
-// Offer the match: its cover and author tell books apart, and a yes picks it.
+// Offer the match: its cover and author tell books apart, and Suggest takes it.
 function showMatch() {
   const m = form.match;
   // Saying yes is how a typed title becomes a picked book, so any match is offered.
@@ -9488,9 +9488,6 @@ function showMatch() {
   if (!useful) return;
   // The title was just typed: the cover and author are what tell books apart.
   $("cover-match-info").textContent = m.author ? `by ${m.author}` : "";
-  const yes = $("cover-match-yes");
-  yes.disabled = false;
-  yes.textContent = "Yes, use it";
   $("save-form").disabled = !canSuggest();
 }
 
@@ -9541,11 +9538,8 @@ async function workDescription(key) {
 async function useMatch(thenSuggest = false) {
   const m = form.match;
   if (!m) return;
-  const yes = $("cover-match-yes");
-  yes.disabled = true;
-  yes.textContent = "Filling in…";
   resetExtras();
-  // A yes means this book: its own spelling of the title replaces a typo or half a title.
+  // Taking the match means this book: its own spelling of the title replaces a typo or half a title.
   if (m.title) form.title.value = m.title;
   fillField("author", m.author);
   fillField("pages", m.pages ? String(m.pages) : null);
@@ -9802,7 +9796,7 @@ async function saveForm(event) {
   event.preventDefault();
   // Enter before there's a book to suggest does nothing.
   if (!canSuggest()) return;
-  // Suggest with a match on offer says yes to it first. A match with no page count stops there,
+  // Suggest with a match on offer takes it first. A match with no page count stops there,
   // with the details open on Pages.
   if (!canSubmit()) {
     const btn = $("save-form");
@@ -9901,12 +9895,11 @@ async function saveForm(event) {
 }
 
 form.title.addEventListener("input", onTitleInput);
-// Enter says yes to the book the search is offering; with nothing offered it does nothing.
+// Enter suggests like the button does; with nothing to suggest it does nothing.
 form.title.addEventListener("keydown", (e) => {
   if (e.key !== "Enter" || e.isComposing) return;
   e.preventDefault();
-  if (form.match && !form.pickedBy) useMatch();
-  else if (canSubmit()) $("book-form").requestSubmit();
+  if (canSuggest()) $("book-form").requestSubmit();
 });
 form.pages.addEventListener("input", () => { $("f-pages-error").hidden = !parsePages().bad; syncForm(); });
 form.author.addEventListener("input", () => { queueCoverLookup(); syncForm(); });
@@ -9934,7 +9927,6 @@ $("hc-lookup").addEventListener("click", async () => {
   toast(message);
 });
 $("book-form").addEventListener("submit", saveForm);
-$("cover-match-yes").addEventListener("click", () => useMatch());
 $("manual-entry").addEventListener("click", () => {
   setDetails(true);
   // Opening the details is for typing in what the search didn't find.
