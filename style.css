@@ -2733,6 +2733,13 @@ button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .club-cta:active { transform: scale(0.985); }
 @media (hover: hover) and (pointer: fine) { .club-cta:hover { border-color: var(--ink-3); } }
 
+/* The foot of Your clubs: Send feedback and What's new, quiet. */
+.home-foot { display: flex; justify-content: center; align-items: center; gap: 4px; margin-top: 6px; }
+.home-foot .btn { display: inline-flex; align-items: center; gap: 8px; }
+.news-dot { display: inline-block; flex: none; width: 8px; height: 8px; margin-left: 10px; border-radius: 50%; background: var(--star); vertical-align: middle; }
+.news-dot[hidden] { display: none; }
+.home-foot .news-dot { margin-left: 0; }
+
 /* To be read: your list, one row on Your clubs and a page of its own. */
 .tbr-row {
   display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 16px;
