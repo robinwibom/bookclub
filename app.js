@@ -10585,39 +10585,65 @@ function tbrButton(book) {
   return b;
 }
 
-// Take it off the list: two taps, since a list is slow to build. The row closes up behind it.
+// Take it off the list: one tap, and the toast's Undo is the safety net (see listRemove).
 function removeButton(book) {
-  const label = "Remove";
-  const b = mtButton(label, { cls: "quiet tbr-act", key: `tbr-rm-${book.id}` });
-  b.setAttribute("aria-label", `Remove ${book.title} from your list`);
-  let timer = 0;
+  return listRemove(book, { key: `tbr-rm-${book.id}`, get: () => state.tbr, set: (v) => { state.tbr = v; },
+    rpcOut: "remove_from_tbr", rpcIn: "add_to_tbr", ui: () => tbrUi, says: tbrSays, changed: tbrChanged });
+}
+
+// Take a book off a list (TBR or Read): one tap. The row folds away, siblings glide up, and the toast's Undo puts
+// it back where it was. A fold is its own node animation, so removing several in a row never disturbs the others;
+// the list repaints once the last one has finished.
+let listFolding = 0;
+function foldRow(row, open) {
+  if (!row || reduceMotion.matches) return Promise.resolve();
+  const h = row.offsetHeight;
+  const gone = { height: "0px", opacity: 0, paddingTop: "0px", paddingBottom: "0px", borderBottomWidth: "0px" };
+  const here = { height: `${h}px`, opacity: 1 };
+  row.style.overflow = "hidden";
+  const anim = row.animate(open ? [gone, here] : [here, gone],
+    { duration: 380, easing: CALM, fill: open ? "none" : "forwards" });
+  return anim.finished.then(() => { if (open) row.style.overflow = ""; }, () => {});
+}
+
+function listRemove(book, L) {
+  const b = el("button", { class: "tbr-rm", type: "button", "data-key": L.key, "aria-label": `Remove ${book.title} from your list` },
+    svgIcon(PHOTO_ICONS.trash, 16, 1.4));
   b.addEventListener("click", async () => {
-    if (!b.classList.contains("armed")) {
-      b.classList.add("armed");
-      b.firstElementChild.textContent = "Sure?";
-      timer = setTimeout(() => { b.classList.remove("armed"); b.firstElementChild.textContent = label; }, 3000);
-      return;
-    }
-    clearTimeout(timer);
     b.disabled = true;
-    tbrSays("");
-    const { error } = await db.rpc("remove_from_tbr", { p_id: book.id });
+    L.says("");
+    const idx = (L.get() || []).findIndex((x) => x.id === book.id);
+    const row = b.closest(".tbr-item");
+    const wasFocus = row?.contains(document.activeElement) || document.activeElement === document.body;
+    const fold = foldRow(row, false);
+    const { error } = await db.rpc(L.rpcOut, { p_id: book.id });
     if (error) {
+      row?.getAnimations().forEach((a) => a.cancel());
+      if (row) row.style.overflow = "";
       b.disabled = false;
-      b.classList.remove("armed");
-      b.firstElementChild.textContent = label;
-      tbrSays("Couldn't remove it. Try again.", true);
+      L.says("Couldn't remove it. Try again.", true);
       return;
     }
-    const row = b.closest(".tbr-item");
-    if (row && !reduceMotion.matches) {
-      row.style.overflow = "hidden";
-      const h = row.offsetHeight;
-      await row.animate({ height: [`${h}px`, "0px"], opacity: [1, 0], paddingTop: [null, "0px"], paddingBottom: [null, "0px"] },
-        { duration: 220, easing: CALM, fill: "forwards" }).finished.catch(() => {});
-    }
-    state.tbr = (state.tbr || []).filter((x) => x.id !== book.id);
-    tbrChanged();
+    listFolding++;
+    const done = fold.then(() => {
+      const next = row?.nextElementSibling || row?.previousElementSibling;
+      L.set((L.get() || []).filter((x) => x.id !== book.id));
+      row?.remove();
+      if (wasFocus) next?.querySelector(".row-open")?.focus({ preventScroll: true });
+      if (--listFolding === 0) L.changed();
+      else if (L.ui()?.sub) L.ui().sub.textContent = L.get().length ? tbrCount(L.get().length) : "Nothing here yet";
+    });
+    toast(`Removed \u201c${book.title}\u201d`, { label: "Undo", run: async () => {
+      await done;
+      const { data, error: err } = await db.rpc(L.rpcIn, tbrParams(book));
+      if (err || !data) { toast("Couldn't undo that. Try again."); return; }
+      const list = (L.get() || []).filter((x) => x.id !== data);
+      list.splice(Math.min(idx < 0 ? 0 : idx, list.length), 0, { ...book, id: data });
+      L.set(list);
+      L.changed();
+      const back = L.ui()?.list.querySelector(`.tbr-item[data-id="${data}"]`);
+      if (back) foldRow(back, true);
+    } });
   });
   return b;
 }
@@ -11513,41 +11539,10 @@ async function addToReadList(book, btn) {
   // The database has now marked any open book of yours in a club that matches; the club pages read it when opened.
 }
 
-// Take it off the list: two taps, since a list is slow to build. The row closes up behind it.
+// Same for the Read list.
 function readRemoveButton(book) {
-  const label = "Remove";
-  const b = mtButton(label, { cls: "quiet tbr-act", key: `read-rm-${book.id}` });
-  b.setAttribute("aria-label", `Remove ${book.title} from your list`);
-  let timer = 0;
-  b.addEventListener("click", async () => {
-    if (!b.classList.contains("armed")) {
-      b.classList.add("armed");
-      b.firstElementChild.textContent = "Sure?";
-      timer = setTimeout(() => { b.classList.remove("armed"); b.firstElementChild.textContent = label; }, 3000);
-      return;
-    }
-    clearTimeout(timer);
-    b.disabled = true;
-    readSays("");
-    const { error } = await db.rpc("remove_from_read_list", { p_id: book.id });
-    if (error) {
-      b.disabled = false;
-      b.classList.remove("armed");
-      b.firstElementChild.textContent = label;
-      readSays("Couldn't remove it. Try again.", true);
-      return;
-    }
-    const row = b.closest(".tbr-item");
-    if (row && !reduceMotion.matches) {
-      row.style.overflow = "hidden";
-      const h = row.offsetHeight;
-      await row.animate({ height: [`${h}px`, "0px"], opacity: [1, 0], paddingTop: [null, "0px"], paddingBottom: [null, "0px"] },
-        { duration: 220, easing: CALM, fill: "forwards" }).finished.catch(() => {});
-    }
-    state.readList = (state.readList || []).filter((x) => x.id !== book.id);
-    readChanged();
-  });
-  return b;
+  return listRemove(book, { key: `read-rm-${book.id}`, get: () => state.readList, set: (v) => { state.readList = v; },
+    rpcOut: "remove_from_read_list", rpcIn: "add_to_read_list", ui: () => readUi, says: readSays, changed: readChanged });
 }
 
 function paintReadList() {
