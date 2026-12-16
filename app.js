@@ -5261,6 +5261,7 @@ const ICONS = {
   chev: "M6 3.5L10.5 8 6 12.5",
   check: "M3.5 8.5l3 3 6-7",
   plus: "M8 3v10M3 8h10",
+  spark: "M8 2l1.4 3.6L13 7l-3.6 1.4L8 12 6.6 8.4 3 7l3.6-1.4zM12.5 11v3M11 12.5h3",
   link: "M7 9a2.5 2.5 0 003.5 0l2-2A2.5 2.5 0 009 3.5l-.7.7M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l.7-.7",
   person: "M8 7.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM3 13.5c.6-2.4 2.6-4 5-4s4.4 1.6 5 4",
   pin: "M8 14s4.5-4 4.5-7.5a4.5 4.5 0 00-9 0C3.5 10 8 14 8 14zM8 8.5a2 2 0 100-4 2 2 0 000 4z",
@@ -5466,6 +5467,10 @@ function renderHome() {
     items.push(readListTile());
     items.push(el("button", { class: "club-cta", type: "button", "data-key": "club-start", onclick: openStart },
       svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Start or join a club" })));
+    loadNews();
+    items.push(el("div", { class: "home-foot" },
+      el("button", { class: "btn btn-quiet", type: "button", "data-key": "home-feedback", onclick: (e) => openFeedback(e.currentTarget, "start page") }, "Send feedback"),
+      el("button", { class: "btn btn-quiet", type: "button", "data-key": "home-news", onclick: openNews }, "What's new", newsDot())));
   } else {
     // No account on this browser yet: say what this is, then come in with a code, start a club, or sign in.
     items.push(welcomeHello());
@@ -6675,6 +6680,35 @@ function savedFlash(btn) {
 const navRow = (tab, label, icon, onclick) => el("button", { class: "club-nav", type: "button", "data-key": `nav-${tab}`, onclick: onclick || (() => goTo(tab)) },
   el("span", { class: "club-nav-icon" }, svgIcon(icon, 16, 1.5)), el("span", { class: "club-nav-text", text: label }), chevronIcon());
 
+// What's new: the changelog page, opened in its own tab. A small gold dot shows while its newest
+// chapter is one this browser hasn't opened yet. The date comes from the page itself, so nothing
+// here needs updating when a chapter is added.
+const NEWS_KEY = "nextread-news-seen";
+let newsLatest = null;
+let newsAsked = false;
+const newsUnseen = () => { try { return !!newsLatest && localStorage.getItem(NEWS_KEY) !== newsLatest; } catch { return false; } };
+function paintNewsDots() { for (const d of document.querySelectorAll(".news-dot")) d.hidden = !newsUnseen(); }
+function loadNews() {
+  if (newsAsked) return;
+  newsAsked = true;
+  fetch("changelog.html").then((r) => (r.ok ? r.text() : "")).then((t) => {
+    newsLatest = t.match(/<time datetime="(\d{4}-\d{2}-\d{2})"/)?.[1] || null;
+    paintNewsDots();
+  }).catch(() => { /* offline: just no dot */ });
+}
+function openNews() {
+  if (newsLatest) { try { localStorage.setItem(NEWS_KEY, newsLatest); } catch { /* private mode: the dot stays */ } }
+  window.open("changelog.html", "_blank", "noopener");
+  paintNewsDots();
+}
+const newsDot = () => el("i", { class: "news-dot", hidden: !newsUnseen(), "aria-hidden": "true" });
+const newsRow = () => {
+  const row = navRow("news", "What's new", ICONS.spark, openNews);
+  row.querySelector(".club-nav-text").append(newsDot());
+  loadNews();
+  return row;
+};
+
 // Storage files can only be removed through the Storage API, and only while you're still allowed to,
 // so a club that is about to be deleted has its photos cleared first.
 async function removeClubPhotos(id) {
@@ -6807,6 +6841,7 @@ function renderClubMenu() {
       navRow("members", "Invite and members", ICONS.person),
       navRow("subscribe", "Subscribe to all meetings", ICONS.sync, (e) => openSubscribe(e.currentTarget)),
       navRow("feedback", "Send feedback", ICONS.chat, (e) => openFeedback(e.currentTarget, "club menu")),
+      newsRow(),
       ...(isOrganiser() ? [navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
     el("div", { class: "member-field club-name-field" },
       el("label", { class: "member-label", for: "profile-name", text: "Your name here" }),
@@ -6880,7 +6915,8 @@ function renderProfile() {
       pinOpen ? pinMsg : null),
     el("div", { class: "club-navs" },
       navRow("subscribe", "Subscribe to all meetings", ICONS.sync, (e) => openSubscribe(e.currentTarget)),
-      navRow("feedback", "Send feedback", ICONS.chat, (e) => openFeedback(e.currentTarget, "profile"))),
+      navRow("feedback", "Send feedback", ICONS.chat, (e) => openFeedback(e.currentTarget, "profile")),
+      newsRow()),
     state.isAdmin ? el("div", { class: "club-navs" }, navRow("admin", "Admin", ICONS.person)) : null,
     deleteSection(),
     el("div", { class: "club-foot" },
