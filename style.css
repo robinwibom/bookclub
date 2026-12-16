@@ -3505,9 +3505,9 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .se-head h3 { flex: 1; min-width: 0; margin: 0; font-family: var(--serif); font-size: 19px; font-weight: 600; color: var(--m-head); overflow-wrap: anywhere; }
 .se-count { flex: none; font-size: 13px; color: var(--m-ink-3); }
 
-/* A series as a shelf of covers in reading order: tap a cover for the book, the + to put it on your list. */
-.shelf { display: flex; gap: 14px; margin: 4px -20px 0; padding: 6px 20px 10px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; scroll-padding-inline: 20px; }
-.shelf::-webkit-scrollbar { display: none; }
+/* A series as a shelf of covers in reading order. (Not ".shelf": that is the club's Read grid, and a second rule for the same name once turned it into a row of mismatched tiles.) Tap a cover for the book, the + to put it on your list. */
+.series-shelf { display: flex; gap: 14px; margin: 4px -20px 0; padding: 6px 20px 10px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; scroll-padding-inline: 20px; }
+.series-shelf::-webkit-scrollbar { display: none; }
 .shelf-item { flex: none; width: 84px; display: flex; flex-direction: column; gap: 8px; }
 .cw { position: relative; width: 84px; height: 126px; }
 .shelf-cover { display: block; padding: 0; border: 0; background: none; border-radius: 6px; cursor: pointer; transition: transform 160ms var(--ease-out); }
