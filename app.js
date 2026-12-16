@@ -1243,7 +1243,7 @@ function renderSheet() {
   // suggestion, or any for a moderator. Remove is one tap: the Undo toast is the safety net.
   const more = canEdit(book) && book.status !== "past"
     ? moreMenu([
-        { key: "sheet-edit", label: "Edit", onclick: () => { const b = book; sheetMenuOpen = false; closeSheet(); setTimeout(() => openForm(b), reduceMotion.matches ? 0 : 230); } },
+        { key: "sheet-edit", label: "Edit", onclick: () => { const b = book; sheetMenuOpen = false; closeSheet(); const club = state.club; setTimeout(() => { if (state.club === club) openForm(b); }, reduceMotion.matches ? 0 : 230); } },
         { key: "sheet-remove", label: "Remove", danger: true,
           onclick: () => { const b = book; sheetMenuOpen = false; closeSheet(); removeBook(b); } },
       ])
@@ -5736,6 +5736,13 @@ function clearClub() {
   meetMembers = null;
   invited = null;
   for (const s of [sheet, rankSheet, statsSheet, clubSheet]) if (s.open) s.close();
+  // The book and meeting screens belong to the club too, and so does an open form: leave and come
+  // back (back, then forward) and the club starts from its list, not from a half-finished edit.
+  if (bookEl.open) hideBookScreen(false);
+  if (meetingEl.open) hideMeeting(false);
+  state.formOpen = false;
+  state.editingId = null;
+  state.armedDelete = null;
   if (trimEl.open) { trimAutoClosed = true; trimEl.close(); }
 }
 
