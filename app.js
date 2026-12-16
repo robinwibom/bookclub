@@ -967,8 +967,25 @@ function keepFieldInView(delay = 0) {
   clearTimeout(kbScrollTimer);
   kbScrollTimer = setTimeout(() => {
     const field = syncKeyboard();
-    if (field) field.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    if (field) liftField(field);
   }, delay);
+}
+// Glides the field, with its label, to just under the top of what the keyboard leaves visible,
+// so the keys never cover what is being typed or what comes next. Whatever scrolls (the page,
+// a sheet, a full screen) is scrolled; the CSS below adds the room it needs to get that far.
+function liftField(field) {
+  const group = field.closest("label, .fb-note-wrap, .form-card") || field;
+  let sc = field.parentElement;
+  while (sc && sc !== document.body && sc !== kbRoot) {
+    const o = getComputedStyle(sc).overflowY;
+    if ((o === "auto" || o === "scroll") && sc.scrollHeight > sc.clientHeight + 1) break;
+    sc = sc.parentElement;
+  }
+  const page = !sc || sc === document.body || sc === kbRoot;
+  const top = page ? (kbView?.offsetTop || 0) + 84 : sc.getBoundingClientRect().top + 14;
+  const delta = group.getBoundingClientRect().top - top;
+  if (Math.abs(delta) < 4) return;
+  (page ? window : sc).scrollBy({ top: delta, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
 }
 if (kbView) {
   kbView.addEventListener("resize", () => keepFieldInView(0));
