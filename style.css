@@ -783,7 +783,7 @@ main { overflow-x: clip; } /* a card pulled to the right is never a sideways scr
 .press-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 @media (hover: hover) and (pointer: fine) { .press-item:not(.off):hover { background: var(--line); } }
 @media (prefers-reduced-motion: reduce) {
-  .board > .book.pressing, .board > .book.held, .fav-cover.pressing, .fav-cover.held, .hold-cover.pressing, .hold-cover.held { transition: none; }
+  .board > .book.pressing, .board > .book.held, .fav-cover.pressing, .fav-cover.held, .hold-cover.pressing, .hold-cover.held, .book-reading.pressing, .book-reading.held, .read-tile.pressing, .read-tile.held { transition: none; }
   .book.armed .swipe-mark { animation: none; }
   .press-menu, .press-scrim { animation: press-scrim-in 150ms ease; }
 }
@@ -1844,6 +1844,14 @@ html.theme-fade::view-transition-new(root) {
 .hold-cover.pressing { transform: scale(0.96); transition: transform 320ms var(--ease-out); }
 .hold-cover.held { position: relative; z-index: 20; transform: scale(1.04); transition: transform 240ms var(--ease-out); }
 .hold-cover img { -webkit-user-drag: none; }
+/* The reading-now card and the Read shelf tiles, held for Change cover / Open. The same sink and lift as a suggestion card. */
+.book-reading, .read-tile { touch-action: pan-y; -webkit-touch-callout: none; }
+@media (pointer: coarse) { .book-reading, .read-tile { -webkit-user-select: none; user-select: none; } }
+.book-reading.pressing, .read-tile.pressing { transform: scale(0.965); transition: transform 320ms var(--ease-out); }
+.book-reading.held, .read-tile.held, .read-tile.held:has(.card-open:active) {
+  position: relative; z-index: 20; transform: scale(1.03); box-shadow: var(--shadow-md); transition: transform 240ms var(--ease-out), box-shadow 240ms ease;
+}
+.read-tile.held { background: var(--surface); }
 .cover-wrap.hold-cover { pointer-events: auto; } /* the wrap lets touches through on list cards; on a sheet the cover is the target */
 .fav-cover .cover-fav { width: 100%; height: auto; aspect-ratio: 2 / 3; }
 .fav-cover[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink-3); }
