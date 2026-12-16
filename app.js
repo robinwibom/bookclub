@@ -1741,7 +1741,7 @@ function readingCard(book) {
   const colour = /^#[0-9a-f]{6}$/.test(book.cover_color ?? "") ? book.cover_color : null;
   if (book.cover_color == null) pickCoverColour(book);
   const meet = meetStrip(book);
-  return el("article", {
+  return holdCard(el("article", {
       class: "book book-reading tinted" + (openBtn ? " can-open" : "") + (meet ? " has-meet" : ""), "data-id": book.id,
       style: colour ? `--cover: ${colour}` : null,
     },
@@ -1757,7 +1757,7 @@ function readingCard(book) {
     ),
     openBtn ? chevronIcon() : null,
     meet,
-  );
+  ), book);
 }
 
 // "Week 3": which week of the book the club is in, counting the first as 1.
@@ -4002,7 +4002,7 @@ function readTile(book) {
     score ? `group score ${oneDecimal(club.average)}` : null,
     mine?.score != null ? `you rated it ${mine.score}` : null,
   ].filter(Boolean).join(", ");
-  return el("article", { class: "read-tile", "data-id": book.id },
+  return holdCard(el("article", { class: "read-tile", "data-id": book.id },
     el("button", {
       class: "card-open", type: "button", "data-key": `open-${book.id}`,
       "aria-label": said, "aria-haspopup": "dialog",
@@ -4014,7 +4014,7 @@ function readTile(book) {
       score,
       hint ? el("p", { class: "tile-scores tile-hint", text: hint }) : null,
     ),
-  );
+  ), book);
 }
 
 /* ---------- "I've read it" ---------- */
@@ -7193,6 +7193,15 @@ function holdCover(node, book) {
   holdMenus.set(node, { label: `Options for ${book.title}`, items: () => [
     { key: "cover-change", label: "Change cover", icon: PHOTO_ICONS.photo, grid: 16, run: () => changeBookCover(book.id) },
   ] });
+  cardGestures(node, book);
+  return node;
+}
+const coverItem = (book) => ({ key: "cover-change", label: "Change cover", icon: PHOTO_ICONS.photo, grid: 16, run: () => changeBookCover(book.id) });
+// The reading-now card and the tiles on the Read shelf: hold for Change cover or Open. Only on a book you can edit;
+// for anyone else the menu would have the one row.
+function holdCard(node, book) {
+  if (!canEdit(book)) return node;
+  holdMenus.set(node, { label: `Options for ${book.title}`, items: () => [coverItem(book), { key: "open", label: "Open details", icon: SYMBOLS.book, run: () => openSheet(book.id) }] });
   cardGestures(node, book);
   return node;
 }
@@ -11054,6 +11063,7 @@ function cardMenuItems(book) {
       ? { key: "top3", label: `Number ${rank} in your top 3`, icon: SYMBOLS.star, run: openRankSheet }
       : { key: "top3", label: "Add to my top 3", icon: SYMBOLS.star, run: () => addToRanking(book.id) });
   }
+  if (canEdit(book) && book.status === "suggested") items.push(coverItem(book));
   items.push({ key: "open", label: "Open details", icon: SYMBOLS.book, run: () => openSheet(book.id) });
   const hc = hardcoverLink(book);
   items.push({ key: "hardcover", label: hc.text, icon: "M7 17 17 7M8 7h9v9", href: hc.href });
