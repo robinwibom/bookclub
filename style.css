@@ -3629,3 +3629,29 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .vote-title em { font-style: normal; color: var(--star); }
 .vote-foot { min-height: 1.45em; margin: 16px 0 4px; font-size: 14px; color: var(--ink-2); text-align: center; }
 @media (prefers-reduced-motion: reduce) { .vote-rank { transition: opacity 160ms ease; transform: none; } }
+
+/* ---------- empty states (empty-states) ---------- */
+/* Lists, the Top candidates tab, a search with no result and a bare club: a small drawn icon, a title, the one way forward. */
+.empty-state {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 20px 12px; text-align: center;
+  color: var(--m-ink-2, var(--ink-2));
+  animation: empty-in 380ms cubic-bezier(0.33, 0, 0.2, 1) both;
+}
+.empty-state.settled { animation: none; }
+.empty-icon { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 4px; border-radius: 50%;
+  color: var(--m-gold, var(--star)); background: var(--m-gold-faint, var(--star-soft)); }
+.empty-title { margin: 0; font-family: var(--serif); font-size: 22px; font-weight: 600; line-height: 1.2; color: var(--m-head, var(--ink)); text-wrap: balance; }
+.empty-text { margin: 0; max-width: 28ch; font-size: 15px; line-height: 1.45; color: var(--m-ink-2, var(--ink-2)); text-wrap: balance; }
+.empty-act {
+  margin-top: 12px; min-height: 44px; padding: 0 20px; border-radius: 22px; border: 0; cursor: pointer;
+  font: 600 15px var(--sans); background: var(--m-gold, var(--ink)); color: var(--m-on-gold, var(--bg));
+  transition: transform 160ms var(--ease-out), opacity 150ms ease;
+}
+.empty-act:active { transform: scale(0.97); }
+@media (hover: hover) and (pointer: fine) { .empty-act:hover { opacity: 0.9; } }
+/* A club with nothing yet sits on the page's own colours. */
+.empty-club { padding: 36px 20px 28px; --m-gold: var(--star); --m-gold-faint: var(--star-soft); --m-on-gold: var(--on-star); --m-ink-2: var(--ink-2); --m-head: var(--ink); }
+.empty-club .empty-act { background: var(--ink); color: var(--bg); }
+.tbr-found .empty-state { padding-top: 20px; }
+@keyframes empty-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .empty-state { animation-name: empty-fade; animation-duration: 200ms; } @keyframes empty-fade { from { opacity: 0; } } }
