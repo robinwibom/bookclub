@@ -350,7 +350,7 @@ input:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 0
 .book-form.details-closed .book-fields { grid-template-rows: 0fr; opacity: 0; margin-top: -12px; }
 /* Before anything is typed there's no book to show a cover for. */
 .book-form.idle .form-grid { grid-template-columns: minmax(0, 1fr); }
-.book-form.idle .cover-pick { display: none; }
+.book-form.idle .cover-pick, .book-form.idle .pitch-field { display: none; }
 .book-form.opening .cover-pick { animation: haze-in 380ms ease 80ms both; }
 /* A quiet hint while the field is empty; then what a pasted link is doing, or why it couldn't. */
 .title-status { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-3); }
@@ -790,6 +790,10 @@ main { overflow-x: clip; } /* a card pulled to the right is never a sideways scr
 /* ---------- top-3 bar ---------- */
 
 body.has-topbar { padding-bottom: 96px; }
+/* While the Suggest form is open the bar would sit over Suggest and Cancel, so it slips away. */
+.topbar { transition: transform 220ms var(--ease-out), opacity 160ms ease, visibility 0s; }
+body.form-open .topbar { transform: translateY(16px); opacity: 0; visibility: hidden; transition: transform 220ms var(--ease-out), opacity 160ms ease, visibility 0s 220ms; }
+body.form-open.has-topbar { padding-bottom: 0; }
 .topbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
   display: flex; justify-content: center;
@@ -1599,7 +1603,7 @@ html.theme-fade::view-transition-new(root) {
 
 /* ---------- sheet-browse: flip between suggestions in the sheet ---------- */
 /* Small and quiet, top left of the sheet, out of the way of the drag grip and the close button. */
-.sheet-grip { position: relative; }
+.sheet-grip { position: relative; z-index: 3; } /* the corner menu opens over the sheet body, never under it */
 .browse {
   position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
   display: flex; align-items: center; gap: 0; color: var(--ink-3);

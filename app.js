@@ -555,6 +555,8 @@ function renderTopbar() {
   const show = state.canWrite && rankable().length > 0;
   $("topbar").hidden = !show;
   document.body.classList.toggle("has-topbar", show);
+  // The bar sits over Suggest and Cancel while you fill the form in, so it steps aside.
+  document.body.classList.toggle("form-open", state.formOpen);
   if (!show) return;
   const list = myRanking();
   const need = needed();
@@ -1113,7 +1115,6 @@ const sheet = bottomSheet(byId("sheet"), "sheet-grip", "sheet-close", () => {
 const sheetEl = byId("sheet");
 // Which control opened the card (and for which book), so closing it hands the focus back there.
 let cardReturn = null;
-let sheetArmedRemove = false;
 
 // The corner "⋯" lives in the sheet's header, not in the content. The content
 // slides when you flip between books, and a transformed parent would carry the
@@ -1133,7 +1134,6 @@ function openSheet(id, { prompt = false, solo = false } = {}) {
   state.cardBook = null;
   state.meetView = null;
   state.sheetPrompt = prompt;
-  sheetArmedRemove = false;
   sheetMenuOpen = false;
   revealPending = null;
   readersReveal = "rise";
@@ -1158,7 +1158,6 @@ function openBookCard(book) {
   state.sheetId = null;
   state.meetView = null;
   state.sheetPrompt = false;
-  sheetArmedRemove = false;
   sheetMenuOpen = false;
   revealPending = null;
   readersReveal = "rise";
@@ -1241,15 +1240,12 @@ function renderSheet() {
     : null;
 
   // Edit and Remove are rare, so they wait behind the corner menu: your own
-  // suggestion, or any for a moderator. Remove asks twice.
+  // suggestion, or any for a moderator. Remove is one tap: the Undo toast is the safety net.
   const more = canEdit(book) && book.status !== "past"
     ? moreMenu([
         { key: "sheet-edit", label: "Edit", onclick: () => { const b = book; sheetMenuOpen = false; closeSheet(); setTimeout(() => openForm(b), reduceMotion.matches ? 0 : 230); } },
-        { key: "sheet-remove", label: sheetArmedRemove ? "Remove?" : "Remove", danger: true, armed: sheetArmedRemove,
-          onclick: () => {
-            if (!sheetArmedRemove) { sheetArmedRemove = true; renderSheet(); return; }
-            const b = book; sheetMenuOpen = false; closeSheet(); removeBook(b);
-          } },
+        { key: "sheet-remove", label: "Remove", danger: true,
+          onclick: () => { const b = book; sheetMenuOpen = false; closeSheet(); removeBook(b); } },
       ])
     : null;
 
@@ -1635,7 +1631,6 @@ function browseTo(dir, fromX = 0) {
   if (!next) return false;
   return slideSheetContent(dir, () => {
     state.sheetId = next;
-    sheetArmedRemove = false;
     sheetMenuOpen = false;
     readersReveal = null;
     renderSheet();
@@ -2495,7 +2490,6 @@ function openMeetView(view) {
   state.sheetId = book.id;
   state.sheetPrompt = false;
   state.meetView = view;
-  sheetArmedRemove = false;
   sheetMenuOpen = false;
   revealPending = null;
   renderSheet();
@@ -4311,7 +4305,6 @@ let sheetMenuOpen = false;
 let sheetMenuEnter = false;
 function setSheetMenu(open) {
   sheetMenuOpen = open;
-  if (!open) sheetArmedRemove = false;
   sheetMenuEnter = open;
   renderSheet();
   sheetEl.querySelector(open ? '.sheet-menu-item' : '[data-key="sheet-more"]')?.focus({ preventScroll: true });
@@ -8731,7 +8724,7 @@ function setDetails(open, animate = true) {
   syncForm();
 }
 
-const manualLabel = () => (form.pickedBy ? "Edit details" : "Can’t find it? Add details manually");
+const manualLabel = () => (form.pickedBy ? "Edit details" : "Add details yourself");
 
 // Everything the form shows that depends on what has been typed or picked:
 // the cover column, the details toggle, the hint line and the Suggest button.
@@ -8816,7 +8809,7 @@ function refreshStatus() {
   // A book the club already has is said as soon as it can be told, before Suggest is pressed.
   const dupe = statusText ? null : duplicateOnShelf();
   const status = $("title-status");
-  status.textContent = statusText || (dupe ? `“${dupe.title}”${dupe.author ? ` by ${dupe.author}` : ""} is already ${where(dupe)}.` : needsPages ? "Add the page count to continue." : empty && !form.detailsOpen ? "Tip: you can also paste a Goodreads or Hardcover link." : "");
+  status.textContent = statusText || (dupe ? `“${dupe.title}”${dupe.author ? ` by ${dupe.author}` : ""} is already ${where(dupe)}.` : needsPages ? "Add the page count to continue." : "");
   status.classList.toggle("dupe", !!dupe);
   // Nothing else to say: tell how the book sits against the club's target page count, if it has one.
   const fit = !status.textContent && !state.editingId ? pageNote(parsePages().bad ? null : parsePages().value) : null;
