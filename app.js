@@ -10529,7 +10529,7 @@ let authorSeriesTarget = null;
 function seriesSection(s, n) {
   return el("section", { class: "se", "data-series": plainTitle(s.name) },
     el("div", { class: "se-head" }, el("h3", { text: s.name }), el("span", { class: "se-count", text: tbrCount(s.books.length) })),
-    el("div", { class: "shelf" }, ...s.books.map((b, i) => shelfItem(b, `series-${n}-add-${i}`))));
+    el("div", { class: "series-shelf" }, ...s.books.map((b, i) => shelfItem(b, `series-${n}-add-${i}`))));
 }
 
 function paintAuthor() {
