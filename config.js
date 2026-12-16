@@ -6,5 +6,8 @@ export const CONFIG = {
   // Try others on the live site by adding ?theme=sage to the address.
   theme: "paper",
   supabaseUrl: "https://qsaoilwlnczdqjflhlnk.supabase.co",
+  // PostHog (EU cloud) project key, for product analytics. It is meant to be public. Leave it
+  // empty to switch analytics off completely. See docs/analytics.md.
+  posthogKey: "",
   supabaseKey: "sb_publishable_yvdEUiY5omu4lVL9cfXXAA_HUDZXRw9",
 };
