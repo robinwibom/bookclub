@@ -5887,7 +5887,7 @@ function iconVoteTile() {
   const preview = mine || ["k1", "h1y", "j1y"];
   return el("button", { class: "vote-row" + (mine ? " voted" : ""), type: "button", "data-key": "icon-vote-open", "aria-haspopup": "dialog", onclick: openIconVote },
     el("span", { class: "vote-row-icons", "aria-hidden": "true" }, ...preview.map((id) => el("img", { src: voteIconSrc(id), alt: "", width: 30, height: 30 }))),
-    el("span", { class: "tbr-row-text" }, el("b", { text: mine ? "Your icon picks" : "Pick our new icon" })),
+    el("span", { class: "tbr-row-text" }, el("b", { text: mine ? "Your Merly icon picks" : "Pick Merly's icon" })),
     chevronIcon());
 }
 
@@ -5933,7 +5933,7 @@ function paintIconVote() {
     b.setAttribute("aria-label", `Icon ${i + 1}` + (at >= 0 ? `, your pick ${at + 1}` : "") + (saved && r ? `, ${r.points > 0 ? r.score + " points" : "no points yet"}` : ""));
   });
   const n = iconVote?.voters || 0;
-  byId("icon-vote-foot").textContent = !votePicks.length ? "Tap up to three, your favourite first."
+  byId("icon-vote-foot").textContent = !votePicks.length ? "Pick up to three icons, your favourite first."
     : saved ? `${n} ${n === 1 ? "person has" : "people have"} voted.` : "";
 }
 

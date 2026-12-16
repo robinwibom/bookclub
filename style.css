@@ -3626,5 +3626,6 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .vote-pick[aria-pressed="true"] .vote-rank { opacity: 1; transform: none; }
 .vote-score { min-height: 18px; font-size: 13px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity 200ms ease; }
 .vote-grid.show-scores .vote-score { opacity: 1; }
+.vote-title em { font-style: normal; color: var(--star); }
 .vote-foot { min-height: 1.45em; margin: 16px 0 4px; font-size: 14px; color: var(--ink-2); text-align: center; }
 @media (prefers-reduced-motion: reduce) { .vote-rank { transition: opacity 160ms ease; transform: none; } }
