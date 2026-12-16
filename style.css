@@ -3579,3 +3579,53 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 /* The series name in a series line opens the author's page at that series: underline only, no chevron. */
 .se-lnk svg { display: none; }
 .se[data-series] { scroll-margin-top: 16px; }
+
+/* Icon vote (temporary): a row on the start page and a sheet with a 3 x 3 grid of icons. */
+.vote-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 16px 8px 12px;
+  border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-xs);
+  color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+  transition: transform 160ms var(--ease-out), border-color 150ms ease;
+}
+.vote-row:active { transform: scale(0.985); }
+@media (hover: hover) and (pointer: fine) { .vote-row:hover { border-color: var(--ink-3); } .vote-row:hover .card-chev { translate: 3px 0; stroke: var(--ink-2); } }
+.vote-row:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.vote-row .card-chev { position: static; translate: none; flex: none; width: 16px; height: 16px; stroke: var(--ink-3); transition: translate 160ms var(--ease-out); }
+.vote-row-icons { flex: none; display: flex; }
+.vote-row-icons img { width: 30px; height: 30px; border-radius: 22.5%; box-shadow: 0 0 0 2px var(--surface); }
+.vote-row-icons img + img { margin-left: -9px; }
+
+.vote-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.vote-pick {
+  position: relative; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; color: inherit;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  -webkit-tap-highlight-color: transparent; transition: transform 140ms var(--ease-out);
+}
+.vote-pick:active { transform: scale(0.96); }
+.vote-pick:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 22%; }
+.vote-pick img {
+  display: block; width: 100%; height: auto; aspect-ratio: 1; border-radius: 22.5%;
+  box-shadow: var(--shadow-sm), 0 0 0 0 var(--star);
+  transition: box-shadow 180ms var(--ease-out), opacity 180ms ease;
+}
+.vote-pick[aria-pressed="true"] img { box-shadow: var(--shadow-sm), 0 0 0 3px var(--star); }
+/* Once you have three, the others step back a little. */
+.vote-grid:has(.vote-pick[aria-pressed="true"] ~ .vote-pick[aria-pressed="true"] ~ .vote-pick[aria-pressed="true"]) .vote-pick:not([aria-pressed="true"]) img { opacity: 0.7; }
+.vote-num {
+  position: absolute; left: 6px; top: 6px; width: 20px; height: 20px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+  background: rgb(255 255 255 / 0.9); color: #2a211b; box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+}
+.vote-rank {
+  position: absolute; right: -6px; top: -6px; width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums;
+  background: var(--star); color: var(--on-star); box-shadow: 0 0 0 2px var(--surface);
+  opacity: 0; transform: scale(0.6);
+  transition: opacity 160ms var(--ease-out), transform 200ms var(--ease-out);
+}
+.vote-pick[aria-pressed="true"] .vote-rank { opacity: 1; transform: none; }
+.vote-score { min-height: 18px; font-size: 13px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity 200ms ease; }
+.vote-grid.show-scores .vote-score { opacity: 1; }
+.vote-title em { font-style: normal; color: var(--star); }
+.vote-foot { min-height: 1.45em; margin: 16px 0 4px; font-size: 14px; color: var(--ink-2); text-align: center; }
+@media (prefers-reduced-motion: reduce) { .vote-rank { transition: opacity 160ms ease; transform: none; } }
