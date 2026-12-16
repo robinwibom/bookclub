@@ -107,9 +107,21 @@ function toast(text, action) {
     btn.onclick = null;
   }
   t.hidden = false;
+  // Above an open sheet, not behind it: the toast joins the sheet (everything outside a modal dialog can't be tapped,
+  // and Undo has to be) and, as a popover, sits in the top layer over it.
+  const host = [...document.querySelectorAll("dialog:modal")].pop() || document.body;
+  if (t.matches(":popover-open")) t.hidePopover();
+  if (t.parentElement !== host) host.append(t);
+  t.showPopover();
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, action ? 6000 : 3500);
 }
+
+// The sheet that held the toast closed: the toast goes back to the page, and stays up for the rest of its time.
+document.addEventListener("close", (e) => {
+  const t = $("toast");
+  if (e.target === t.parentElement) { document.body.append(t); if (!t.hidden) t.showPopover(); }
+}, true);
 
 function notice(text) {
   const n = $("notice");
@@ -1256,7 +1268,7 @@ function renderSheet() {
   setSheetMore(more);
   byId("sheet-body").replaceChildren(...[
     el("div", { class: "sheet-head" },
-      coverWithReaders(book, readCount, "cover cover-lg sheet-cover", takeReadersReveal()),
+      holdCover(coverWithReaders(book, readCount, "cover cover-lg sheet-cover", takeReadersReveal()), book),
       el("div", { class: "sheet-meta" },
         el("h2", { id: "sheet-title", class: "fit-title", text: book.title }),
         book.author ? el("p", { class: "author" }, authorLink(book.author)) : null,
@@ -2426,7 +2438,7 @@ function renderBookScreen() {
   const pages = pagesText(book.pages);
   const week = book.started_at ? `${readingWeek(book.started_at)} · since ${fmt(dayMonth, book.started_at)}` : "Reading now";
   const head = el("div", { class: "bk-head" },
-    bookCover(book, "cover bk-cover"),
+    holdCover(bookCover(book, "cover bk-cover"), book),
     el("div", { class: "bk-meta" },
       el("p", { class: "mt-label mt-gold", text: week }),
       el("h1", { id: "bookscreen-title", class: "bk-title", text: book.title }),
@@ -4281,7 +4293,7 @@ function renderReadSheet(book) {
   byId("sheet-body").replaceChildren(...[
     el("div", { class: "sheet-head read-head" + (more ? " has-more" : "") },
       // "Read by" helps pick a book few have read, so a read book's cover goes without it.
-      bookCover(book, "cover cover-lg sheet-cover"),
+      holdCover(bookCover(book, "cover cover-lg sheet-cover"), book),
       el("div", { class: "sheet-meta" },
         prompt ? el("p", { class: "since", text: "Just finished" }) : null,
         el("h2", { id: "sheet-title", class: "fit-title", text: book.title }),
@@ -7054,18 +7066,111 @@ function favCover(f, { onclick, key, pressed } = {}) {
     "aria-label": `${f.title}${f.author ? `, ${f.author}` : ""}`, ...(pressed === undefined ? {} : { "aria-pressed": String(pressed) }) },
     coverNode(f.cover_url, f.title, "cover cover-fav"));
 }
+// One of my three places: the cover (tap to edit, hold for the menu) or the empty place (tap to pick).
+function favSlot(slot) {
+  const f = (state.profile.favourites || []).find((x) => x.slot === slot);
+  if (!f) {
+    return el("button", { class: "fav-cover fav-empty", type: "button", "data-key": `fav-${slot}`, "aria-label": `Add favourite ${slot}`, onclick: () => openFavouritePick(slot) },
+      el("span", { class: "fav-plus" }, svgIcon(ICONS.plus, 16, 1.6)));
+  }
+  const node = favCover(f, { key: `fav-${slot}`, onclick: () => openFavouritePick(slot) });
+  holdMenus.set(node, { label: `Options for ${f.title}`, items: () => favMenuItems(f) });
+  cardGestures(node, f);
+  return node;
+}
 function favouritesSection() {
   const favs = state.profile.favourites;
   if (!favs) return null;
-  return el("div", { class: "member-field" },
+  return el("div", { class: "member-field", id: "fav-section" },
     el("span", { class: "member-label", text: "Favourite books" }),
-    el("div", { class: "fav-row" }, ...FAV_SLOTS.map((slot) => {
-      const f = favs.find((x) => x.slot === slot);
-      return f ? favCover(f, { key: `fav-${slot}`, onclick: () => openFavouritePick(slot) })
-        : el("button", { class: "fav-cover fav-empty", type: "button", "data-key": `fav-${slot}`, "aria-label": `Add favourite ${slot}`, onclick: () => openFavouritePick(slot) },
-            el("span", { class: "fav-plus" }, svgIcon(ICONS.plus, 16, 1.6)));
-    })),
-    favs.length ? null : el("p", { class: "fav-hint", text: "Pick up to three books you love. They show as covers on your profile." }));
+    el("div", { class: "fav-row" }, ...FAV_SLOTS.map(favSlot)),
+    el("p", { class: "fav-hint", id: "fav-hint", hidden: favs.length > 0, text: "Pick up to three books you love. They show as covers on your profile." }));
+}
+// A place changed (a new cover, removed, put back): only that place is drawn again, so the other covers don't blink.
+function repaintFavSlot(slot) {
+  const old = byId("club-body").querySelector(`#fav-section [data-key="fav-${slot}"]`);
+  if (!old) return;
+  const fresh = favSlot(slot);
+  old.replaceWith(fresh);
+  if (!reduceMotion.matches) fresh.animate({ opacity: [0, 1] }, { duration: 220, easing: "ease-out" });
+  const hint = byId("fav-hint");
+  if (hint) hint.hidden = (state.profile.favourites || []).length > 0;
+}
+
+// Hold a cover on Profile: change what it looks like, swap the book, or take it off.
+function favMenuItems(f) {
+  return [
+    { key: "fav-cover", label: "Change cover", icon: PHOTO_ICONS.photo, grid: 16, run: () => changeFavCover(f) },
+    { key: "fav-book", label: "Change book", icon: ICONS.sync, grid: 16, run: () => openFavouritePick(f.slot, { search: true }) },
+    { key: "fav-remove", label: "Remove", icon: PHOTO_ICONS.trash, grid: 16, danger: true, run: () => removeFavourite(f) },
+  ];
+}
+const favSave = (f, cover_url) => db.rpc("set_favourite", { p_slot: f.slot, p_title: f.title, p_author: f.author, p_cover_url: cover_url, p_note: f.note });
+
+// The covers Hardcover has for this book go into the cover window, the current one first. It opens at once with the
+// current cover and the others slide in behind it when they arrive, so nothing moves under the finger.
+async function changeFavCover(f) {
+  const cur = isCoverUrl(f.cover_url) ? f.cover_url : null;
+  const session = openCoverViewer({ items: cur ? [{ url: cur }] : [], title: f.title, author: f.author || "", current: cur, loading: true,
+    onUse: async (it) => {
+      if (!it.url || it.url === cur) return;
+      const { data, error } = await favSave(f, it.url);
+      if (error || !data?.ok) { toast("Couldn't change the cover. Try again."); return; }
+      setProfileExtra({ favourites: data.favourites });
+      repaintFavSlot(f.slot);
+    } });
+  const { data } = await db.functions.invoke("book-extras", { body: { title: f.title, author: f.author || null } });
+  addViewerCovers(session, data?.ok ? (data.covers || []).filter(isCoverUrl) : []);
+}
+
+// Hold the big cover on a book you can edit: a one-row menu, then straight to the cover window. No edit form on the way.
+function holdCover(node, book) {
+  if (!canEdit(book) || book.status === "past" || !book.id) return node;
+  node.classList.add("hold-cover");
+  holdMenus.set(node, { label: `Options for ${book.title}`, items: () => [
+    { key: "cover-change", label: "Change cover", icon: PHOTO_ICONS.photo, grid: 16, run: () => changeBookCover(book.id) },
+  ] });
+  cardGestures(node, book);
+  return node;
+}
+// The covers Hardcover has for this book, the current one first. A book with no picture also gets the five drawn covers.
+async function changeBookCover(id) {
+  const book = state.books.find((b) => b.id === id);
+  if (!book) return;
+  const cur = isCoverUrl(book.cover_url) ? book.cover_url : null;
+  const items = cur ? [{ url: cur }] : factsReady ? Array.from({ length: COVER_STYLES }, (_, i) => ({ style: i + 1 })) : [];
+  const session = openCoverViewer({ items, title: book.title, author: book.author || "", current: cur, currentStyle: cur ? 0 : book.cover_style || 0, loading: true,
+    onUse: async (it) => {
+      if (it.url ? it.url === cur : !cur && it.style === book.cover_style) return; // nothing changed
+      const row = it.url ? { cover_url: it.url } : { cover_url: null, cover_style: it.style };
+      if (it.url && factsReady) row.cover_style = null;
+      const { error } = await db.from("books").update(row).eq("id", id);
+      if (error) { toast("Couldn't change the cover. Try again."); return; }
+      Object.assign(book, row);
+      render();
+      if (state.sheetId === id) renderSheet();
+      if (bookEl.open) renderBookScreen();
+    } });
+  const { data } = await db.functions.invoke("book-extras", { body: { hc_url: book.hc_url || null, title: book.title, author: book.author || null } });
+  addViewerCovers(session, data?.ok ? (data.covers || []).filter(isCoverUrl) : []);
+}
+
+async function removeFavourite(f) {
+  const { data, error } = await db.rpc("remove_favourite", { p_slot: f.slot });
+  if (error || !data?.ok) { toast("Couldn't remove it. Try again."); return; }
+  setProfileExtra({ favourites: data.favourites });
+  repaintFavSlot(f.slot);
+  toast(`Removed “${f.title}”`, { label: "Undo", run: () => undoFavourite(f) });
+}
+// Back where it was, with its cover and its words. If that place was filled meanwhile, the first free one.
+async function undoFavourite(f) {
+  const taken = new Set((state.profile.favourites || []).map((x) => x.slot));
+  const slot = taken.has(f.slot) ? FAV_SLOTS.find((n) => !taken.has(n)) : f.slot;
+  if (!slot) { toast("Your three places are full."); return; }
+  const { data, error } = await favSave({ ...f, slot }, f.cover_url);
+  if (error || !data?.ok) { toast(data?.error === "ALREADY_PICKED" ? "That book is already one of your three." : "Couldn't put it back. Try again."); return; }
+  setProfileExtra({ favourites: data.favourites });
+  if (byId("club-body").querySelector("#fav-section")) repaintFavSlot(slot);
 }
 function personFavourites(favs) {
   // The leftmost cover is always selected, so its note shows without a tap; tapping another swaps to it.
@@ -7094,9 +7199,10 @@ function personFavourites(favs) {
 let favDraft = null; // { slot, book, note, existing }
 let favTimer = 0;
 let favSeq = 0;
-function openFavouritePick(slot) {
+// search: from "Change book", straight to the search with the words kept.
+function openFavouritePick(slot, { search = false } = {}) {
   const cur = (state.profile.favourites || []).find((f) => f.slot === slot);
-  favDraft = { slot, book: cur ? { title: cur.title, author: cur.author, cover_url: cur.cover_url } : null, note: cur?.note || "", existing: !!cur };
+  favDraft = { slot, book: cur && !search ? { title: cur.title, author: cur.author, cover_url: cur.cover_url } : null, note: cur?.note || "", existing: !!cur };
   setClubTab("favourite");
   renderFavourite();
   slideView(1);
@@ -9018,27 +9124,48 @@ $("picked-edit").addEventListener("click", () => {
 });
 
 // The cover viewer: a window with the covers side by side to swipe through; Use this cover keeps the one in the middle.
-const viewer = { items: [], index: 0, frame: 0 };
-function openCoverViewer() {
-  const items = coverOptions();
-  if (!items.length) return;
-  const title = form.title.value.trim();
-  const author = form.author.value.trim();
+const viewer = { items: [], index: 0, frame: 0, title: "", author: "", onUse: null, loading: false, session: 0 };
+const viewerSlide = (it) => el("div", { class: "cv-slide", role: "group", "aria-roledescription": "slide" },
+  it.url
+    ? el("div", { class: "cover cv-cover has-img" }, el("img", { src: it.url, alt: "", decoding: "async", draggable: "false" }))
+    : drawnCover({ title: viewer.title || "Title", author: viewer.author, cover_style: it.style }, "cover cv-cover"));
+const labelViewerSlides = () => [...$("cover-viewer-track").children].forEach((s, i, all) => s.setAttribute("aria-label", `Cover ${i + 1} of ${all.length}`));
+// With no options it chooses the cover of the book in the form. A profile favourite passes its own: { items, title,
+// author, current, onUse, loading }; loading means more covers are coming (see addViewerCovers). Returns this opening's id.
+function openCoverViewer(o = null) {
+  const items = o ? o.items : coverOptions();
+  if (!items.length && !o?.loading) return 0;
+  viewer.title = o ? o.title : form.title.value.trim();
+  viewer.author = o ? o.author : form.author.value.trim();
   viewer.items = items;
-  const at = items.findIndex((it) => (it.url ? it.url === form.cover : !form.cover && it.style === form.coverStyle));
+  viewer.onUse = o ? o.onUse : (it) => (it.url ? chooseCover(it.url) : chooseStyle(it.style));
+  viewer.loading = !!o?.loading;
+  const at = items.findIndex((it) => (o ? (o.current ? it.url === o.current : !!o.currentStyle && it.style === o.currentStyle) : it.url ? it.url === form.cover : !form.cover && it.style === form.coverStyle));
   viewer.index = Math.max(0, at);
   viewer.goal = null;
   const track = $("cover-viewer-track");
-  track.replaceChildren(...items.map((it, i) => el("div", { class: "cv-slide", role: "group", "aria-roledescription": "slide", "aria-label": `Cover ${i + 1} of ${items.length}` },
-    it.url
-      ? el("div", { class: "cover cv-cover has-img" }, el("img", { src: it.url, alt: "", decoding: "async", draggable: "false" }))
-      : drawnCover({ title: title || "Title", author, cover_style: it.style }, "cover cv-cover"))));
+  track.replaceChildren(...items.map(viewerSlide));
+  labelViewerSlides();
   const dialog = $("cover-viewer");
   dialog.returnValue = "";
   dialog.showModal();
-  track.children[viewer.index].scrollIntoView({ inline: "center", block: "nearest", behavior: "instant" });
+  track.children[viewer.index]?.scrollIntoView({ inline: "center", block: "nearest", behavior: "instant" });
   markViewerSlide();
   track.focus({ preventScroll: true });
+  return ++viewer.session;
+}
+// More covers arrived for the window that is open. They join after the ones already there, so what you are looking at stays put.
+function addViewerCovers(session, urls) {
+  if (session !== viewer.session || !$("cover-viewer").open) return;
+  viewer.loading = false;
+  const fresh = urls.filter((u) => !viewer.items.some((it) => it.url === u)).map((url) => ({ url }));
+  viewer.items.push(...fresh);
+  const track = $("cover-viewer-track");
+  const added = fresh.map(viewerSlide);
+  track.append(...added);
+  labelViewerSlides();
+  if (!reduceMotion.matches) added.forEach((s) => s.animate({ opacity: [0, 1] }, { duration: 260, easing: "ease-out" }));
+  markViewerSlide();
 }
 // Which slide is in the middle, from where the track is scrolled to.
 function markViewerSlide() {
@@ -9052,7 +9179,10 @@ function markViewerSlide() {
   viewer.index = best;
   if (viewer.goal === best) viewer.goal = null;
   [...track.children].forEach((slide, i) => slide.classList.toggle("on", i === best));
-  $("cover-viewer-count").textContent = `${best + 1} of ${viewer.items.length}`;
+  const n = viewer.items.length;
+  $("cover-viewer-count").textContent = !n ? (viewer.loading ? "Finding covers…" : "No covers found")
+    : n === 1 ? (viewer.loading ? "Finding more…" : "Just this one") : `${best + 1} of ${n}`;
+  $("cover-viewer-form").querySelector('[value="ok"]').disabled = !n;
   $("cover-viewer-prev").disabled = best === 0;
   $("cover-viewer-next").disabled = best === viewer.items.length - 1;
 }
@@ -9078,7 +9208,7 @@ $("cover-viewer-next").addEventListener("click", () => stepViewer(1));
 $("cover-viewer-form").addEventListener("submit", (e) => {
   if (e.submitter?.value !== "ok") return;
   const item = viewer.items[viewer.index];
-  if (item) queueMicrotask(() => (item.url ? chooseCover(item.url) : chooseStyle(item.style)));
+  if (item) queueMicrotask(() => viewer.onUse(item));
 });
 $("cover-viewer").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close("cancel"); });
 // Tapping the cover itself does the same (the preview is replaced as the picture changes, so listen on its frame).
@@ -10664,8 +10794,12 @@ const HOLD_MS = 450;       // how long a press lasts before the menu opens
 const HOLD_SLOP = 8;       // how far a finger may drift and still be holding
 const SETTLE_CARD = "cubic-bezier(0.32, 0.72, 0, 1)";
 let cardGesture = null;    // the one touch being followed: { node, book, id, x0, y0, base, state, ... }
+let menuLiftedAt = 0;       // when the finger that held a menu open lifted: a click right then is that lift, not a choice
 let swallowClickUntil = 0; // the tap that ends a swipe or a hold must not also open the book
 const settling = new WeakMap(); // card -> its return animation
+// Things other than suggestion cards that open the same menu on a hold (a favourite cover on Profile):
+// node -> { label, items() }. They have no swipe.
+const holdMenus = new WeakMap();
 
 // The bookmark that comes out from behind the card. It sits against the card's left edge and moves with it.
 function swipeMark() {
@@ -10731,7 +10865,7 @@ function cardMove(e) {
     clearTimeout(g.sink);
     g.node.classList.remove("pressing");
     // Mostly sideways and to the right: a swipe. Anything else is a scroll, or a swipe left, which does nothing yet.
-    if (state.account && dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+    if (state.account && !holdMenus.has(g.node) && dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.3) {
       g.base = 0;
       beginSwipe(g, e); // counts from here, so the card never jumps to meet the finger
     } else g.state = "off";
@@ -10768,8 +10902,9 @@ function cardUp(e) {
   g.node.classList.remove("pressing");
   cardGesture = null;
   if (g.state === "menu") {
+    cardMenuRelease(e, g); // a row under the finger when it lifts is chosen here, before the click that follows is ignored
     swallowClickUntil = performance.now() + 400;
-    cardMenuRelease(e, g);
+    menuLiftedAt = performance.now();
   } else if (g.state === "swipe") {
     swallowClickUntil = performance.now() + 400;
     const x = swipeOffset(g.node);
@@ -10864,20 +10999,25 @@ function cardMenuItems(book) {
 
 function openCardMenu(node, book, at, { keyboard = false } = {}) {
   closeCardMenu({ instant: true });
-  const items = cardMenuItems(book);
+  const custom = holdMenus.get(node);
+  const items = custom ? custom.items() : cardMenuItems(book);
   const scrim = el("div", { class: "press-scrim" });
-  const menu = el("div", { class: "press-menu" + (keyboard ? " instant" : ""), role: "menu", "aria-label": `Options for ${book.title}` },
+  const menu = el("div", { class: "press-menu" + (keyboard ? " instant" : ""), role: "menu", "aria-label": custom?.label ?? `Options for ${book.title}` },
     ...items.map((it) => {
-      const props = { class: "press-item" + (it.off ? " off" : ""), role: "menuitem", "data-key": `press-${it.key}`, tabindex: "-1" };
-      const inner = [svgIcon(it.icon, 18, 1.7, "", 24), el("span", { text: it.label })];
+      const props = { class: "press-item" + (it.off ? " off" : "") + (it.danger ? " danger" : ""), role: "menuitem", "data-key": `press-${it.key}`, tabindex: "-1" };
+      const inner = [svgIcon(it.icon, 18, 1.7, "", it.grid || 24), el("span", { text: it.label })];
       if (it.href) return el("a", { ...props, href: it.href, target: "_blank", rel: "noopener noreferrer", onclick: () => closeCardMenu() }, ...inner);
       return el("button", { ...props, type: "button", "aria-disabled": it.off ? "true" : null, onclick: () => {
-        if (it.off) return;
+        if (it.off || performance.now() - menuLiftedAt < 250) return; // the click that ends a hold is not a choice
         closeCardMenu();
         requestAnimationFrame(it.run);
       } }, ...inner);
     }));
-  document.body.append(scrim, menu);
+  // Inside an open sheet the menu has to join it: a modal dialog sits above anything left on the page.
+  const host = node.closest("dialog[open]");
+  (host || document.body).append(scrim, menu);
+  // Popovers go to the top layer, above the sheet and free of its transform, so the menu and the dim cover the screen.
+  if (host) for (const n of [scrim, menu]) { n.popover = "manual"; n.showPopover(); }
   node.classList.remove("pressing");
   node.classList.add("held");
 
@@ -10907,7 +11047,7 @@ function closeCardMenu({ instant = false, focus = false } = {}) {
   cardMenu = null;
   removeEventListener("scroll", cardMenuScroll);
   m.node.classList.remove("held");
-  if (focus || m.keyboard) m.node.querySelector(".card-open")?.focus({ preventScroll: true });
+  if (focus || m.keyboard) (m.node.querySelector(".card-open") || m.node).focus({ preventScroll: true });
   const gone = () => { m.menu.remove(); m.scrim.remove(); };
   if (instant || m.keyboard || reduceMotion.matches) { gone(); return; }
   m.menu.classList.add("leaving");
@@ -10950,7 +11090,7 @@ function cardMenuRelease(e, g) {
   if (row && !row.classList.contains("off")) row.click();
 }
 
-onKey("Escape", () => closeCardMenu({ focus: true }));
+onKey("Escape", (e) => { if (cardMenu) e.preventDefault(); closeCardMenu({ focus: true }); }); // the sheet under it stays open
 
 // A redraw that takes the card away (it was suggested, started or removed) takes its menu with it.
 afterRender.push(() => { if (cardMenu && !cardMenu.node.isConnected) closeCardMenu({ instant: true }); });
