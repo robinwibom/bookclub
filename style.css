@@ -1010,6 +1010,17 @@ input.flag { outline: 2px solid var(--flag-base); outline-offset: 0; animation: 
 .kb-open .sheet { max-height: min(88dvh, calc(100% - var(--vvt) - var(--kb) - 8px)); }
 .kb-open .meeting { height: calc(100% - var(--vvt) - var(--kb)); }
 .kb-open .confirm { max-height: calc(100% - var(--vvt) - var(--kb) - 16px); overflow-y: auto; overscroll-behavior: contain; }
+/* While the keys are up, the field being typed in glides to the top of what is visible (liftField
+   in app.js). That needs room to scroll past the end of the content, and the action row
+   (Suggest, Save, Send) stays on screen just above the keys instead of below the fold. */
+.kb-open body { padding-bottom: calc(var(--kb) + 60dvh); }
+.kb-open .sheet-body::after, .kb-open .meeting-body::after { content: ""; display: block; height: 60dvh; }
+#topbar { transition: opacity 200ms var(--ease-out); }
+.kb-open #topbar { opacity: 0; pointer-events: none; }
+.kb-open .form-actions { position: sticky; bottom: calc(var(--kb) + 10px); z-index: 4; padding: 10px 0 2px; background: linear-gradient(to top, var(--surface) 70%, transparent); }
+.kb-open .sheet .form-actions, .kb-open .meeting .form-actions { bottom: 0; padding-bottom: 12px; background: var(--surface); box-shadow: 0 -10px 12px -2px var(--surface); }
+.kb-open .fb-send { position: sticky; bottom: calc(var(--kb) + 10px); z-index: 4; }
+.kb-open .meeting .fb-send { bottom: 12px; }
 /* A little air so the field isn't pressed against the keyboard or a sticky bar. */
 input, textarea { scroll-margin-block: 24px; }
 
