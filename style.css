@@ -754,14 +754,14 @@ main { overflow-x: clip; } /* a card pulled to the right is never a sideways scr
 }
 [data-theme="editorial"] .board > .book.held { background: var(--surface); border-width: 1px; border-radius: 14px; padding: 18px 16px; }
 .press-scrim {
-  position: fixed; inset: 0; z-index: 19; touch-action: none;
+  position: fixed; inset: 0; z-index: 19; touch-action: none; border: 0; padding: 0; margin: 0; max-width: none; max-height: none; width: auto; height: auto; overflow: visible;
   background: color-mix(in srgb, var(--ink) 22%, transparent);
   animation: press-scrim-in 200ms ease;
 }
 .press-scrim.leaving { opacity: 0; transition: opacity 120ms ease; }
 @keyframes press-scrim-in { from { opacity: 0; } }
 .press-menu {
-  position: fixed; z-index: 21; width: min(248px, calc(100vw - 24px)); padding: 6px;
+  position: fixed; inset: auto; margin: 0; overflow: visible; z-index: 21; width: min(248px, calc(100vw - 24px)); padding: 6px;
   display: flex; flex-direction: column;
   background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-md);
   animation: press-menu-in 200ms var(--ease-out);
@@ -779,10 +779,11 @@ main { overflow-x: clip; } /* a card pulled to the right is never a sideways scr
 .press-item:active, .press-item.hot { background: var(--line); }
 .press-item.hot { scale: 0.98; }
 .press-item.off { color: var(--ink-3); cursor: default; }
+.press-item.danger, .press-item.danger svg { color: #b3261e; }
 .press-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 @media (hover: hover) and (pointer: fine) { .press-item:not(.off):hover { background: var(--line); } }
 @media (prefers-reduced-motion: reduce) {
-  .board > .book.pressing, .board > .book.held { transition: none; }
+  .board > .book.pressing, .board > .book.held, .fav-cover.pressing, .fav-cover.held, .hold-cover.pressing, .hold-cover.held { transition: none; }
   .book.armed .swipe-mark { animation: none; }
   .press-menu, .press-scrim { animation: press-scrim-in 150ms ease; }
 }
@@ -1196,7 +1197,7 @@ input, textarea { scroll-margin-block: 24px; }
 /* ---------- toast ---------- */
 
 .toast {
-  position: fixed; left: 50%; bottom: 24px;
+  position: fixed; inset: auto; left: 50%; bottom: 24px; margin: 0; border: 0; overflow: visible;
   display: flex; align-items: center; gap: 14px;
   background: color-mix(in srgb, var(--ink) 80%, transparent); color: var(--bg);
   -webkit-backdrop-filter: blur(14px) saturate(1.6);
@@ -1209,6 +1210,7 @@ input, textarea { scroll-margin-block: 24px; }
   @starting-style { opacity: 0; transform: translate(-50%, 12px); }
 }
 body.has-topbar .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
+.toast[hidden] { display: none; }
 .toast-action {
   font: inherit; font-weight: 600; background: none; border: none; color: var(--star);
   cursor: pointer; padding: 2px 4px;
@@ -1821,6 +1823,19 @@ html.theme-fade::view-transition-new(root) {
   transition: transform 160ms var(--ease-out), box-shadow 160ms ease;
 }
 .fav-cover:active { transform: scale(0.97); }
+/* Hold a cover of mine for its menu: it sinks while it waits, then lifts above the dimmed page. Nothing here for the
+   covers on someone else's profile, and no swipe. */
+.fav-cover { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: pan-y; }
+.fav-cover.pressing { transform: scale(0.94); transition: transform 320ms var(--ease-out); }
+.fav-cover.held, .fav-cover.held:active { position: relative; z-index: 20; transform: scale(1.04); box-shadow: var(--shadow-md); transition: transform 240ms var(--ease-out), box-shadow 240ms ease; }
+.fav-cover img { -webkit-user-drag: none; }
+.fav-hint[hidden] { display: none; }
+/* The big cover on a book you can edit: held for "Change cover", like a favourite. */
+.hold-cover { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: pan-y; }
+.hold-cover.pressing { transform: scale(0.96); transition: transform 320ms var(--ease-out); }
+.hold-cover.held { position: relative; z-index: 20; transform: scale(1.04); transition: transform 240ms var(--ease-out); }
+.hold-cover img { -webkit-user-drag: none; }
+.cover-wrap.hold-cover { pointer-events: auto; } /* the wrap lets touches through on list cards; on a sheet the cover is the target */
 .fav-cover .cover-fav { width: 100%; height: auto; aspect-ratio: 2 / 3; }
 .fav-cover[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink-3); }
 .fav-cover:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
