@@ -1,7 +1,7 @@
 name: Keep Supabase awake
 
 # Free Supabase projects pause after about a week without database activity.
-# This reads one row every 3 days so the board is always up between meetups.
+# This calls a harmless database function every 3 days so the board is always up between meetups.
 on:
   schedule:
     - cron: "23 6 */3 * *"
@@ -18,12 +18,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Read one row
+      - name: Call the database
         run: |
           node --input-type=module -e '
             const { CONFIG } = await import("./config.js");
-            const res = await fetch(`${CONFIG.supabaseUrl}/rest/v1/books?select=id&limit=1`, {
-              headers: { apikey: CONFIG.supabaseKey },
+            // The tables are closed to the public key, so a direct read answers 401.
+            // calendar_feed is open to it and looks the token up in the database.
+            const res = await fetch(`${CONFIG.supabaseUrl}/rest/v1/rpc/calendar_feed`, {
+              method: "POST",
+              headers: { apikey: CONFIG.supabaseKey, "Content-Type": "application/json" },
+              body: JSON.stringify({ p_token: "keepalive" }),
             });
             console.log("Supabase answered", res.status);
             if (!res.ok) process.exit(1);
