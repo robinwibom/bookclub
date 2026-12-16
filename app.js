@@ -6597,11 +6597,13 @@ async function refreshCandidates() {
   renderLeaderboard(data || {});
 }
 
-function syncBoardTabs() {
+function syncBoardTabs({ panels = true } = {}) {
   const tabs = [byId("tab-suggestions"), byId("tab-candidates")];
   const single = byId("tab-candidates").hidden;
-  byId("board").hidden = candidatesView;
-  byId("candidates").hidden = !candidatesView;
+  if (panels) {
+    byId("board").hidden = candidatesView;
+    byId("candidates").hidden = !candidatesView;
+  }
   byId("board-tabs").toggleAttribute("data-single", single);
   tabs.forEach((tab, i) => {
     const on = candidatesView === (i === 1);
@@ -6611,6 +6613,37 @@ function syncBoardTabs() {
   if (single) byId("tab-suggestions").tabIndex = -1;
   sortWrap.hidden = candidatesView || suggestions().length < 2;
   if (candidatesView) closeSortMenu(false);
+  placeTabLine();
+}
+
+// One underline that glides: its place is measured from the active tab, so it follows resizes and hidden/shown tabs.
+let tabLineReady = false;
+function placeTabLine() {
+  const bar = byId("board-tabs");
+  const tab = byId(candidatesView && !byId("tab-candidates").hidden ? "tab-candidates" : "tab-suggestions");
+  if (!tab.offsetWidth) { tabLineReady = false; return; }
+  bar.style.setProperty("--line-x", tab.offsetLeft + "px");
+  bar.style.setProperty("--line-w", String(tab.offsetWidth));
+  // The first placement (and any after the tabs were hidden) jumps there; later ones glide.
+  if (!tabLineReady) { bar.removeAttribute("data-glide"); tabLineReady = true; requestAnimationFrame(() => bar.setAttribute("data-glide", "")); }
+}
+new ResizeObserver(placeTabLine).observe(byId("board-tabs"));
+document.fonts?.ready.then(placeTabLine);
+
+// Panels cross-fade: the one leaving fades out, then the new one fades in; a new tap settles whatever is running.
+let panelFade = 0;
+function settlePanels() { panelFade++; ["board", "candidates"].forEach((id) => byId(id).getAnimations().forEach((a) => a.cancel())); }
+function fadePanels(out, into) {
+  const id = ++panelFade;
+  const sec = out.parentElement;
+  sec.style.minHeight = sec.offsetHeight + "px"; // the page keeps its height while the panels trade places
+  const ease = "cubic-bezier(0.33, 0, 0.2, 1)";
+  out.animate({ opacity: [1, 0] }, { duration: 120, easing: ease, fill: "forwards" }).onfinish = () => {
+    if (id !== panelFade) return;
+    out.getAnimations().forEach((a) => a.cancel());
+    syncBoardTabs();
+    into.animate({ opacity: [0, 1] }, { duration: 240, easing: ease }).onfinish = () => { if (id === panelFade) sec.style.minHeight = ""; };
+  };
 }
 
 function setBoardView(on, { animate = true, focus = false } = {}) {
@@ -6622,14 +6655,12 @@ function setBoardView(on, { animate = true, focus = false } = {}) {
     if (!candidatesSig) byId("candidates").replaceChildren(el("p", { class: "rank-note", text: "Loading…" }));
     refreshCandidates();
   }
-  syncBoardTabs();
-  const panel = on ? byId("candidates") : byId("board");
-  // The panel eases in; the one leaving is gone at once, so a tap never waits on motion.
-  if (animate) {
-    panel.animate(
-      reduceMotion.matches ? { opacity: [0, 1] } : { opacity: [0, 1], transform: ["translateY(6px)", "none"] },
-      { duration: reduceMotion.matches ? 150 : 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
-  }
+  settlePanels();
+  byId("board").parentElement.style.minHeight = "";
+  if (animate && !reduceMotion.matches) {
+    syncBoardTabs({ panels: false });
+    fadePanels(byId(on ? "board" : "candidates"), byId(on ? "candidates" : "board"));
+  } else syncBoardTabs();
   if (focus) byId(on ? "tab-candidates" : "tab-suggestions").focus({ preventScroll: true });
 }
 

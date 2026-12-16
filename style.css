@@ -3629,3 +3629,15 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .vote-title em { font-style: normal; color: var(--star); }
 .vote-foot { min-height: 1.45em; margin: 16px 0 4px; font-size: 14px; color: var(--ink-2); text-align: center; }
 @media (prefers-reduced-motion: reduce) { .vote-rank { transition: opacity 160ms ease; transform: none; } }
+
+/* tab-slide: one underline that glides to the active tab; the labels cross-fade */
+.board-tabs { position: relative; --line-x: 0px; --line-w: 0; }
+.board-tab::after { display: none; }
+.board-tabs::after {
+  content: ""; position: absolute; left: 0; bottom: 0; width: 1px; height: 2px; border-radius: 1px; background: var(--ink);
+  transform-origin: 0 50%; transform: translateX(var(--line-x)) scaleX(var(--line-w)); pointer-events: none;
+}
+.board-tabs[data-glide]::after { transition: transform 340ms cubic-bezier(0.33, 0, 0.2, 1); }
+.board-tabs[data-single]::after { display: none; }
+.board-tab { transition: color 340ms cubic-bezier(0.33, 0, 0.2, 1); }
+@media (prefers-reduced-motion: reduce) { .board-tabs[data-glide]::after, .board-tab { transition: none; } }
