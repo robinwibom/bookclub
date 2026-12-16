@@ -1,5 +1,6 @@
 import { createClient } from "./vendor/supabase.js?v=2.120.0";
 import { CONFIG } from "./config.js";
+import { startAnalytics, track, identify, forget, isOff, setOff } from "./analytics.js?v=20261216-1930";
 import { meetFrom, meetRange as meetRangeText, meetingEvent, icsFile } from "./ics.js?v=20261215-1640";
 
 // How many places a list has, and the other settings a club's organisers choose (Club settings).
@@ -3787,6 +3788,7 @@ async function saveMeeting(book, editing, view) {
     if (run && done) return fail(`Planned ${done} of ${rows.length}. Try again to plan the rest.`);
     return fail(String(error.message).includes("NOT_ALLOWED") ? "Only moderators can plan meetings." : "Couldn't save. Try again.");
   }
+  track("meeting_saved", { repeat: !!run, changed: !!editing });
   await loadMeetings();
   if (pagesLost) toast("Saved the meeting, but not its pages. Try again from Change.");
   else if (placeLost) toast("Saved the meeting, but not where it is. Try again from Change.");
@@ -3862,6 +3864,7 @@ function renderQuoteSheet(book, view) {
         const { error } = await db.rpc("set_quote", { p_session: m.id, p_text: text, p_page: parseInt(view.page, 10) || null });
         ownQuotes.delete(m.id);
         if (error) { view.error = "Couldn't add it. Try again."; renderQuoteSheet(book, view); return; }
+        track("quote_saved");
         await loadMeetings();
         slideSheetContent(1, () => {
           Object.assign(view, { editing: false, quotes: null, error: "", typing: false });
@@ -4044,6 +4047,7 @@ async function toggleMark(bookId, has) {
     toast("Couldn't save that. Try again.");
     return;
   }
+  track(has ? "read_mark_removed" : "read_mark_added");
   // The database also adds the book to your Read list (or takes it off again), so the profile follows.
   if (state.account) loadReadList();
 }
@@ -4742,6 +4746,7 @@ async function saveRanking() {
         return;
       }
       lastSavedRanking = sent;
+      track("top_list_saved", { picks: sent.length });
       if (version === rankVersion) {
         rankSaving = false;
         lastSavedRanking = null;
@@ -5421,6 +5426,7 @@ async function loadClubs() {
 
 function applyClubs(data) {
   state.account = data?.account || null;
+  identify(state.account);
   state.profile = { ...(data?.profile || { colour: null, photo: null }), ...(state.profileExtra || {}) };
   state.clubs = data?.clubs || [];
   // The open club's name, look and covers stay fresh too.
@@ -5794,6 +5800,7 @@ const endClubLink = () => document.documentElement.classList.remove("club-link")
 
 async function enterClub(c, { push = true } = {}) {
   if (c.suspended) { toast(`${c.name} is suspended`); return; }
+  track("club_opened");
   endClubLink();
   clearClub();
   state.club = c;
@@ -6281,6 +6288,8 @@ async function openJoinFlow(mode, { code = "" } = {}) {
   // Either way the name your friends see comes before the club details.
   if (mode === "create") mode = state.account ? "myname" : "profile";
   flow = { mode, code, colour: CLUB_COLOURS[1], symbol: "book", myName: mode === "myname" ? state.clubs[0]?.name_here || "" : "" };
+  flowStarted = { mode, done: false };
+  track("join_flow_opened", { mode });
   if (mode === "invite") {
     const ok = await loadPreview(code);
     if (!ok) { flow.mode = "code"; renderFlow(); joinMessage(previewLimited ? FLOW_ERRORS.RATE_LIMITED : "That invite doesn't work anymore. Ask for a new link.", true, "join-code"); }
@@ -6289,6 +6298,7 @@ async function openJoinFlow(mode, { code = "" } = {}) {
   joinEl.querySelector("input")?.focus();
 }
 
+let flowStarted = null; // { mode, done }: how the open start/join sheet began, and whether it got to the end
 let previewLimited = false; // the last invite lookup was refused for too many wrong codes
 async function loadPreview(code) {
   const { data, error } = await db.rpc("club_preview", { p_code: code });
@@ -6309,7 +6319,11 @@ function openJoin(action) {
 }
 
 byId("join-cancel").addEventListener("click", () => { afterJoin = null; joinEl.close(); });
-joinEl.addEventListener("close", () => { if (flow) for (const key of ["badge", "banner"]) releaseCreatePhoto(flow, key); });
+joinEl.addEventListener("close", () => {
+  if (flowStarted && !flowStarted.done) track("join_flow_abandoned", { mode: flowStarted.mode, step: flow?.mode || null });
+  flowStarted = null;
+  if (flow) for (const key of ["badge", "banner"]) releaseCreatePhoto(flow, key);
+});
 joinEl.addEventListener("click", (e) => { if (e.target === joinEl) { afterJoin = null; joinEl.close(); } });
 // How long a PIN lock lasts: 15 minutes, then 1 hour, then 24 hours.
 const lockedText = (min) => {
@@ -6362,7 +6376,7 @@ byId("join-form").addEventListener("submit", async (e) => {
     else joinEl.querySelector("input")?.focus();
     return;
   }
-  if (f.mode === "invite" && f.preview.member) { joinEl.close(); await openClubBySlug(f.preview.slug); return; }
+  if (f.mode === "invite" && f.preview.member) { if (flowStarted) flowStarted.done = true; track("join_flow_done", { mode: "invite" }); joinEl.close(); await openClubBySlug(f.preview.slug); return; }
   if (f.mode === "forgot") {
     if (!USERNAME_RE.test(username)) { joinMessage(FLOW_ERRORS.BAD_USERNAME, true, "join-username"); byId("join-username").focus(); return; }
     btn.disabled = true;
@@ -6373,7 +6387,7 @@ byId("join-form").addEventListener("submit", async (e) => {
     renderFlow();
     return;
   }
-  if (f.mode === "forgot-sent") { afterJoin = null; joinEl.close(); return; }
+  if (f.mode === "forgot-sent") { afterJoin = null; if (flowStarted) flowStarted.done = true; joinEl.close(); return; }
   if (f.mode === "myname") {
     const name = val("join-name");
     if (!name) { joinMessage("Add your name first.", true, "join-name"); byId("join-name").focus(); return; }
@@ -6408,6 +6422,7 @@ byId("join-form").addEventListener("submit", async (e) => {
     joinMessage(why, true, ERROR_FIELDS[data.error] || []);
     return;
   }
+  track("join_step_done", { mode: f.mode });
   if ((f.mode === "invite" && needPin) || (f.mode === "signin" && f.code)) {
     // Signed in or signed up. On to your name in this club.
     await loadClubs().catch(() => {});
@@ -6423,6 +6438,8 @@ byId("join-form").addEventListener("submit", async (e) => {
     joinEl.querySelector("input")?.focus();
     return;
   }
+  if (flowStarted) flowStarted.done = true;
+  track("join_flow_done", { mode: f.mode });
   joinEl.close();
   for (const key of ["badge", "banner"]) releaseCreatePhoto(f, key);
   flow = null;
@@ -6990,6 +7007,21 @@ function renderClubMenu() {
 let pinOpen = false;
 let deleteOpen = false;
 let deleteInfo = null; // what deleting would do, from leave_info
+// What is counted, in a line, and a way to switch it off. Nothing here when no analytics key is set.
+function usageField() {
+  if (!CONFIG.posthogKey) return null;
+  const off = isOff();
+  const note = el("p", { class: "rank-note", text: off ? "Not counting your visits." : "We count which screens and buttons get used, never names, PINs or what you write." });
+  const btn = el("button", { class: "btn btn-quiet", type: "button", "data-key": "usage-toggle" }, off ? "Turn on" : "Turn off");
+  btn.addEventListener("click", () => {
+    const next = !isOff();
+    setOff(next);
+    btn.textContent = next ? "Turn on" : "Turn off";
+    note.textContent = next ? "Not counting your visits." : "We count which screens and buttons get used, never names, PINs or what you write.";
+  });
+  return el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Visits" }), note, btn);
+}
+
 function renderProfile() {
   if (!state.account) return;
   const pinField = (id, label) => el("input", { id, inputmode: "numeric", pattern: "[0-9]*", maxlength: "4", autocomplete: "off",
@@ -7052,6 +7084,7 @@ function renderProfile() {
       newsRow()),
     state.isAdmin ? el("div", { class: "club-navs" }, navRow("admin", "Admin", ICONS.person)) : null,
     deleteSection(),
+    usageField(),
     el("div", { class: "club-foot" },
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "log-out", onclick: logOut }, "Log out")),
   ].filter(Boolean));
@@ -7805,6 +7838,7 @@ byId("account-btn").addEventListener("click", () => {
 async function logOut() {
   const { error } = await db.rpc("forget_device");
   if (error) { toast("Couldn't log out. Try again."); return; }
+  forget();
   forgetLastSeen();
   clubSheet.close();
   state.account = null;
@@ -9121,6 +9155,7 @@ function duplicateOnShelf() {
 function openForm(book = null, { fromScreen = false } = {}) {
   if (!state.canWrite) return;
   state.editingId = book ? book.id : null;
+  track(book ? "edit_form_opened" : "suggest_opened", { from_screen: fromScreen });
   syncTbrPick();
   $("form-title").textContent = book ? "Edit book" : "Suggest a book";
   $("save-form").textContent = book ? "Save changes" : "Suggest";
@@ -9531,6 +9566,7 @@ async function workDescription(key) {
 async function useMatch() {
   const m = form.match;
   if (!m) return;
+  track("match_confirmed");
   const yes = $("cover-match-yes");
   yes.disabled = true;
   yes.textContent = "Filling in…";
@@ -9873,7 +9909,7 @@ async function saveForm(event) {
     return;
   }
   if (state.editingId) toast("Changes saved");
-  else toast(`Suggested “${title}”`);
+  else { toast(`Suggested “${title}”`); track("book_suggested", { pages_known: !!row.pages }); }
   closeForm();
   scheduleReload();
 }
@@ -10184,6 +10220,7 @@ async function sendFeedback() {
     paintFeedback();
     return;
   }
+  track("feedback_sent", { kind: fb.kind, shots: paths.length });
   resetFeedback();
   toast("Thanks. It's on its way to the developer.");
   closeFeedback();
@@ -11745,6 +11782,7 @@ document.addEventListener("pointerdown", (e) => {
 });
 
 async function start() {
+  startAnalytics();
   applyTheme();
   document.title = CONFIG.siteName;
 

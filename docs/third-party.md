@@ -20,6 +20,24 @@ npx esbuild entry.js --bundle --format=esm --minify --target=es2020 --legal-comm
 Then change the version in `?v=` where `app.js` imports it and in the `modulepreload` link in
 `index.html`, so browsers fetch the new file.
 
+## posthog-js
+
+`vendor/posthog.js` is [posthog-js](https://github.com/PostHog/posthog-js) 1.464.1 (Apache-2.0 and MIT), bundled into one
+file the same way as supabase-js. `analytics.js` loads it lazily once the page has settled, and only when a
+project key is set in `config.js`. See `docs/analytics.md`.
+
+To update it, in an empty folder outside the repo:
+
+```
+npm i posthog-js@latest esbuild
+echo 'import posthog from "posthog-js"; export default posthog;' > entry.js
+npx esbuild entry.js --bundle --format=esm --minify --target=es2020 --legal-comments=none \
+  --banner:js='/* posthog-js X.Y.Z (Apache-2.0 / MIT), bundled for the browser. See docs/third-party.md. */' \
+  --outfile=vendor/posthog.js
+```
+
+Then change the version in `?v=` where `analytics.js` imports it.
+
 ## Hardcover
 
 The outside rating on a Read book comes from [Hardcover](https://hardcover.app) through the
