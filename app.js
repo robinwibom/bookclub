@@ -6624,8 +6624,11 @@ function setBoardView(on, { animate = true, focus = false } = {}) {
   }
   syncBoardTabs();
   const panel = on ? byId("candidates") : byId("board");
+  if (!on) stopCandidatesReveal();
+  // Rows bring their own entrance when the answer is new; otherwise the panel eases in.
+  const revealed = on && animate && candidatesSig && !candidatesRevealed && revealCandidates();
   // The panel eases in; the one leaving is gone at once, so a tap never waits on motion.
-  if (animate) {
+  if (animate && !revealed) {
     panel.animate(
       reduceMotion.matches ? { opacity: [0, 1] } : { opacity: [0, 1], transform: ["translateY(6px)", "none"] },
       { duration: reduceMotion.matches ? 150 : 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
@@ -6654,6 +6657,9 @@ afterRender.push(() => {
   if (candidatesClub !== club) {
     candidatesClub = club;
     candidatesSig = "";
+    candidatesRevealed = false;
+    candidatesRevealAt = -1e9;
+    stopCandidatesReveal();
     byId("candidates").replaceChildren();
     if (candidatesView) setBoardView(false, { animate: false });
   }
@@ -6666,6 +6672,45 @@ afterRender.push(() => {
   else if (candidatesView) refreshCandidates();
   syncBoardTabs();
 });
+
+// Top candidates: a calm reveal the first time the tab is shown for this answer. Redraws,
+// realtime updates and a quick return to the tab stay still.
+let candidatesRevealed = false, candidatesRevealAt = -1e9, candidatesRun = [];
+function stopCandidatesReveal() {
+  candidatesRun.forEach((a) => a.cancel?.());
+  candidatesRun = [];
+}
+function revealCandidates() {
+  if (!candidatesView || candidatesRevealed || !candidatesSig) return false;
+  candidatesRevealed = true;
+  const recent = performance.now() - candidatesRevealAt < 4000;
+  candidatesRevealAt = performance.now();
+  const rows = [...byId("candidates").querySelectorAll(".lb-row")];
+  if (recent || reduceMotion.matches || !rows.length) return false;
+  stopCandidatesReveal();
+  const opts = (delay) => ({ duration: 380, delay, easing: CALM, fill: "backwards" });
+  rows.forEach((row, i) => {
+    const d = Math.min(i, 5) * 40;
+    candidatesRun.push(row.animate({ opacity: [0, 1], transform: ["translateY(8px)", "none"] }, opts(d)));
+    const bar = row.querySelector(".lb-bar span");
+    if (bar) candidatesRun.push(bar.animate({ transform: ["scaleX(0)", bar.style.transform || "none"] }, opts(d + 80)));
+    const num = row.querySelector(".lb-points strong");
+    const to = Number(num?.textContent);
+    if (num && Number.isFinite(to) && to > 0) {
+      const t0 = performance.now() + d + 80, token = {};
+      num.textContent = "0";
+      const tick = (now) => {
+        if (token.stop) return;
+        const t = Math.min(1, Math.max(0, (now - t0) / 380));
+        num.textContent = String(Math.round(to * (1 - (1 - t) ** 3)));
+        if (t < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      candidatesRun.push({ cancel: () => { token.stop = true; num.textContent = String(to); } });
+    }
+  });
+  return true;
+}
 
 function renderLeaderboard({ books = [], people = null, top: limit = topN() }) {
   const full = Array.isArray(people);
@@ -6730,6 +6775,10 @@ function renderLeaderboard({ books = [], people = null, top: limit = topN() }) {
           el("button", { class: "btn btn-quiet btn-sm sheet-remove", type: "button", "data-key": "clear-picks", onclick: clearPicks }, "Clear picks"))
       : null,
   ].filter(Boolean));
+  // A redraw while the tab is open stays still; one made out of sight is a new answer to reveal.
+  stopCandidatesReveal();
+  if (!candidatesView) candidatesRevealed = false;
+  else revealCandidates();
 }
 
 // A new round without starting a book. Organisers only; the database checks too.
