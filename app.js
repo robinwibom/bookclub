@@ -5497,6 +5497,8 @@ function renderHome() {
   const focusKey = document.activeElement?.dataset?.key;
   const items = state.clubs.map(clubTile);
   if (signedIn) {
+    if (!iconVote) loadIconVote();
+    items.push(iconVoteTile());
     items.push(tbrTile());
     items.push(readListTile());
     items.push(el("button", { class: "club-cta", type: "button", "data-key": "club-start", onclick: openStart },
@@ -5868,6 +5870,103 @@ function openStart() { startSheet.show(); }
 byId("start-create").addEventListener("click", () => { startSheet.close(); openJoinFlow("create"); });
 byId("start-join").addEventListener("click", () => { startSheet.close(); openJoinFlow("code"); });
 byId("start-find").addEventListener("click", () => { startSheet.close(); openFind(); });
+
+/* Icon vote (temporary): everyone picks up to three of nine icons for the app, in order, and the points
+   work like the top 3 books (10, 8, 5), shown 0-100. Scores show once you've voted.
+   supabase/2026-12-16-icon-vote.sql */
+
+const VOTE_ICONS = ["k1", "k2", "k3", "h1y", "h2y", "j1y", "h1d", "h2d", "j1d"];
+const voteIconSrc = (id) => `icons/vote/${id}.svg`;
+let iconVote = null;      // { mine, voters, results } from the database
+let votePicks = [];       // what the sheet shows; saved a moment after the last tap
+let voteSaveTimer = 0;
+let voteSeq = 0;
+
+function iconVoteTile() {
+  const mine = iconVote?.mine?.length ? iconVote.mine : null;
+  const preview = mine || ["k1", "h1y", "j1y"];
+  return el("button", { class: "vote-row" + (mine ? " voted" : ""), type: "button", "data-key": "icon-vote-open", "aria-haspopup": "dialog", onclick: openIconVote },
+    el("span", { class: "vote-row-icons", "aria-hidden": "true" }, ...preview.map((id) => el("img", { src: voteIconSrc(id), alt: "", width: 30, height: 30 }))),
+    el("span", { class: "tbr-row-text" }, el("b", { text: mine ? "Your icon picks" : "Pick our new icon" })),
+    chevronIcon());
+}
+
+async function loadIconVote() {
+  const seq = ++voteSeq;
+  const { data, error } = await db.rpc("icon_vote");
+  if (seq !== voteSeq || error || !data) return;
+  iconVote = data;
+  if (!byId("icon-vote").open) votePicks = [...(data.mine || [])];
+  paintIconVote();
+  const row = byId("club-list").querySelector(".vote-row");
+  if (row) row.replaceWith(iconVoteTile());
+}
+
+const voteSheet = bottomSheet(byId("icon-vote"), "icon-vote-grip", "icon-vote-close", () => {
+  flushIconVote();
+  byId("club-list").querySelector(".vote-row")?.focus({ preventScroll: true });
+});
+function openIconVote() {
+  votePicks = [...(iconVote?.mine || [])];
+  paintIconVote();
+  voteSheet.show();
+  loadIconVote();
+}
+
+function paintIconVote() {
+  const grid = byId("icon-vote-grid");
+  if (!grid.children.length) {
+    VOTE_ICONS.forEach((id, i) => grid.append(el("button", { class: "vote-pick", type: "button", "data-icon": id, onclick: () => tapIcon(id) },
+      el("img", { src: voteIconSrc(id), alt: "", width: 96, height: 96 }),
+      el("span", { class: "vote-num", "aria-hidden": "true", text: String(i + 1) }),
+      el("span", { class: "vote-rank", "aria-hidden": "true" }),
+      el("span", { class: "vote-score", "aria-hidden": "true" }))));
+  }
+  const saved = !!iconVote?.mine?.length;
+  const scores = Object.fromEntries((iconVote?.results || []).map((r) => [r.icon, r]));
+  grid.classList.toggle("show-scores", saved);
+  grid.querySelectorAll(".vote-pick").forEach((b, i) => {
+    const id = b.dataset.icon, at = votePicks.indexOf(id), r = scores[id];
+    b.setAttribute("aria-pressed", at >= 0);
+    if (at >= 0) b.querySelector(".vote-rank").textContent = String(at + 1);
+    b.querySelector(".vote-score").textContent = r && r.points > 0 ? String(r.score) : "–";
+    b.setAttribute("aria-label", `Icon ${i + 1}` + (at >= 0 ? `, your pick ${at + 1}` : "") + (saved && r ? `, ${r.points > 0 ? r.score + " points" : "no points yet"}` : ""));
+  });
+  const n = iconVote?.voters || 0;
+  byId("icon-vote-foot").textContent = !votePicks.length ? "Tap up to three, your favourite first."
+    : saved ? `${n} ${n === 1 ? "person has" : "people have"} voted.` : "";
+}
+
+// Tap to pick, tap again to take it back. With three picked, a new one takes the place of your third.
+function tapIcon(id) {
+  const at = votePicks.indexOf(id);
+  if (at >= 0) votePicks.splice(at, 1);
+  else if (votePicks.length < 3) votePicks.push(id);
+  else votePicks[2] = id;
+  paintIconVote();
+  clearTimeout(voteSaveTimer);
+  voteSaveTimer = setTimeout(saveIconVote, 500);
+}
+
+function flushIconVote() {
+  if (!voteSaveTimer) return;
+  clearTimeout(voteSaveTimer);
+  saveIconVote();
+}
+
+async function saveIconVote() {
+  voteSaveTimer = 0;
+  const picks = [...votePicks];
+  if (JSON.stringify(picks) === JSON.stringify(iconVote?.mine || [])) return;
+  const seq = ++voteSeq;
+  const { data, error } = await db.rpc("set_icon_vote", { p_icons: picks });
+  if (error) { toast("Couldn't save your vote. Try again in a moment."); return; }
+  if (seq !== voteSeq || !data) return;
+  iconVote = data;
+  paintIconVote();
+  const row = byId("club-list").querySelector(".vote-row");
+  if (row) row.replaceWith(iconVoteTile());
+}
 
 /* Find a club: public clubs, searched by name. Private clubs never show up here. A result opens the
    same invite page as a link would, where someone without an account makes one on the way in. */
