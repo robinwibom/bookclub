@@ -3374,6 +3374,15 @@ function planWhen(list) {
 
 // The highest To there can be: the book's last page, while reading pages.
 const planMax = (d, book, from) => (d.unit === "pages" && book.pages >= from ? book.pages : null);
+// Nobody reads past this many pages or chapters; the database refuses more (2026-12-16-input-limits.sql).
+const MAX_PAGES = 20000, MAX_CHAPTERS = 999;
+const planCap = (d) => (d.unit === "chapters" ? MAX_CHAPTERS : MAX_PAGES);
+// A number field holds only as many digits as its top value has, so a long run of 9s can't be typed or pasted.
+const capDigits = (input, max) => {
+  const room = String(max).length;
+  if (input.value.length > room) input.value = input.value.slice(0, room);
+  return input.value;
+};
 
 // From moved: To keeps its distance from From until the person has typed in To
 // themselves. Either way To never sits below From. Says whether To changed.
@@ -3389,6 +3398,15 @@ function planFollow(d, book) {
   return false;
 }
 
+// From was left: pull it back inside the book. Gives the hint to show.
+function planSettleFrom(d, book) {
+  const from = parseInt(d.from, 10);
+  if (Number.isNaN(from)) return "";
+  const top = d.unit === "pages" && book.pages > 0 ? book.pages : planCap(d);
+  if (from > top) { d.from = String(top); return d.unit === "pages" && book.pages > 0 ? `The book ends at page ${top}` : `Up to ${top.toLocaleString("en-GB")}`; }
+  return "";
+}
+
 // To was left: pull it back inside From and the last page. Gives the hint to show.
 function planSettleTo(d, book) {
   const from = parseInt(d.from, 10), to = parseInt(d.to, 10);
@@ -3397,6 +3415,7 @@ function planSettleTo(d, book) {
   if (to < low) { d.to = String(low); return from >= 1 ? "To starts at From" : "To starts at 1"; }
   const max = planMax(d, book, low);
   if (max && to > max) { d.to = String(max); return `The book ends at page ${max}`; }
+  if (to > planCap(d)) { d.to = String(planCap(d)); return `Up to ${planCap(d).toLocaleString("en-GB")}`; }
   return "";
 }
 
@@ -3453,6 +3472,7 @@ function planRun(book, d) {
   if (!days || !when || Number.isNaN(+when)) return { hint: "Pick a day and time to see the dates." };
   if (!to || to < from) return { hint: `Say which ${d.unit === "chapters" ? "chapter" : "page"} to read to.` };
   const size = to - from + 1;
+  if (to > planCap(d)) return { hint: "That reaches further than a book goes." };
   const known = d.unit === "pages" && book.pages > 0 ? book.pages : 0;
   const fit = known ? Math.ceil((known - from + 1) / size) : 12;
   if (known && fit < 2) return { hint: "That already reaches the end of the book." };
@@ -3465,6 +3485,7 @@ function planRun(book, d) {
     return { at: new Date(when.getFullYear(), when.getMonth(), when.getDate() + i * days, when.getHours(), when.getMinutes()),
       unit: d.unit, from_n: start, to_n: end, end: Boolean(known) && i === count - 1 };
   });
+  if (rows[rows.length - 1].to_n > planCap(d)) return { hint: "That reaches further than a book goes. Try fewer meetings." };
   return { rows, count, max };
 }
 
@@ -3508,21 +3529,30 @@ function renderPlanSheet(book, view) {
   const bounds = () => {
     const from = parseInt(d.from, 10), max = planMax(d, book, from >= 1 ? from : 1);
     nums.to.min = from >= 1 ? from : 1;
-    if (max) nums.to.max = max; else nums.to.removeAttribute("max");
+    nums.to.max = max || planCap(d);
+    nums.from.max = d.unit === "pages" && book.pages > 0 ? book.pages : planCap(d);
     finishSync();
   };
   let fresh = false; // so the click that focuses To doesn't undo the selection
   const num = (key, label) => el("label", { class: "meet-num" }, label,
     nums[key] = el("input", { type: "number", inputmode: "numeric", min: "1", value: String(d[key] ?? ""), "aria-describedby": "meet-hint",
       oninput: (e) => {
-        d[key] = e.target.value;
+        d[key] = capDigits(e.target, planCap(d));
         d[key + "Touched"] = true;
         say("");
         if (key === "from" && planFollow(d, book)) nums.to.value = d.to;
         bounds();
         showRun();
       },
-      onchange: key === "to" ? () => { say(planSettleTo(d, book)); nums.to.value = d.to; bounds(); showRun(); } : null,
+      onchange: key === "to" ? () => { say(planSettleTo(d, book)); nums.to.value = d.to; bounds(); showRun(); }
+        : () => {
+          const note = planSettleFrom(d, book);
+          nums.from.value = d.from;
+          planFollow(d, book);
+          const toNote = planSettleTo(d, book);
+          say(note || toNote);
+          nums.to.value = d.to; bounds(); showRun();
+        },
       onfocus: key === "to" ? (e) => { e.target.select(); fresh = true; } : null,
       onmouseup: key === "to" ? (e) => { if (fresh) e.preventDefault(); fresh = false; } : null }));
   // Pages and chapters count differently: a new meeting starts over in the new unit.
@@ -3643,8 +3673,8 @@ function renderPlanSheet(book, view) {
   // Chapters: which pages they are on, so the meeting can show how far into the book it reaches. Only for one
   // meeting at a time (a repeat has no pages to name), and only when the pages can be saved.
   const pageInput = (key, label, ph) => el("label", { class: "meet-num" }, label,
-    el("input", { type: "number", inputmode: "numeric", min: "1", max: book.pages > 0 ? String(book.pages) : null, placeholder: ph, value: String(d[key] ?? ""),
-      oninput: (e) => { d[key] = e.target.value; } }));
+    el("input", { type: "number", inputmode: "numeric", min: "1", max: String(book.pages > 0 ? book.pages : MAX_PAGES), placeholder: ph, value: String(d[key] ?? ""),
+      oninput: (e) => { d[key] = capDigits(e.target, book.pages > 0 ? book.pages : MAX_PAGES); } }));
   const pagesField = el("div", { class: "meet-field meet-pages" },
     el("span", { class: "meet-field-label" }, "On pages ", el("span", { class: "optional", text: "(optional)" })),
     el("div", { class: "meet-nums" }, pageInput("pFrom", "From page", "173"), pageInput("pTo", "To page", "229")),
@@ -3705,7 +3735,7 @@ function renderPlanSheet(book, view) {
   byId("sheet-body").replaceChildren(
     el("form", { class: "meet-form", onsubmit: (e) => { e.preventDefault(); saveMeeting(book, editing, view); } },
       el("h2", { id: "sheet-title", tabindex: "-1", text: editing ? "Meeting" : "Next meeting" }),
-      el("label", {}, "When", el("input", { type: "datetime-local", required: true, value: d.when,
+      el("label", {}, "When", el("input", { type: "datetime-local", required: true, min: "2020-01-01T00:00", max: "2099-12-31T23:59", value: d.when,
         oninput: (e) => { d.when = e.target.value; showRun(); } })),
       placeReady ? el("label", {}, el("span", {}, "Where ", el("span", { class: "optional", text: "(optional)" })),
         el("input", { type: "text", class: "meet-place", "data-key": "meet-place", maxlength: "120", autocomplete: "off", enterkeyhint: "done",
@@ -3735,6 +3765,9 @@ async function saveMeeting(book, editing, view) {
   const fail = (text) => { view.error = text; renderPlanSheet(book, view); };
   if (!when || Number.isNaN(+when)) return fail("Pick a day and time.");
   if (!to || to < 1) return fail(`Say which ${d.unit === "chapters" ? "chapter" : "page"} to read to.`);
+  if (when.getFullYear() < 2020 || when.getFullYear() > 2099) return fail("Pick a day that's coming up.");
+  if (to > planCap(d) || (from && from > planCap(d))) return fail(`${d.unit === "chapters" ? "Chapters go up to 999." : "Pages go up to 20,000."}`);
+  if (d.unit === "pages" && book.pages > 0 && to > book.pages) return fail(`The book ends at page ${book.pages}.`);
   if (from && from > to) return fail("From comes before To.");
   if (d.tasks.some((t) => !t.member && !t.text.trim())) return fail("Say what everyone should do.");
   if (d.unit === "chapters" && (editing || d.repeat === "once") && (parseInt(d.pFrom, 10) || parseInt(d.pTo, 10))) {
@@ -3859,6 +3892,8 @@ function renderQuoteSheet(book, view) {
         e.preventDefault();
         const text = (view.text || "").trim();
         if (!text) { view.error = "Write the quote first."; renderQuoteSheet(book, view); return; }
+        const pageCap = book.pages > 0 ? book.pages : MAX_PAGES;
+        if (parseInt(view.page, 10) > pageCap) { view.error = book.pages > 0 ? `The book ends at page ${book.pages}.` : "Pages go up to 20,000."; renderQuoteSheet(book, view); return; }
         const { error } = await db.rpc("set_quote", { p_session: m.id, p_text: text, p_page: parseInt(view.page, 10) || null });
         ownQuotes.delete(m.id);
         if (error) { view.error = "Couldn't add it. Try again."; renderQuoteSheet(book, view); return; }
@@ -3873,7 +3908,8 @@ function renderQuoteSheet(book, view) {
       el("label", { class: "quote-field" }, el("span", { class: "sr-only", text: "Quote" }),
         el("textarea", { rows: "5", maxlength: "500", oninput: (e) => { view.text = e.target.value; } }, view.text || "")),
       el("label", { class: "meet-num quote-page" }, "Page",
-        el("input", { type: "number", inputmode: "numeric", min: "1", value: String(view.page ?? ""), oninput: (e) => { view.page = e.target.value; } })),
+        el("input", { type: "number", inputmode: "numeric", min: "1", max: String(book.pages > 0 ? book.pages : MAX_PAGES), value: String(view.page ?? ""),
+          oninput: (e) => { view.page = capDigits(e.target, book.pages > 0 ? book.pages : MAX_PAGES); } })),
       !m.mine && m.quotes ? el("p", { class: "quote-waiting" },
         el("span", { class: "quote-faces", "aria-hidden": "true" },
           ...(m.quoted_by || []).slice(0, 4).map((n) => el("span", { text: n.slice(0, 1).toUpperCase() }))),
