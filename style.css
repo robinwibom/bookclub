@@ -3629,3 +3629,14 @@ html:has(#club-head:not([hidden])) { overscroll-behavior-y: none; }
 .vote-title em { font-style: normal; color: var(--star); }
 .vote-foot { min-height: 1.45em; margin: 16px 0 4px; font-size: 14px; color: var(--ink-2); text-align: center; }
 @media (prefers-reduced-motion: reduce) { .vote-rank { transition: opacity 160ms ease; transform: none; } }
+
+/* ---------- club first paint ---------- */
+/* The placeholders are the size of the real cards, so the page holds still while the club loads. */
+.book-reading.skeleton { min-height: 233px; }
+.add-skel { pointer-events: none; opacity: 0.6; }
+/* A cover that is still arriving is just its tint; it fades in when the picture lands. */
+.cover img { transition: opacity 380ms cubic-bezier(0.33, 0, 0.2, 1); }
+.cover.cover-wait img { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .cover img { transition-duration: 200ms; } }
+/* The board's heading keeps the height the filter button gives it, so it doesn't grow when the button arrives. */
+.section-head:has(#board-tabs) { min-height: 28px; }
