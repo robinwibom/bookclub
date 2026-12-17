@@ -32,7 +32,7 @@ Deno.serve(async (req) => {
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!);
   const { data, error } = await db.rpc("calendar_feed", { p_token: token });
   if (error) return plain("Couldn't load the calendar. Try again later.", 502);
-  if (data === null) return plain("This calendar link doesn't work any more. Make a new one in Next Read.", 404);
+  if (data === null) return plain("This calendar link doesn't work any more. Make a new one in Merly.", 404);
 
   // calendar_feed answers one book's meetings after another, in order; the page and the file need each book's list.
   const rows = data as Row[];
@@ -45,7 +45,7 @@ Deno.serve(async (req) => {
     });
   });
 
-  return new Response(req.method === "HEAD" ? null : icsFile(events, { name: "Next Read meetings", refresh: REFRESH }), {
+  return new Response(req.method === "HEAD" ? null : icsFile(events, { name: "Merly meetings", refresh: REFRESH }), {
     headers: {
       "Content-Type": "text/calendar; charset=utf-8",
       "Content-Disposition": 'inline; filename="next-read.ics"',

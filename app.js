@@ -1,7 +1,7 @@
 import { createClient } from "./vendor/supabase.js?v=2.120.0";
 import { CONFIG } from "./config.js";
 import { startAnalytics, track, identify, forget, isOff, setOff } from "./analytics.js?v=20261217-0610";
-import { meetFrom, meetRange as meetRangeText, meetingEvent, icsFile } from "./ics.js?v=20261215-1640";
+import { meetFrom, meetRange as meetRangeText, meetingEvent, icsFile } from "./ics.js?v=20261217-1000";
 
 // How many places a list has, and the other settings a club's organisers choose (Club settings).
 // Clubs saved before the settings existed have none: they read as the old fixed rules.
@@ -10663,7 +10663,7 @@ const fbEl = byId("feedback");
 const fbBody = byId("feedback-body");
 const FB_KINDS = [
   ["bug", "A problem", "What happened? What did you expect instead?"],
-  ["idea", "An idea", "What would make Next Read better for you?"],
+  ["idea", "An idea", "What would make Merly better for you?"],
   ["other", "Other", "What's on your mind?"],
 ];
 const FB_MAX_SHOTS = 3;
