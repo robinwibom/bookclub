@@ -2283,12 +2283,18 @@ function calendarFile(items) {
 // Whether this person's calendar app is following the subscription (the database notes each time the feed
 // is asked for). Asked each time the meeting screen opens; until it is answered the button stays as it was.
 let calSubscribed = false;
+let calClubSubscribed = null; // the slug of the club whose own link is being followed (supabase/2026-12-17-calendar-per-club.sql)
 async function loadCalSubscribed() {
   if (!state.account) return;
-  const { data, error } = await db.rpc("calendar_subscribed");
-  const now = !error && data === true;   // before the SQL file has run, the rpc is missing: Add to calendar stays
-  if (now === calSubscribed) return;
+  const [all, one] = await Promise.all([
+    db.rpc("calendar_subscribed"),
+    state.club ? db.rpc("club_calendar_subscribed", { p_club: state.club.slug }) : Promise.resolve({ data: false }),
+  ]);
+  const now = !all.error && all.data === true;   // before the SQL file has run, the rpc is missing: Add to calendar stays
+  const club = !one.error && one.data === true ? state.club?.slug ?? null : null;
+  if (now === calSubscribed && club === calClubSubscribed) return;
   calSubscribed = now;
+  calClubSubscribed = club;
   renderMeeting();
 }
 let calBusy = false;
@@ -2701,11 +2707,13 @@ function calendarButton(m, sel, list, book) {
   if (daysUntil(m.meets_at) < 0) return null;
   // Someone whose calendar already follows every meeting has nothing to add by hand: say so instead,
   // and let the row open the page where the link and its settings live.
-  if (calSubscribed) {
+  const clubFollowed = !!state.club && calClubSubscribed === state.club.slug;
+  if (calSubscribed || clubFollowed) {
     return el("div", { class: "mt-cal" },
       el("button", { class: "mt-calbtn is-subscribed", type: "button", "data-key": "cal-subscribed", "aria-haspopup": "dialog",
-        "aria-label": "Subscribed to all meetings. Open the calendar link", onclick: (e) => openSubscribe(e.currentTarget) },
-      checkIcon(), "Subscribed to all meetings"));
+        "aria-label": `${calSubscribed ? "Subscribed to all meetings" : "Subscribed to this club's meetings"}. Open the calendar link`,
+        onclick: (e) => openSubscribe(e.currentTarget, calSubscribed ? null : state.club) },
+      checkIcon(), calSubscribed ? "Subscribed to all meetings" : "Subscribed to this club's meetings"));
   }
   const when = new Date(m.meets_at);
   const coming = list.map((x, n) => ({ m: x, i: n })).filter((x) => daysUntil(x.m.meets_at) >= 0);
@@ -3058,10 +3066,10 @@ function reactionBoard(m, i, list) {
 
 // The prompt under Add to calendar, once a meeting has been added.
 function subscribeNudge() {
-  const go = el("button", { class: "mt-btn pri", type: "button", "data-key": "meet-subscribe", "aria-haspopup": "dialog", onclick: () => { endSubNudge(); openSubscribe(); } }, "Subscribe to all meetings");
+  const go = el("button", { class: "mt-btn pri", type: "button", "data-key": "meet-subscribe", "aria-haspopup": "dialog", onclick: () => { endSubNudge(); openSubscribe(null, state.club); } }, state.club ? "Subscribe to this club" : "Subscribe to all meetings");
   const no = el("button", { class: "mt-btn quiet", type: "button", "data-key": "meet-subscribe-no", onclick: endSubNudge }, "Not now");
-  return el("div", { class: "mt-subnudge", role: "group", "aria-label": "Subscribe to all meetings" },
-    el("p", { text: "Want every meeting in your calendar, kept up to date?" }),
+  return el("div", { class: "mt-subnudge", role: "group", "aria-label": state.club ? "Subscribe to this club's meetings" : "Subscribe to all meetings" },
+    el("p", { text: state.club ? "Want this club's meetings in your calendar, kept up to date?" : "Want every meeting in your calendar, kept up to date?" }),
     el("div", { class: "mt-subnudge-btns" }, no, go));
 }
 
@@ -3120,7 +3128,7 @@ function renderMeeting() {
       pagesLine,
       placeLine(m),
       calendarButton(m, sel, list, book),
-      subNudge && !calSubscribed && !subNudgeDone() && daysUntil(m.meets_at) >= 0 ? subscribeNudge() : null),
+      subNudge && !calSubscribed && !(state.club && calClubSubscribed === state.club.slug) && !subNudgeDone() && daysUntil(m.meets_at) >= 0 ? subscribeNudge() : null),
     ...(today ? [liveEntry(m)] : askBlocks(m, today, past, plan)),
     sel === at ? rsvpRow(m) : null,
     reactionBoard(m, sel, list),
@@ -10598,7 +10606,8 @@ let subLink = undefined;   // your link's token: undefined while asking, null wh
 let subArmed = false;      // Make a new link, asked once more before it stops the old one
 let subFrom = null;        // the button that opened the page, which gets the focus back
 let subCloseTimer = 0;
-const feedUrl = (token) => `${CONFIG.supabaseUrl}/functions/v1/calendar/${token}.ics`;
+const feedUrl = (token, club) => `${CONFIG.supabaseUrl}/functions/v1/calendar/${token}${club ? `/${encodeURIComponent(club.slug)}` : ""}.ics`;
+let subClub = null;        // the club the page is for (inside a club), or null for every club (from Settings)
 
 async function loadSubLink(again = false) {
   if (subLink !== undefined && !again) return;
@@ -10608,8 +10617,9 @@ async function loadSubLink(again = false) {
   if (subEl.open) paintSubscribe();
 }
 
-function openSubscribe(from) {
+function openSubscribe(from, club = null) {
   if (!state.account) return;
+  subClub = club ? { slug: club.slug, name: club.name } : null;
   if (subNudge) endSubNudge();
   clearTimeout(subCloseTimer);
   subFrom = from || null;
@@ -10633,7 +10643,7 @@ subEl.addEventListener("cancel", (e) => { e.preventDefault(); closeSubscribe(); 
 
 function paintSubscribe() {
   const focusKey = subBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
-  const url = subLink ? feedUrl(subLink) : "";
+  const url = subLink ? feedUrl(subLink, subClub) : "";
   const back = el("button", { class: "mt-back", type: "button", "data-key": "sub-back", onclick: closeSubscribe },
     svgIcon(ICONS.back, 16, 1.7), el("span", { text: "Back" }));
   const copyMsg = el("span", { class: "sr-only", role: "status" });
@@ -10667,8 +10677,9 @@ function paintSubscribe() {
     el("div", { class: "mt-main" },
       el("div", { class: "tbr-hero" },
         el("p", { class: "mt-label mt-gold", text: "Calendar" }),
-        el("h1", { id: "subscribe-title", class: "tbr-title", text: "Subscribe to all meetings" }),
-        el("p", { class: "sub-lead", text: "Every meeting of every club you're in, in your own calendar. When a time changes or a meeting is cancelled, your calendar follows. You do nothing." })),
+        el("h1", { id: "subscribe-title", class: "tbr-title", text: subClub ? `Subscribe to ${subClub.name}` : "Subscribe to all meetings" }),
+        el("p", { class: "sub-lead", text: `${subClub ? `Every meeting of ${subClub.name}` : "Every meeting of every club you're in"}, in your own calendar. When a time changes or a meeting is cancelled, your calendar follows. You do nothing.` }),
+        subClub ? el("button", { class: "mt-btn quiet sub-scope", type: "button", "data-key": "sub-all", onclick: () => { subClub = null; paintSubscribe(); } }, "Every club instead") : null),
       subLink === null ? el("p", { class: "sub-note sub-error", role: "alert", text: "Couldn't get your link. Check your connection and try again." }) : null,
       subLink === null ? el("div", { class: "sub-section" }, el("button", { class: "mt-btn", type: "button", "data-key": "sub-retry", onclick: () => { paintSubscribe(); loadSubLink(true); } }, "Try again")) : null,
       el("section", { class: "sub-section", "aria-labelledby": "sub-apple-h" },

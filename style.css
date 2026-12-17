@@ -4126,3 +4126,4 @@ html.tr-open { overflow: hidden; }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 50px; border-bottom: 1px solid var(--line); font-size: 16px; font-weight: 500; color: var(--ink); }
 .set-row .profile-username { font-size: 16px; font-weight: 400; color: var(--ink-3); min-height: 0; }
 @media (prefers-reduced-motion: reduce) { .profile-act:active, .reading-row:active { transform: none; } }
+.sub-scope { margin-top: 12px; padding-left: 0; }
