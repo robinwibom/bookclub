@@ -6942,7 +6942,7 @@ const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   return false;
 });
 const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", organiser: "Organiser" };
-const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", polls: "menu", poll: "polls", newpoll: "polls", crop: "settings", account: "profile", admin: "account", favourite: "profile", person: "members" };
+const TAB_PARENT = { members: "menu", history: "settings", settings: "menu", polls: "menu", poll: "polls", newpoll: "polls", crop: "settings", account: "profile", admin: "account", favourite: "profile", person: "members" };
 let clubTab = "profile";
 let profileEdit = false; // Profile shows your card; Edit turns it into the form
 let crop = null; // the photo being framed in Club settings, see openCrop
@@ -7035,6 +7035,7 @@ function renderMenu() {
   if (clubTab === "profile") renderProfile();
   else if (clubTab === "account") renderAccount();
   else if (clubTab === "polls") renderPollList();
+  else if (clubTab === "settings") { clubDraft = null; settingsPane = "details"; renderSettings(); }
   else renderClubMenu();
 }
 
@@ -7500,19 +7501,15 @@ function renderClubMenu() {
   nameField.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveName(); } });
 
   byId("club-body").replaceChildren(...[
-    el("div", { class: "club-navs" },
+    el("div", { class: "club-navs compact" },
       ...(suggestions().length ? [navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); showCandidates(); })] : []),
       ...(state.polls.length || (isModerator() && state.canWrite) ? [pollsRow()] : []),
       navRow("members", "Invite and members", ICONS.person),
-      navRow("subscribe", "Subscribe to all meetings", ICONS.sync, (e) => openSubscribe(e.currentTarget)),
-      navRow("feedback", "Send feedback", ICONS.chat, (e) => openFeedback(e.currentTarget, "club menu")),
-      newsRow(),
-      ...(isOrganiser() ? [navRow("history", "History", ICONS.calendar), navRow("settings", "Club settings", ICONS.brush)] : [])),
+      ...(isOrganiser() ? [navRow("settings", "Club settings", ICONS.brush)] : [])),
     el("div", { class: "member-field club-name-field" },
       el("label", { class: "member-label", for: "profile-name", text: "Your name here" }),
       el("div", { class: "field-inline" }, nameField, nameSave), nameMsg),
-    reportBlock(),
-    leaveBlock(),
+    el("div", { class: "club-foot-links" }, reportBlock(), leaveBlock()),
   ]);
 }
 
@@ -8912,7 +8909,10 @@ function renderSettings() {
   const detailsOnly = settingsPane === "details";
   const panes = el("div", { class: "pane-tabs", role: "tablist" }, ...[["details", "Details"], ["rules", "Rules"]].map(([v, label]) =>
     el("button", { type: "button", role: "tab", "aria-selected": String(settingsPane === v), "data-key": `pane-${v}`,
-      onclick: () => { settingsPane = v; renderSettings(); byId("club-body").querySelector(`[data-key="pane-${v}"]`)?.focus({ preventScroll: true }); } }, label)));
+      onclick: () => { settingsPane = v; renderSettings(); byId("club-body").querySelector(`[data-key="pane-${v}"]`)?.focus({ preventScroll: true }); } }, label)),
+    // History opens its own page, and Back comes here.
+    el("button", { type: "button", role: "tab", "aria-selected": "false", "data-key": "pane-history",
+      onclick: () => (settingsChanged() ? askUnsaved(() => goTo("history")) : goTo("history")) }, "History"));
   const details = [
     preview,
     el("div", { class: "member-field" }, el("label", { class: "member-label", for: "settings-name", text: "Name" }), nameField),
