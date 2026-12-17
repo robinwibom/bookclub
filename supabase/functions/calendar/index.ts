@@ -1,6 +1,7 @@
 // The calendar subscription: https://<project>.supabase.co/functions/v1/calendar/<token>.ics
+// or, for one club only, https://<project>.supabase.co/functions/v1/calendar/<token>/<club-slug>.ics
 //
-// Serves every meeting of the clubs the link's owner is in, as a calendar a phone or computer keeps
+// Serves every meeting of the clubs the link's owner is in (or just that club's), as a calendar a phone or computer keeps
 // checking. A moved meeting changes in their calendar and a cancelled one disappears, with nothing
 // for the person to do. Whoever holds the link sees the meetings, so it is private; the person makes
 // a new one (and the old one stops) from Subscribe to all meetings in the app.
@@ -26,11 +27,12 @@ type Row = {
 
 Deno.serve(async (req) => {
   if (req.method !== "GET" && req.method !== "HEAD") return plain("Method not allowed", 405);
-  const token = /\/([0-9a-f]{48})(?:\.ics)?\/?$/.exec(new URL(req.url).pathname)?.[1];
+  const m = /\/([0-9a-f]{48})(?:\/([a-z0-9-]{1,80}))?(?:\.ics)?\/?$/.exec(new URL(req.url).pathname);
+  const token = m?.[1], club = m?.[2] ?? null;
   if (!token) return plain("Not found", 404);
 
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!);
-  const { data, error } = await db.rpc("calendar_feed", { p_token: token });
+  const { data, error } = await db.rpc("calendar_feed", club ? { p_token: token, p_club: club } : { p_token: token });
   if (error) return plain("Couldn't load the calendar. Try again later.", 502);
   if (data === null) return plain("This calendar link doesn't work any more. Make a new one in Merly.", 404);
 
@@ -45,7 +47,7 @@ Deno.serve(async (req) => {
     });
   });
 
-  return new Response(req.method === "HEAD" ? null : icsFile(events, { name: "Merly meetings", refresh: REFRESH }), {
+  return new Response(req.method === "HEAD" ? null : icsFile(events, { name: club && rows[0] ? `Merly: ${rows[0].club}` : "Merly meetings", refresh: REFRESH }), {
     headers: {
       "Content-Type": "text/calendar; charset=utf-8",
       "Content-Disposition": 'inline; filename="next-read.ics"',
