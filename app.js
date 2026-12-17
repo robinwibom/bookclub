@@ -6942,8 +6942,9 @@ const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   return false;
 });
 const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", organiser: "Organiser" };
-const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", polls: "menu", poll: "polls", newpoll: "polls", crop: "settings", admin: "profile", favourite: "profile", person: "members" };
+const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", polls: "menu", poll: "polls", newpoll: "polls", crop: "settings", account: "profile", admin: "account", favourite: "profile", person: "members" };
 let clubTab = "profile";
+let profileEdit = false; // Profile shows your card; Edit turns it into the form
 let crop = null; // the photo being framed in Club settings, see openCrop
 let clubMembers = [];
 let historyRows = [];
@@ -6954,12 +6955,13 @@ function setClubTab(tab) {
   if (tab !== "crop" && crop) { crop.done(); crop = null; }
   clubTab = tab;
   byId("club-title").textContent = {
-    profile: "Profile", admin: "Admin", menu: state.club?.name || "", members: "Invite and members", history: "History", settings: "Club settings",
+    profile: profileEdit ? "Edit profile" : "Profile", account: "Account", admin: "Admin", menu: state.club?.name || "", members: "Invite and members", history: "History", settings: "Club settings",
     crop: crop?.key === "badge" ? "Badge photo" : "Banner photo", favourite: "Favourite book", person: "Members",
     polls: "Polls", poll: "Poll", newpoll: "New poll",
   }[tab];
   byId("club-back").hidden = !TAB_PARENT[tab];
   syncProfileMore();
+  syncProfileAct();
 }
 byId("club-back").replaceChildren(chevronIcon());
 byId("club-back").addEventListener("click", () => {
@@ -6999,6 +7001,7 @@ function goTo(tab) {
     (tab === "members" ? loadMembers() : loadHistory());
   }
   else if (tab === "admin") renderAdmin();
+  else if (tab === "account") renderAccount();
   else if (tab === "settings") { clubDraft = null; settingsPane = "details"; renderSettings(); }
   else if (tab === "polls") { renderPollList(); refreshPolls(); }
   else if (tab === "newpoll") { pollDraft = newPollDraft(); renderNewPoll(); }
@@ -7007,6 +7010,7 @@ function goTo(tab) {
 
 function openClub() {
   clearProfilePreview();
+  profileEdit = false;
   setClubTab("profile");
   if (state.stats === null) state.stats = undefined; // a failed ask is tried again
   renderProfile();
@@ -7029,6 +7033,7 @@ function openClubTab(tab) {
 }
 function renderMenu() {
   if (clubTab === "profile") renderProfile();
+  else if (clubTab === "account") renderAccount();
   else if (clubTab === "polls") renderPollList();
   else renderClubMenu();
 }
@@ -7532,7 +7537,7 @@ function usageField() {
   return el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Visits" }), note, btn);
 }
 
-function renderProfile() {
+function renderAccount() {
   if (!state.account) return;
   const pinField = (id, label) => el("input", { id, inputmode: "numeric", pattern: "[0-9]*", maxlength: "4", autocomplete: "off",
     placeholder: label, "aria-label": label, class: "pin-input" });
@@ -7559,7 +7564,7 @@ function renderProfile() {
     oldPin.value = ""; newPin.value = "";
     say(pinMsg, "Saved");
   });
-  const pinOpenBtn = el("button", { class: "btn", type: "button", "data-key": "profile-pin-open", onclick: () => { pinOpen = true; renderProfile(); byId("profile-pin-old")?.focus(); } }, "Change PIN");
+  const pinOpenBtn = el("button", { class: "btn", type: "button", "data-key": "profile-pin-open", onclick: () => { pinOpen = true; renderAccount(); byId("profile-pin-old")?.focus(); } }, "Change PIN");
 
   const usernameText = el("span", { class: "profile-username", text: state.username || "" });
   if (state.username === undefined) {
@@ -7568,19 +7573,10 @@ function renderProfile() {
 
   if (state.isAdmin === undefined) {
     state.isAdmin = false;
-    db.rpc("is_admin").then(({ data }) => { if (data === true) { state.isAdmin = true; if (clubTab === "profile" && !state.club) renderProfile(); } });
+    db.rpc("is_admin").then(({ data }) => { if (data === true) { state.isAdmin = true; if (clubTab === "account" && !state.club) renderAccount(); } });
   }
 
   byId("club-body").replaceChildren(...[
-    el("div", { class: "profile-hero" }),
-    linksSection(),
-    state.profile.bio !== undefined ? el("p", { class: "profile-note profile-visible", text: "Your photo, About, favourite books and links are shown to the people in your clubs." }) : null,
-    aboutSection(),
-    favouritesSection(),
-    statsSection(),
-    el("div", { class: "member-field" },
-      el("span", { class: "member-label", text: "Colour" }),
-      colourPicker(state.profile.colour === "none" ? null : personColour(accountPerson()), (c) => pickProfileColour(c ?? "none"), { none: true })),
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "Username" }),
       usernameText),
@@ -7598,9 +7594,72 @@ function renderProfile() {
     el("div", { class: "club-foot" },
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "log-out", onclick: logOut }, "Log out")),
   ].filter(Boolean));
-  paintProfileHero();
   syncProfileMore();
 }
+
+// Profile: your card, as the people in your clubs see it. Edit in the corner turns it into the form; Done turns
+// it back. Your reading is only yours, and Account (username, PIN, feedback, Log out) is one tap further in.
+const myName = () => state.clubs[0]?.name_here || state.username || "";
+function renderProfile() {
+  if (!state.account) return;
+  const edit = profileEdit;
+  const p = state.profile;
+  const links = PROFILE_SITES.filter((s) => p.links?.[s.key]);
+  const favs = (p.favourites || []).slice().sort((a, b) => a.slot - b.slot);
+  const nothing = !p.bio && !favs.length && !links.length;
+  byId("club-body").replaceChildren(...(edit ? [
+    el("div", { class: "profile-hero" }),
+    linksSection(),
+    aboutSection(),
+    favouritesSection(),
+    el("div", { class: "member-field" },
+      el("span", { class: "member-label", text: "Colour" }),
+      colourPicker(p.colour === "none" ? null : personColour(accountPerson()), (c) => pickProfileColour(c ?? "none"), { none: true })),
+  ] : [
+    el("div", { class: "person-hero" },
+      personAvatar({ ...accountPerson(), photo: profilePreview || p.photo }, "avatar-xl"),
+      el("div", { class: "person-id" },
+        el("div", { class: "person-name-row" }, el("h3", { class: "person-name", text: myName() })),
+        links.length ? el("div", { class: "profile-links person-links" }, ...links.map((l) => linkChip(l, p.links[l.key], `my-${l.key}`))) : null)),
+    p.bio ? el("p", { class: "person-bio", text: p.bio }) : null,
+    favs.length ? personFavourites(favs) : null,
+    nothing && p.bio !== undefined ? el("p", { class: "person-empty", text: "Nothing here yet. Tap Edit to add a line about you." }) : null,
+    statsSection(),
+    el("div", { class: "club-navs" }, navRow("account", "Account", ICONS.person)),
+  ]).filter(Boolean));
+  paintProfileHero();
+  syncProfileMore();
+  syncProfileAct();
+}
+
+// The Edit / Done pill in Profile's heading. Edit and Done sit in the same spot, so nothing jumps.
+const profileAct = el("button", { class: "profile-act", type: "button", "data-key": "profile-edit", hidden: true });
+byId("club-title").after(profileAct);
+function syncProfileAct() {
+  const show = clubTab === "profile" && !state.club && !!state.account;
+  profileAct.hidden = !show;
+  if (!show) return;
+  profileAct.classList.toggle("is-done", profileEdit);
+  profileAct.textContent = profileEdit ? "Done" : "Edit";
+  profileAct.setAttribute("aria-label", profileEdit ? "Done editing" : "Edit profile");
+}
+profileAct.addEventListener("click", async () => {
+  if (profileBusy) return;
+  if (profileEdit) {
+    // A line typed in About but not saved yet is saved on the way out.
+    const box = byId("profile-about");
+    if (box && box.value.trim() !== (state.profile.bio || "")) {
+      const { data, error } = await db.rpc("set_profile_about", { p_bio: box.value });
+      if (error || !data?.ok) { toast("Couldn't save About. Try again."); return; }
+      setProfileExtra({ bio: data.bio });
+    }
+  }
+  profileEdit = !profileEdit;
+  linksOpen = false;
+  byId("club-title").textContent = profileEdit ? "Edit profile" : "Profile";
+  renderProfile();
+  if (!reduceMotion.matches) byId("club-body").animate({ opacity: [0, 1], transform: ["translateY(6px)", "none"] }, { duration: 300, easing: CALM });
+});
 
 // Profile's corner menu (⋯): the rare things, tucked away. For now that's Delete my account.
 // It sits in the sheet's header and only shows on your own Profile, not on Admin.
@@ -7608,7 +7667,7 @@ let profileMenuOpen = false;
 const profileMore = el("div", { class: "club-more", hidden: true });
 byId("club-title").after(profileMore);
 function syncProfileMore(enter = false) {
-  const show = clubTab === "profile" && !state.club && !!state.account && !deleteOpen;
+  const show = clubTab === "account" && !state.club && !!state.account && !deleteOpen;
   profileMore.hidden = !show;
   if (!show) { profileMenuOpen = false; profileMore.replaceChildren(); return; }
   profileMore.replaceChildren(...[
@@ -8107,7 +8166,8 @@ function statsSection(fadeIn = false) {
     tile(num(s?.pages_read), "Pages read"),
     tile(avg, "Average stars", loaded ? (s.rated ? `from ${countText(s.rated, "rating")}` : "No ratings yet") : " ", avg === "–" ? null : starGlyph()),
     tile(num(s?.suggestions_read), "Your suggestions", loaded ? "read by your clubs" : " "));
-  root.append(el("span", { class: "member-label", text: "Your reading" }), tiles);
+  root.append(el("div", { class: "stats-head" }, el("span", { class: "member-label", text: "Your reading" }),
+    el("span", { class: "member-label only-you" }, svgIcon("M4 7.2h8v5.6H4zM5.8 7.2V5.4a2.2 2.2 0 014.4 0v1.8", 12, 1.4), "Only you")), tiles);
   if (loaded && !s.books_read) {
     root.append(el("p", { class: "stat-note", text: "Books your clubs finish while you're a member add up here." }));
   }
@@ -8148,17 +8208,17 @@ async function startDelete() {
   setProfileMenu(false);
   deleteOpen = true;
   deleteInfo = null;
-  renderProfile();
+  renderAccount();
   byId("club-body").querySelector(".leave-field")?.scrollIntoView({ block: "nearest", behavior: reduceMotion.matches ? "auto" : "smooth" });
   const { data } = await db.rpc("leave_info");
   deleteInfo = data?.ok ? data : { blocking: [], solo: [] };
-  if (deleteOpen) renderProfile();
+  if (deleteOpen) renderAccount();
 }
 
 function deleteSection() {
   const msg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
   if (!deleteOpen) return null;
-  const cancel = el("button", { class: "btn btn-quiet", type: "button", onclick: () => { deleteOpen = false; renderProfile(); } }, "Cancel");
+  const cancel = el("button", { class: "btn btn-quiet", type: "button", onclick: () => { deleteOpen = false; renderAccount(); } }, "Cancel");
   if (!deleteInfo) return el("div", { class: "member-field leave-field" }, el("p", { class: "join-msg", text: "Checking…" }));
   if (deleteInfo.blocking.length) {
     return el("div", { class: "member-field leave-field" },
@@ -8179,7 +8239,7 @@ function deleteSection() {
       if (chk?.error === "WRONG_PIN" || chk?.error === "LOCKED") flagField(pin);
       return;
     }
-    if (chk.blocking.length) { deleteInfo = chk; renderProfile(); return; }
+    if (chk.blocking.length) { deleteInfo = chk; renderAccount(); return; }
     for (const c of chk.solo) await removeClubPhotos(c.id);
     try { await db.storage.from("profile-photos").remove([photoPath()]); } catch { /* no photo, or no such bucket yet */ }
     await removeFeedbackShots();
@@ -8232,16 +8292,15 @@ function paintProfileHero() {
   const who = { ...accountPerson(), photo: profilePreview || state.profile.photo };
   const has = !!who.photo;
   const pick = () => pickProfilePhoto();
-  hero.replaceChildren(
+  hero.replaceChildren(...[
     el("button", { class: "profile-avatar" + (profileBusy ? " is-busy" : ""), type: "button", "data-key": "profile-photo",
       "aria-label": has ? "Change photo" : "Add photo", "aria-busy": String(profileBusy), onclick: pick },
       personAvatar(who, "avatar-xl"),
-      el("span", { class: "profile-avatar-ring", "aria-hidden": "true" })),
-    el("div", { class: "profile-photo-actions" },
-      el("button", { class: "btn btn-sm", type: "button", "data-key": "profile-photo-pick", disabled: profileBusy, onclick: pick },
-        has ? "Change photo" : "Add photo"),
-      has ? el("button", { class: "btn btn-sm btn-quiet", type: "button", "data-key": "profile-photo-remove", disabled: profileBusy, onclick: removeProfilePhoto }, "Remove") : null),
-    el("p", { class: "join-msg profile-msg profile-photo-msg", "aria-live": "polite" }));
+      el("span", { class: "profile-avatar-ring", "aria-hidden": "true" }),
+      el("span", { class: "profile-cam", "aria-hidden": "true" }, svgIcon("M2.5 5.5a1 1 0 011-1h1.2l.8-1.3h5l.8 1.3h1.2a1 1 0 011 1v6.2a1 1 0 01-1 1h-9a1 1 0 01-1-1zM8 10.8a2.1 2.1 0 100-4.2 2.1 2.1 0 000 4.2z", 16, 1.4))),
+    has ? el("div", { class: "profile-photo-actions" },
+      el("button", { class: "btn btn-sm btn-quiet", type: "button", "data-key": "profile-photo-remove", disabled: profileBusy, onclick: removeProfilePhoto }, "Remove photo")) : null,
+    el("p", { class: "join-msg profile-msg profile-photo-msg", "aria-live": "polite" })].filter(Boolean));
 }
 
 async function pickProfileColour(colour) {
@@ -8356,6 +8415,7 @@ async function logOut() {
   state.stats = undefined;
   state.isAdmin = undefined;
   deleteOpen = false;
+  profileEdit = false;
   state.adminUntil = 0;
   state.pinChecked = false;
   state.profile = { colour: null, photo: null };
