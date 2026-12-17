@@ -7505,7 +7505,6 @@ function renderClubMenu() {
       ...(suggestions().length ? [navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); showCandidates(); })] : []),
       ...(state.polls.length || (isModerator() && state.canWrite) ? [pollsRow()] : []),
       navRow("members", "Invite and members", ICONS.person),
-      navRow("subscribe", "Subscribe to all meetings", ICONS.sync, (e) => openSubscribe(e.currentTarget)),
       ...(isOrganiser() ? [navRow("settings", "Club settings", ICONS.brush)] : [])),
     el("div", { class: "member-field club-name-field" },
       el("label", { class: "member-label", for: "profile-name", text: "Your name here" }),
