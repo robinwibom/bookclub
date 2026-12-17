@@ -1,0 +1,38 @@
+// Takes the poll screens from the demo world (run seed.js, then load polls with a few polls and votes, first). OUT sets the folder.
+const fs = require("fs"), path = require("path");
+const { open } = require("./harness");
+const OUT = process.env.OUT || "/tmp/poll-shots"; fs.mkdirSync(OUT, { recursive: true });
+const { user } = JSON.parse(fs.readFileSync(path.join(__dirname, ".maya.json")));
+(async () => {
+  const h = await open({ user }); const p = h.page; const w = (ms) => p.waitForTimeout(ms);
+  const shot = async (n) => { await w(900); await p.screenshot({ path: `${OUT}/${n}.png` }); console.log("shot", n); };
+  await p.goto("http://localhost:4173/"); await w(1500);
+  await p.getByText("Tuesday Night Readers").first().click(); await w(2000);
+  await shot("1-club-card");
+  await p.locator(".poll-card", { hasText: "How often" }).click(); await w(1000);
+  await shot("2-vote");
+  await p.getByText("Every two weeks").first().click(); await w(400);
+  await shot("3-picked");
+  await p.getByRole("button", { name: "Vote", exact: true }).click(); await w(350);
+  await p.screenshot({ path: `${OUT}/4a-reveal-mid.png` });
+  await shot("4-results");
+  await p.locator("#club-back").click(); await w(900);
+  await shot("5-list");
+  await p.locator("#club-body").getByText("Which evening suits us?").click(); await w(900);
+  await shot("6-names-unvoted");
+  await p.locator("#club-body").getByText("Tuesday", { exact: true }).click(); await p.locator("#club-body").getByText("Thursday", { exact: true }).click(); await w(300);
+  await shot("7-multi-picked");
+  await p.getByRole("button", { name: "Vote", exact: true }).click(); await w(1500);
+  await shot("8-names-results");
+  await p.locator("#club-back").click(); await w(800);
+  await p.locator("#club-body").getByText("How many pages should we aim for?").click(); await w(900);
+  await shot("9-closed");
+  await p.locator("#club-back").click(); await w(800);
+  await p.locator('[data-key="poll-new"]').click(); await w(900);
+  await p.locator("#poll-question").fill("Where should we meet next?");
+  const ins = p.locator(".poll-answer input"); await ins.nth(0).fill("Maya's place"); await ins.nth(1).fill("The café");
+  await p.locator('[data-key="poll-add"]').click(); await w(300);
+  await p.locator(".poll-answer input").nth(2).fill("Online");
+  await shot("10-new-poll");
+  await h.close(); process.exit(0);
+})();
