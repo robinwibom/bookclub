@@ -54,7 +54,7 @@ export function meetingEvent(m, i, list, { book, club, url }) {
 // The calendar file. `name` and `refresh` are for a subscription: its name in the calendar app, and
 // how often (an ISO 8601 duration) the app is asked to check again.
 export function icsFile(events, { name, refresh } = {}) {
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Next Read//Meetings//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Merly//Meetings//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
   if (name) lines.push(`X-WR-CALNAME:${icsText(name)}`);
   if (refresh) lines.push(`REFRESH-INTERVAL;VALUE=DURATION:${refresh}`, `X-PUBLISHED-TTL:${refresh}`);
   for (const e of events) {

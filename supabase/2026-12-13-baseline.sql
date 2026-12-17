@@ -1,4 +1,4 @@
--- Next Read: the whole database as it stands on 2026-12-13.
+-- Merly: the whole database as it stands on 2026-12-13.
 --
 -- This one file replaces the 26 step-by-step files that built it (schema.sql, ranking.sql, roles.sql,
 -- clubs.sql, and so on). It was read back from the live database, so it is what production is,

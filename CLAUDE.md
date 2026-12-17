@@ -1,4 +1,4 @@
-# Next Read (bookclub)
+# Merly (bookclub)
 
 ## Agent skills
 

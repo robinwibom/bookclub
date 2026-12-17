@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-visual">
-  <title>Next Read</title>
+  <title>Merly: Book clubs &amp; reading</title>
   <meta name="description" content="Suggest books and pick your three favourites for our next book club read.">
-  <meta property="og:title" content="Next Read">
+  <meta property="og:title" content="Merly: Book clubs &amp; reading">
   <meta property="og:description" content="Suggest books and pick your three favourites for our next book club read.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <script>
@@ -18,8 +18,8 @@
     // the code has asked the database which club it is, so the page doesn't start blank.
     if (/[?&]club=/.test(location.search)) document.documentElement.classList.add("club-link");
   </script>
-  <link rel="modulepreload" href="app.js?v=20261217-0900">
-  <link rel="modulepreload" href="ics.js?v=20261217-0610">
+  <link rel="modulepreload" href="app.js?v=20261217-1000">
+  <link rel="modulepreload" href="ics.js?v=20261217-1000">
   <link rel="modulepreload" href="vendor/supabase.js?v=2.120.0">
   <link rel="modulepreload" href="config.js">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -47,7 +47,7 @@
       <div class="club-title-big">
         <span id="club-badge" class="club-badge" aria-hidden="true"></span>
         <div class="club-title-text">
-          <h1 id="site-name">Next Read</h1>
+          <h1 id="site-name">Merly</h1>
           <p id="club-meta" class="club-meta"></p>
         </div>
       </div>
@@ -325,7 +325,7 @@
       <button id="icon-vote-close" class="sheet-handle" type="button" aria-label="Close"><span></span></button>
     </div>
     <div class="sheet-body">
-      <h2 id="icon-vote-title" class="rank-title vote-title">Next Read is becoming <em>Merly</em></h2>
+      <h2 id="icon-vote-title" class="rank-title vote-title">Merly is getting an icon</h2>
       <div id="icon-vote-grid" class="vote-grid"></div>
       <p id="icon-vote-foot" class="vote-foot" role="status"></p>
     </div>
@@ -483,6 +483,6 @@
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261217-0900"></script>
+  <script type="module" src="app.js?v=20261217-1000"></script>
 </body>
 </html>
