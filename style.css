@@ -1937,6 +1937,10 @@ button.fav-card:focus-visible, .fav-hit:focus-visible { outline: 2px solid var(-
 }
 .club-nav .card-chev { position: static; translate: none; transition: translate 160ms var(--ease-out); }
 @media (hover: hover) and (pointer: fine) { .club-nav:hover .card-chev { translate: 3px 0; stroke: var(--ink-2); } }
+.club-navs.compact .club-nav { padding: 0; height: 48px; }
+.club-navs.compact .club-nav-icon { width: 30px; height: 30px; margin-right: 12px; }
+.club-foot-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 6px; margin-top: 6px; }
+.club-foot-links .danger-panel { flex: 1 0 100%; }
 .club-list { list-style: none; }
 .club-list > li { border-bottom: 1px solid var(--line); }
 .club-list > li:last-child { border-bottom: 0; }
