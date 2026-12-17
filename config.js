@@ -8,6 +8,6 @@ export const CONFIG = {
   supabaseUrl: "https://qsaoilwlnczdqjflhlnk.supabase.co",
   // PostHog (EU cloud) project key, for product analytics. It is meant to be public. Leave it
   // empty to switch analytics off completely. See docs/analytics.md.
-  posthogKey: "",
+  posthogKey: "phc_yxY5jm4zomqfkidNpvu6ge2ijrkp49YziWU43i8h2Kfk",
   supabaseKey: "sb_publishable_yvdEUiY5omu4lVL9cfXXAA_HUDZXRw9",
 };
