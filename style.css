@@ -2174,6 +2174,21 @@ button.stat-top:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .bk-meet-text b { font-size: 15px; font-weight: 600; }
 .bk-meet-text span { font-size: 13px; color: var(--m-ink-2); font-variant-numeric: tabular-nums; }
 .bk-meet.today .bk-meet-text span { color: #3a2a10; }
+.bk-trio { margin-top: 0; padding: 12px 4px; border-radius: 14px; background: var(--m-card); }
+.bk-trio .trio-value { color: var(--m-ink); }
+.bk-trio .rate-you .trio-value { color: var(--m-gold); }
+.bk-trio .trio-none, .bk-trio .trio-label { color: var(--m-ink-3); }
+.bk-trio .trio-cell + .trio-cell { border-left-color: var(--m-line); }
+.bk-trio .trio-cell { text-align: center; }
+.bk-more-menu { position: relative; top: auto; right: auto; margin-right: 4px; }
+.bk-more-menu .sheet-more-btn { color: var(--m-ink-2); }
+.bk-more-menu .sheet-more-btn[aria-expanded="true"] { color: var(--m-ink); background: var(--m-card); }
+@media (hover: hover) and (pointer: fine) { .bk-more-menu .sheet-more-btn:hover { color: var(--m-ink); background: var(--m-card); } }
+.bk-more-menu .sheet-menu { white-space: nowrap; }
+.bk-rate-head { display: flex; align-items: baseline; justify-content: space-between; }
+.bk-rate-head .mt-label { margin-bottom: 10px; }
+.bk-rate-change { min-height: 36px; margin: -8px -4px 0 0; padding: 0 4px; border: 0; background: none; color: var(--m-gold); font: 600 14px var(--sans); cursor: pointer; }
+.bk-rate-ask { min-height: 56px; }
 .bk-finish { margin: 36px 20px 0; padding-top: 20px; border-top: 1px solid var(--m-line); }
 .bk-finish .finish-act { margin: 0; }
 .bk-finish .bk-unstart { width: 100%; margin-top: 8px; }
