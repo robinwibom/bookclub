@@ -52,6 +52,7 @@ const state = {
   scores: new Map(),    // book id -> { average, ratings }, the club's score
   myRatings: new Map(), // book id -> { score, skipped }, this member's own
   meetings: [],         // the current book's meetings, oldest first (book_sessions)
+  lookback: null,       // a read book's screen is open: { id, stash }, stash being the current book's meetings put aside
   polls: [],            // the club's polls, open ones first (club_polls)
   memberCount: 0,       // everyone with a name, for "3 of 6" quotes
   meetView: null,       // inside the reading sheet: { kind: "plan" | "quote", id }
@@ -201,7 +202,7 @@ function rememberClub() {
   const box = lastSeen();
   box.byClub[id] = {
     books: state.books, marks: state.marks, member: state.member, ranking: state.ranking,
-    scores: [...state.scores], myRatings: [...state.myRatings], meetings: state.meetings, memberCount: state.memberCount,
+    scores: [...state.scores], myRatings: [...state.myRatings], meetings: nowMeetings(), memberCount: state.memberCount,
   };
   box.recent = [id, ...box.recent.filter((x) => x !== id)];
   for (const old of box.recent.splice(CACHE_CLUBS)) delete box.byClub[old];
@@ -321,35 +322,45 @@ const stateSig = () => JSON.stringify([
 // shows if they fail to load.
 async function loadMeetings() {
   const now = current();
-  if (!now) { state.meetings = []; return; }
+  if (!now) { putMeetings([]); return; }
   const { data, error } = await db.rpc("book_sessions", { p_book: now.id });
   if (error || !data) return;
-  state.meetings = data.sessions || [];
+  putMeetings(data.sessions || []);
   state.memberCount = data.members || 0;
   await loadMeetingPages(now.id);
   await loadMeetingPlaces(now.id);
 }
+// While a read book is being looked back on, state.meetings holds its meetings and the current
+// book's wait in the stash, so a refresh lands in the stash and the club page behind stays right.
+function putMeetings(list) {
+  if (state.lookback) state.lookback.stash = list; else state.meetings = list;
+}
+const nowMeetings = () => (state.lookback ? state.lookback.stash : state.meetings);
 // Where each meeting is (supabase/2026-12-15-meeting-place.sql), read from the table like the pages.
 // Left out if the column isn't there yet.
 let placeReady = true;
 async function loadMeetingPlaces(bookId) {
-  if (!placeReady || !state.meetings.length) return;
+  const list = meetingsFor(bookId);
+  if (!placeReady || !list.length) return;
   const { data, error } = await db.from("sessions").select("id,place").eq("book_id", bookId);
   if (error) { if (error.code === "42703") placeReady = false; return; }
   const byId = new Map(data.map((r) => [r.id, r.place]));
-  for (const m of state.meetings) m.place = byId.get(m.id) || null;
+  for (const m of list) m.place = byId.get(m.id) || null;
 }
 // A map search for a place, which opens the maps app on a phone.
 const mapsUrl = (place) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`;
 // The pages a chapters meeting reads (supabase/2026-12-14-meeting-pages.sql), read from the table so
 // book_sessions stays as it is. Left out if the columns aren't there yet.
 let pagesReady = true;
+// The meetings held for a book id: the current book's, or the read book's being looked back on.
+const meetingsFor = (bookId) => (state.lookback && state.lookback.id === bookId ? state.meetings : nowMeetings());
 async function loadMeetingPages(bookId) {
-  if (!pagesReady || !state.meetings.some((m) => m.unit === "chapters")) return;
+  const list = meetingsFor(bookId);
+  if (!pagesReady || !list.some((m) => m.unit === "chapters")) return;
   const { data, error } = await db.from("sessions").select("id,from_page,to_page").eq("book_id", bookId);
   if (error) { if (error.code === "42703") pagesReady = false; return; }
   const byId = new Map(data.map((r) => [r.id, r]));
-  for (const m of state.meetings) Object.assign(m, { from_page: byId.get(m.id)?.from_page ?? null, to_page: byId.get(m.id)?.to_page ?? null });
+  for (const m of list) Object.assign(m, { from_page: byId.get(m.id)?.from_page ?? null, to_page: byId.get(m.id)?.to_page ?? null });
 }
 
 let reloadTimer;
@@ -398,6 +409,8 @@ const pastSuggestions = () => state.books
   .filter((b) => b.status === "past")
   .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
 const current = () => state.books.find((b) => b.status === "reading") || null;
+// The book the book and meeting screens show: a read book being looked back on, or the one being read.
+const screenBook = () => (state.lookback ? state.books.find((b) => b.id === state.lookback.id) || null : current());
 const finished = () => state.books
   .filter((b) => b.status === "read")
   .sort((a, b) => (b.finished_at || "").localeCompare(a.finished_at || ""));
@@ -1211,9 +1224,12 @@ const setSheetMore = (node) => sheetMoreSlot.replaceChildren(...(node ? [node] :
 
 // solo: opened from the Top 3 screen, where the arrows between suggestions would follow the
 // board's order instead of the list the person tapped in.
-function openSheet(id, { prompt = false, solo = false } = {}) {
-  // The book being read has a screen of its own, not a sheet.
-  if (state.books.find((b) => b.id === id)?.status === "reading") { openBookScreen(); return; }
+function openSheet(id, { prompt = false, solo = false, rate = false } = {}) {
+  // The book being read has a screen of its own, not a sheet. So has a read book, except to
+  // rate it: the screen opens the sheet for that, and the "just finished" prompt comes as a sheet.
+  const opened = state.books.find((b) => b.id === id);
+  if (opened?.status === "reading") { openBookScreen(); return; }
+  if (opened?.status === "read" && !prompt && !rate) { openLookback(opened); return; }
   cardReturn = { key: document.activeElement?.dataset?.key || null, id };
   state.sheetId = id;
   state.sheetSolo = solo;
@@ -2277,7 +2293,7 @@ async function answerRsvp(m, next, sync) {
 function calendarFile(items) {
   const club = state.club;
   const url = `${location.origin}${location.pathname}?club=${encodeURIComponent(club.slug)}`;
-  const book = current()?.title || "Book club";
+  const book = screenBook()?.title || "Book club";
   return icsFile(items.map(({ m, i }) => meetingEvent(m, i, state.meetings, { book, club: club.name, url })));
 }
 // Whether this person's calendar app is following the subscription (the database notes each time the feed
@@ -2342,7 +2358,7 @@ let deckEnter = null;             // the meeting whose quotes were just shown: i
 
 
 function openMeeting(fromRect = coverRect()) {
-  if (!current()) return;
+  if (!screenBook()) return;
   const at = nextMeetingIndex();
   state.meetSel = at < 0 ? Math.max(0, state.meetings.length - 1) : at;
   state.quoteIx = 0;
@@ -2362,14 +2378,14 @@ function closeMeeting() {
   meetingEl.classList.add("closing");
   clearTimeout(meetingTimer);
   const flies = flyCover(meetingEl, meetingBody.querySelector(".mt-cover"), null, cardCoverRect(), FLY_OUT);
-  meetingTimer = setTimeout(() => hideMeeting(true), reduceMotion.matches ? 150 : flies ? FLY_OUT.duration + 20 : 200);
+  meetingTimer = setTimeout(() => { hideMeeting(true); endLookback(); }, reduceMotion.matches ? 150 : flies ? FLY_OUT.duration + 20 : 200);
 }
 function hideMeeting(focus) {
   clearTimeout(meetingTimer);
   if (flight?.el.parentNode === meetingEl) endFlight();
   meetingEl.close();
   state.meetSel = null;
-  if (focus) document.querySelector('[data-key="open-meeting"]')?.focus({ preventScroll: true });
+  if (focus) document.querySelector(state.lookback ? `[data-key="open-${state.lookback.id}"]` : '[data-key="open-meeting"]')?.focus({ preventScroll: true });
 }
 meetingEl.addEventListener("cancel", (e) => { e.preventDefault(); closeMeeting(); });
 
@@ -2397,7 +2413,30 @@ function onScreenRect(node) {
 }
 // The card's own cover, if it is on screen to fly to.
 function cardCoverRect() {
+  if (state.lookback) return onScreenRect(document.querySelector(`.read-tile[data-id="${state.lookback.id}"] .cover`));
   return onScreenRect(document.querySelector(".book-reading .cover"));
+}
+
+// A read book's screen: the same one as for the book being read, with what the club did on it. The
+// meetings (and through them the quotes and reactions) are fetched for that book, and swapped in for
+// the screens to draw; the current book's wait in the stash until the screen is closed.
+async function openLookback(book) {
+  if (state.lookback || !state.club) return;
+  const rect = onScreenRect(document.querySelector(`.read-tile[data-id="${book.id}"] .cover`));
+  cardReturn = { key: document.activeElement?.dataset?.key || null, id: book.id };
+  const { data } = await db.rpc("book_sessions", { p_book: book.id });
+  if (state.lookback) return;
+  state.lookback = { id: book.id, stash: state.meetings };
+  state.meetings = data?.sessions || [];
+  await loadMeetingPages(book.id);
+  await loadMeetingPlaces(book.id);
+  openBookScreen(rect);
+}
+// The screen is gone: the club page gets the current book's meetings back.
+function endLookback() {
+  if (!state.lookback) return;
+  state.meetings = state.lookback.stash;
+  state.lookback = null;
 }
 
 // A cover flies between a card and a screen as a copy of the screen's cover, in the screen's top-layer
@@ -2435,7 +2474,7 @@ function flyCover(dialog, cover, from, to, timing) {
 }
 
 function openBookScreen(fromRect = coverRect()) {
-  if (!current()) return;
+  if (!screenBook()) return;
   clearTimeout(bookTimer);
   bookEl.classList.remove("closing", "leaving");
   bookAboutOpen = false;
@@ -2446,7 +2485,7 @@ function openBookScreen(fromRect = coverRect()) {
   bookBody.scrollTop = 0;
   const cover = bookBody.querySelector(".bk-cover");
   if (cover) flyCover(bookEl, cover, fromRect, cover.getBoundingClientRect(), FLY_IN);
-  ensureFacts(current());
+  ensureFacts(screenBook());
 }
 function closeBookScreen() { dismissBookScreen(cardCoverRect()); }
 // Close the screen with its cover flying to `toRect` (null: no flight). `then` runs once the screen is
@@ -2456,7 +2495,7 @@ function dismissBookScreen(toRect, then) {
   bookEl.classList.add("closing");
   clearTimeout(bookTimer);
   const flies = flyCover(bookEl, bookBody.querySelector(".bk-cover"), null, toRect, FLY_OUT);
-  bookTimer = setTimeout(() => { hideBookScreen(!then); then?.(); },
+  bookTimer = setTimeout(() => { hideBookScreen(!then); endLookback(); then?.(); },
     reduceMotion.matches ? 150 : flies ? FLY_OUT.duration + 20 : 200);
 }
 function hideBookScreen(focus) {
@@ -2465,7 +2504,7 @@ function hideBookScreen(focus) {
   finishDone = false;
   if (flight?.el.parentNode === bookEl) endFlight();
   bookEl.close();
-  if (focus) document.querySelector('.book-reading [data-key^="open-"]:not([data-key="open-meeting"])')?.focus({ preventScroll: true });
+  if (focus) document.querySelector(state.lookback ? `[data-key="open-${state.lookback.id}"]` : '.book-reading [data-key^="open-"]:not([data-key="open-meeting"])')?.focus({ preventScroll: true });
 }
 bookEl.addEventListener("cancel", (e) => { e.preventDefault(); closeBookScreen(); });
 
@@ -2474,7 +2513,7 @@ bookEl.addEventListener("cancel", (e) => { e.preventDefault(); closeBookScreen()
 function swapScreens(to) {
   const rect = coverRect();
   if (to === "meeting") {
-    if (!current()) return;
+    if (!screenBook()) return;
     openMeeting(rect);
     bookEl.classList.add("leaving");
     setTimeout(() => hideBookScreen(false), reduceMotion.matches ? 0 : 260);
@@ -2489,8 +2528,10 @@ function renderBookScreen() {
   if (!bookEl.open) return;
   // A live update mid-hold would redraw the button and drop the hold.
   if (finishTimer || finishDone) return;
-  const book = current();
-  if (!book) { hideBookScreen(false); return; }
+  const book = screenBook();
+  // Someone moved the read book back while its screen was open: the screen goes with it.
+  if (!book || (state.lookback && book.status !== "read")) { hideBookScreen(false); endLookback(); return; }
+  const isRead = book.status === "read";
   const focusKey = bookBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
   if (/^#[0-9a-f]{6}$/.test(book.cover_color ?? "")) bookEl.style.setProperty("--cover", book.cover_color);
   else bookEl.style.removeProperty("--cover");
@@ -2511,7 +2552,8 @@ function renderBookScreen() {
     : null;
 
   const pages = pagesText(book.pages);
-  const week = book.started_at ? `${readingWeek(book.started_at)} · since ${fmt(dayMonth, book.started_at)}` : "Reading now";
+  const week = isRead ? (book.finished_at ? `Finished ${fmt(monthYear, book.finished_at)}` : "Finished")
+    : book.started_at ? `${readingWeek(book.started_at)} · since ${fmt(dayMonth, book.started_at)}` : "Reading now";
   const head = el("div", { class: "bk-head" },
     holdCover(bookCover(book, "cover bk-cover"), book),
     el("div", { class: "bk-meta" },
@@ -2529,32 +2571,43 @@ function renderBookScreen() {
       el("h2", { class: "mt-label", id: "bk-about-label", text: "About the book" }),
       el("p", { text: book.description }), toggle);
   }
-  const links = el("div", { class: "bk-links" }, hardcoverNode(book, "bk-link"));
+  // A rated read book already links to Hardcover from its score.
+  const scoreLinks = isRead && state.myRatings.has(book.id) && book.hc_url && isHttps(book.hc_url);
+  const links = el("div", { class: "bk-links" }, scoreLinks ? null : hardcoverNode(book, "bk-link"));
 
   // The next meeting, one row; it opens the meeting screen.
   const list = state.meetings;
   const at = nextMeetingIndex();
   let meet = null;
   if (list.length) {
-    const i = at < 0 ? list.length - 1 : at;
+    // A finished book has only meetings behind it, whatever their dates say.
+    const i = at < 0 || isRead ? list.length - 1 : at;
     const m = list[i];
     const when = new Date(m.meets_at);
-    const today = at >= 0 && daysUntil(m.meets_at) === 0;
+    const today = !isRead && at >= 0 && daysUntil(m.meets_at) === 0;
+    const past = isRead || at < 0;
+    const quotes = list.reduce((n, x) => n + (x.quotes || 0), 0);
+    const held = `${list.length} ${list.length === 1 ? "meeting" : "meetings"}${quotes ? ` · ${quotes} ${quotes === 1 ? "quote" : "quotes"}` : ""}`;
     meet = el("button", { class: "bk-meet" + (today ? " today" : ""), type: "button", "data-key": "book-meeting", "aria-haspopup": "dialog", onclick: () => swapScreens("meeting") },
-      at < 0 ? el("span", { class: "meet-tile plain" }, svgIcon(ICONS.calendar, 20, 1.4))
+      past ? el("span", { class: "meet-tile plain" }, svgIcon(ICONS.calendar, 20, 1.4))
         : el("span", { class: "meet-tile" }, el("span", { class: "meet-tile-day", text: dayWord.format(when) }), el("span", { class: "meet-tile-num", text: dayNum.format(when) })),
       el("span", { class: "bk-meet-text" },
-        el("b", { text: at < 0 ? `Last met ${meetDate.format(when)}` : `${today ? meetDay(m.meets_at) : "Next meeting"} · ${meetTime.format(when)}` }),
-        at < 0 ? null : el("span", { text: meetStripSub(m, i, list) })),
+        el("b", { text: past ? `Last met ${meetDate.format(when)}` : `${today ? meetDay(m.meets_at) : "Next meeting"} · ${meetTime.format(when)}` }),
+        past ? (isRead ? el("span", { text: held }) : null) : el("span", { text: meetStripSub(m, i, list) })),
       chevronIcon());
-  } else if (isModerator() && state.canWrite) {
+  } else if (!isRead && isModerator() && state.canWrite) {
     meet = el("button", { class: "bk-meet", type: "button", "data-key": "book-plan", onclick: () => openMeetView({ kind: "plan", id: null }) },
       el("span", { class: "meet-tile plain" }, svgIcon(ICONS.plus, 18, 1.8)),
       el("span", { class: "bk-meet-text" }, el("b", { text: "Plan the first meeting" })),
       chevronIcon());
   }
 
-  const finish = isModerator() && state.canWrite
+  const finish = isRead
+    ? (isModerator() && state.canWrite
+      ? el("section", { class: "bk-finish", "aria-label": "Move the book back" },
+          mtButton("Move back", { cls: "quiet bk-unstart", key: "book-move-back", onclick: () => dismissBookScreen(cardCoverRect(), () => setTimeout(() => openMoveBack(book), reduceMotion.matches ? 0 : 60)) }))
+      : null)
+    : isModerator() && state.canWrite
     ? el("section", { class: "bk-finish", "aria-label": "Finish the book" },
         finishHold(book, closeBookScreen),
         // Picked by mistake, or the club changed its mind: a quiet way out, kept apart from the hold.
@@ -2563,11 +2616,34 @@ function renderBookScreen() {
 
   bookBody.replaceChildren(
     el("div", { class: "mt-top" }, back, edit),
-    el("div", { class: "mt-main" }, head, about, links, meet ? el("section", { class: "bk-section" }, el("h2", { class: "mt-label", text: "Meetings" }), meet) : null, finish));
+    el("div", { class: "mt-main" }, head, isRead ? lookbackRating(book) : null, about, links, meet ? el("section", { class: "bk-section" }, el("h2", { class: "mt-label", text: "Meetings" }), meet) : null, finish));
   // "Show more" only when the text is actually cut off.
   const p = bookBody.querySelector(".bk-about.clamped p");
   if (p) bookBody.querySelector(".bk-more").hidden = p.scrollHeight <= p.clientHeight + 1;
   if (focusKey) bookBody.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
+
+// What the club and you rated a read book, under its title. Scores stay hidden until you have rated,
+// as on the sheet, so without your rating there is only the way to give one.
+function lookbackRating(book) {
+  const mine = state.myRatings.get(book.id);
+  if (!mine && !state.canWrite) return null;
+  const rate = () => openSheet(book.id, { rate: true });
+  if (!mine) {
+    return el("section", { class: "bk-section", "aria-labelledby": "bk-rate-label" },
+      el("h2", { class: "mt-label", id: "bk-rate-label", text: "Rating" }),
+      el("button", { class: "bk-meet bk-rate-ask", type: "button", "data-key": "book-rate", onclick: rate },
+        el("span", { class: "bk-meet-text" }, el("b", { text: "What did you think?" })), chevronIcon()));
+  }
+  const club = state.scores.get(book.id);
+  return el("section", { class: "bk-section", "aria-labelledby": "bk-rate-label" },
+    el("div", { class: "bk-rate-head" },
+      el("h2", { class: "mt-label", id: "bk-rate-label", text: "Rating" }),
+      state.canWrite ? el("button", { class: "bk-rate-change", type: "button", "data-key": "book-rate", onclick: rate }, "Change") : null),
+    el("div", { class: "rate-trio bk-trio" },
+      trioCell("You", mine.score, "rate-you"),
+      trioCell(club ? `Group · ${club.ratings}` : "Group", club?.average ?? null),
+      trioCell("Hardcover", book.hc_rating, null, book.hc_url && isHttps(book.hc_url) ? book.hc_url : null)));
 }
 
 // Plan, change or write a quote: the sheet opens above the screen with that view.
@@ -3068,9 +3144,9 @@ function subscribeNudge() {
 
 function renderMeeting() {
   if (!meetingEl.open) return;
-  const book = current();
+  const book = screenBook();
   const list = state.meetings;
-  const plan = isModerator() && state.canWrite;
+  const plan = isModerator() && state.canWrite && !state.lookback;
   if (!book || (!list.length && !plan)) { closeMeeting(); return; }
   const focusKey = meetingBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
 
@@ -5883,6 +5959,7 @@ function clearClub() {
   state.scores = new Map();
   state.myRatings = new Map();
   state.meetings = [];
+  state.lookback = null;
   state.polls = [];
   pollView = null;
   pollDraft = null;
