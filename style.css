@@ -4068,3 +4068,24 @@ html.tr-open { overflow: hidden; }
   .tr-sheet, .tr-card { animation: tr-fade 200ms ease; }
 }
 .tr-stage.has-lit .tr-topbar:not(.tr-lit)::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; background: rgb(20 14 10 / 0.42); }
+
+/* Profile as a card: Edit / Done in the heading, the camera badge on the photo, and "Only you" on what no club sees. */
+.profile-act {
+  flex: none; margin-left: auto; min-height: 34px; padding: 0 14px; font: 600 14px var(--sans); color: var(--ink);
+  background: var(--surface); border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow-xs); cursor: pointer;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease;
+}
+.profile-act[hidden] { display: none; }
+.profile-act:active { transform: scale(0.97); }
+.profile-act.is-done { color: var(--surface); background: var(--ink); border-color: var(--ink); }
+.profile-act:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.profile-cam {
+  position: absolute; right: -2px; bottom: -2px; width: 34px; height: 34px; display: grid; place-items: center;
+  border-radius: 50%; color: var(--ink); background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow-sm);
+}
+.profile-cam svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.stats-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.only-you { display: inline-flex; align-items: center; gap: 5px; text-transform: none; letter-spacing: 0; font-weight: 500; }
+.only-you svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.profile-stats { margin-top: 6px; padding-top: 18px; border-top: 1px solid var(--line); }
+@media (prefers-reduced-motion: reduce) { .profile-act:active { transform: none; } }
