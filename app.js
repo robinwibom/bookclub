@@ -2478,6 +2478,7 @@ function openBookScreen(fromRect = coverRect()) {
   clearTimeout(bookTimer);
   bookEl.classList.remove("closing", "leaving");
   bookAboutOpen = false;
+  bookMenuOpen = false;
   stopFinishHold();
   finishDone = false;
   if (!bookEl.open) bookEl.showModal();
@@ -2551,6 +2552,8 @@ function renderBookScreen() {
       } })
     : null;
 
+  // A read book keeps its rare fixes behind a corner ⋯: Edit details, and moving it out of Read.
+  const readMenu = isRead && state.canWrite && (canEdit(book) || isModerator()) ? bookMenu(book) : null;
   const pages = pagesText(book.pages);
   const week = isRead ? (book.finished_at ? `Finished ${fmt(monthYear, book.finished_at)}` : "Finished")
     : book.started_at ? `${readingWeek(book.started_at)} · since ${fmt(dayMonth, book.started_at)}` : "Reading now";
@@ -2603,10 +2606,7 @@ function renderBookScreen() {
   }
 
   const finish = isRead
-    ? (isModerator() && state.canWrite
-      ? el("section", { class: "bk-finish", "aria-label": "Move the book back" },
-          mtButton("Move back", { cls: "quiet bk-unstart", key: "book-move-back", onclick: () => dismissBookScreen(cardCoverRect(), () => setTimeout(() => openMoveBack(book), reduceMotion.matches ? 0 : 60)) }))
-      : null)
+    ? null
     : isModerator() && state.canWrite
     ? el("section", { class: "bk-finish", "aria-label": "Finish the book" },
         finishHold(book, closeBookScreen),
@@ -2615,13 +2615,37 @@ function renderBookScreen() {
     : null;
 
   bookBody.replaceChildren(
-    el("div", { class: "mt-top" }, back, edit),
+    el("div", { class: "mt-top" }, back, readMenu || edit),
     el("div", { class: "mt-main" }, head, isRead ? lookbackRating(book) : null, about, links, meet ? el("section", { class: "bk-section" }, el("h2", { class: "mt-label", text: "Meetings" }), meet) : null, finish));
   // "Show more" only when the text is actually cut off.
   const p = bookBody.querySelector(".bk-about.clamped p");
   if (p) bookBody.querySelector(".bk-more").hidden = p.scrollHeight <= p.clientHeight + 1;
   if (focusKey) bookBody.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
 }
+
+// The ⋯ on a read book's screen.
+let bookMenuOpen = false;
+function setBookMenu(open, { focus = true } = {}) {
+  bookMenuOpen = open;
+  renderBookScreen();
+  if (focus) bookBody.querySelector(open ? ".sheet-menu-item" : '[data-key="book-more"]')?.focus({ preventScroll: true });
+}
+function bookMenu(book) {
+  const leave = (fn) => { bookMenuOpen = false; dismissBookScreen(cardCoverRect(), () => setTimeout(() => fn(book), reduceMotion.matches ? 0 : 60)); };
+  const items = [
+    canEdit(book) ? { key: "book-edit", label: "Edit details", onclick: () => leave((b) => openForm(b)) } : null,
+    isModerator() ? { key: "book-move-out", label: "Move out of Read", onclick: () => leave(openMoveBack) } : null,
+  ].filter(Boolean);
+  return el("div", { class: "sheet-more bk-more-menu" },
+    el("button", { class: "sheet-more-btn", type: "button", "data-key": "book-more", "aria-label": "More", "aria-haspopup": "menu",
+      "aria-expanded": String(bookMenuOpen), onclick: () => setBookMenu(!bookMenuOpen) }, dotsIcon()),
+    bookMenuOpen
+      ? el("div", { class: "sheet-menu enter", role: "menu" },
+          ...items.map((it) => el("button", { class: "sheet-menu-item", type: "button", role: "menuitem", "data-key": it.key, onclick: it.onclick }, it.label)))
+      : null);
+}
+document.addEventListener("click", (e) => { if (bookMenuOpen && !e.target.closest(".bk-more-menu")) { bookMenuOpen = false; renderBookScreen(); } });
+bookEl.addEventListener("keydown", (e) => { if (e.key === "Escape" && bookMenuOpen) { e.stopPropagation(); e.preventDefault(); setBookMenu(false); } }, true);
 
 // What the club and you rated a read book, under its title. Scores stay hidden until you have rated,
 // as on the sheet, so without your rating there is only the way to give one.
@@ -4759,7 +4783,7 @@ function openMoveBack(book) {
     { to: "suggested", title: "Suggestions", off: false },
   ];
   const first = options.find((o) => !o.off);
-  $("move-back-title").textContent = `Move “${book.title}” back`;
+  $("move-back-title").textContent = `Move “${book.title}” out of Read`;
   $("move-back-list").replaceChildren(...options.map((o) =>
     el("label", { class: "pick" + (o.off ? " pick-off" : "") },
       el("input", { type: "radio", name: "move-to", value: o.to, checked: o === first, disabled: o.off }),
