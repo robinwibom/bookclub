@@ -7521,7 +7521,6 @@ function renderClubMenu() {
 // Profile, on Your clubs: you, your PIN. Everything here belongs to the account,
 // so it follows you into every club. Each part is its own section below the
 // hero; more (a username, Leave this club, Delete my account) slot in as sections.
-let pinOpen = false;
 let deleteOpen = false;
 let deleteInfo = null; // what deleting would do, from leave_info
 // What is counted, in a line, and a way to switch it off. Nothing here when no analytics key is set.
@@ -7549,32 +7548,7 @@ function renderUsage() {
 
 function renderAccount() {
   if (!state.account) return;
-  const pinField = (id, label) => el("input", { id, inputmode: "numeric", pattern: "[0-9]*", maxlength: "4", autocomplete: "off",
-    placeholder: label, "aria-label": label, class: "pin-input" });
-  const oldPin = pinField("profile-pin-old", "Current PIN");
-  const newPin = pinField("profile-pin-new", "New PIN");
-  const pinSave = el("button", { class: "btn btn-primary is-idle", type: "button", "data-key": "profile-pin-save", disabled: true }, "Save");
-  const pinMsg = el("p", { class: "join-msg profile-msg", "aria-live": "polite" });
-  for (const f of [oldPin, newPin]) f.addEventListener("input", () => {
-    f.value = f.value.replace(/\D/g, "").slice(0, 4);
-    pinSave.disabled = !(oldPin.value.length === 4 && newPin.value.length === 4);
-    pinSave.classList.toggle("is-idle", pinSave.disabled);
-    pinMsg.textContent = "";
-  });
-  pinSave.addEventListener("click", async () => {
-    pinSave.disabled = true;
-    const { data, error } = await db.rpc("change_pin", { p_old: oldPin.value, p_new: newPin.value });
-    if (error || !data?.ok) {
-      pinSave.disabled = false;
-      say(pinMsg, data?.error === "WRONG_PIN" ? "That's not your current PIN."
-        : data?.error === "LOCKED" ? lockedText(data.minutes) : "Couldn't save. Try again.", true);
-      if (data?.error === "WRONG_PIN" || data?.error === "LOCKED") flagField(oldPin);
-      return;
-    }
-    oldPin.value = ""; newPin.value = "";
-    say(pinMsg, "Saved");
-  });
-  const pinOpenBtn = el("button", { class: "btn", type: "button", "data-key": "profile-pin-open", onclick: () => { pinOpen = true; renderAccount(); byId("profile-pin-old")?.focus(); } }, "Change PIN");
+  const pinOpenBtn = el("button", { class: "btn", type: "button", "data-key": "profile-pin-open", onclick: (e) => openChangePin(e.currentTarget) }, "Change PIN");
 
   const usernameText = el("span", { class: "profile-username", text: state.username || "" });
   if (state.username === undefined) {
@@ -7590,9 +7564,7 @@ function renderAccount() {
     el("span", { class: "set-label", text: "Sign-in" }),
     el("div", { class: "set-group" },
       el("div", { class: "set-row" }, el("span", { text: "Username" }), usernameText),
-      el("div", { class: "set-row" }, el("span", { text: "PIN" }), pinOpen ? null : pinOpenBtn),
-      pinOpen ? el("div", { class: "member-pin set-pin settle-in" }, oldPin, newPin, pinSave) : null,
-      pinOpen ? pinMsg : null),
+      el("div", { class: "set-row" }, el("span", { text: "PIN" }), pinOpenBtn)),
     el("span", { class: "set-label", text: "Meetings" }),
     el("div", { class: "club-navs" }, navRow("subscribe", "Subscribe to all meetings", ICONS.sync, (e) => openSubscribe(e.currentTarget))),
     el("span", { class: "set-label", text: "Help" }),
@@ -8743,6 +8715,39 @@ byId("force-pin-form").addEventListener("submit", async (e) => {
     return;
   }
   forcePinEl.close();
+  toast("New PIN saved");
+});
+
+/* Change PIN: a floating screen over Settings. It asks for the current PIN and the new one. */
+const changePinEl = byId("change-pin");
+let changePinFrom = null;
+function openChangePin(from) {
+  if (changePinEl.open) return;
+  changePinFrom = from || null;
+  byId("change-pin-old").value = "";
+  byId("change-pin-new").value = "";
+  byId("change-pin-msg").textContent = "";
+  changePinEl.showModal();
+  byId("change-pin-old").focus();
+}
+for (const id of ["change-pin-old", "change-pin-new"]) byId(id).addEventListener("input", (e) => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); byId("change-pin-msg").textContent = ""; });
+byId("change-pin-cancel").addEventListener("click", () => changePinEl.close());
+changePinEl.addEventListener("close", () => { if (changePinFrom?.isConnected) changePinFrom.focus({ preventScroll: true }); });
+byId("change-pin-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const oldPin = byId("change-pin-old"), newPin = byId("change-pin-new"), msg = byId("change-pin-msg"), ok = byId("change-pin-ok");
+  if (!/^\d{4}$/.test(oldPin.value)) { say(msg, "Enter your current 4-digit PIN.", true); flagField("change-pin-old"); return; }
+  if (!/^\d{4}$/.test(newPin.value)) { say(msg, "The new PIN needs exactly 4 digits.", true); flagField("change-pin-new"); return; }
+  ok.disabled = true;
+  const { data, error } = await db.rpc("change_pin", { p_old: oldPin.value, p_new: newPin.value });
+  ok.disabled = false;
+  if (error || !data?.ok) {
+    say(msg, data?.error === "WRONG_PIN" ? "That's not your current PIN."
+      : data?.error === "LOCKED" ? lockedText(data.minutes) : "Couldn't save. Try again.", true);
+    if (data?.error === "WRONG_PIN" || data?.error === "LOCKED") flagField("change-pin-old");
+    return;
+  }
+  changePinEl.close();
   toast("New PIN saved");
 });
 
