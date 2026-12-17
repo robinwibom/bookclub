@@ -225,7 +225,9 @@ function showLastSeenClub() {
   state.meetings = c.meetings || [];
   state.memberCount = c.memberCount || 0;
   warmCovers();
+  fromCache = true;
   render();
+  fromCache = false;
   return true;
 }
 
@@ -490,6 +492,7 @@ const fmt = (f, iso) => (iso ? f.format(new Date(iso)) : "");
 
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let firstPaint = true;
+let fromCache = false;  // this draw is the last copy of the club, already settled in with the page
 let readingClub = null; // Reading now only eases in for the club already on screen
 let prevCounts = new Map();
 
@@ -497,6 +500,7 @@ function render() {
   pageStale = false;
   // The first cards of a club replace the placeholders in place: no fade up from empty.
   const fromSkeleton = $("board").hasAttribute("aria-busy");
+  const arriving = fromSkeleton && !fromCache;
   $("loading").hidden = true;
   $("reading").removeAttribute("aria-busy");
   $("board").removeAttribute("aria-busy");
@@ -547,6 +551,7 @@ function render() {
   if (focusKey) document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
   renderPast();
   if (!fromSkeleton) for (const c of containers) animateNodes(c, before, rankOf);
+  else if (arriving) arriveIn();
   prevCounts = rankOf;
   firstPaint = false;
   if (sheet.open) renderSheet();
@@ -593,6 +598,19 @@ function renderTopbar() {
   const left = need - list.length;
   $("topbar-sub").textContent = !state.member ? `Rank your ${topCount()} favourites`
     : left > 0 ? `Pick ${left} more` : "Done. Drag to reorder";
+}
+
+// A club's first paint: what replaced the placeholders rises in one soft sequence, top to bottom.
+// Only what is on screen takes part, and the space was reserved, so nothing moves once it is there.
+function arriveIn() {
+  const seen = (n) => n.getBoundingClientRect().top < innerHeight;
+  const parts = [...$("reading").children, ...$("board").children, $("shelf-section"), $("topbar")]
+    .filter((n) => !n.hidden && n.dataset.id !== "form" && seen(n));
+  const to = reduceMotion.matches ? "none" : "translateY(10px)";
+  parts.forEach((n, i) => {
+    n.animate([{ opacity: 0, transform: to }, { opacity: 1, transform: "none" }],
+      { duration: reduceMotion.matches ? 200 : 380, delay: Math.min(i, 6) * 55, easing: CALM, fill: "backwards" });
+  });
 }
 
 // Put nodes in order without detaching the form card, so typing never loses focus.
@@ -723,6 +741,11 @@ function coverNode(url, title, cls = "cover", scope = null, book = null) {
     const eager = scope && /^(sheet|mini)-/.test(scope);
     const img = el("img", { src: url, alt: `Cover of ${title}`, decoding: "async", ...(eager ? {} : { loading: "lazy" }) });
     const wrap = el("div", { class: cls + " has-img" }, img);
+    // A cover still on its way fades in when it lands, instead of popping.
+    if (!eager && !img.complete) {
+      wrap.classList.add("cover-wait");
+      img.addEventListener("load", () => wrap.classList.remove("cover-wait"), { once: true });
+    }
     if (key) coverKeep.set(key, wrap);
     img.addEventListener("error", () => {
       wrap.classList.remove("has-img");
@@ -5858,6 +5881,8 @@ async function enterClub(c, { push = true } = {}) {
     $(id).setAttribute("aria-busy", "true");
     $(id).replaceChildren(...skeletons[id].map((n) => n.cloneNode(true)));
   }
+  // The Suggest card is there from the first paint (anyone who can write has it), so it is held a place too.
+  if (state.canWrite) $("board").prepend(el("div", { class: "add-card add-skel", "aria-hidden": "true" }));
   byId("shelf").replaceChildren();
   $("shelf-section").hidden = true;
   $("reading-section").hidden = false;
