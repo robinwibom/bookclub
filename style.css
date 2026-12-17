@@ -3719,3 +3719,200 @@ button.poll-opt:active { transform: scale(0.98); }
   .poll-radio::after, .poll-box .check-icon { transition: none; }
 }
 .poll-manage .sheet-remove:not(.armed) { color: var(--ink-3); }
+/* start-desktop: Your clubs on wide screens. Clubs and Start or join on the left, your shelves in a column
+   on the right, the footer links on the page edge. Phones don't get any of this. */
+.club-tile-book { display: none; }
+@media (min-width: 900px) {
+  .home { padding-bottom: 72px; }
+  .home-top, .club-list-home { padding-left: 32px; padding-right: 32px; }
+  .club-list-home { grid-template-columns: minmax(0, 1fr) 300px; column-gap: 40px; row-gap: 28px; align-items: start; }
+  .home-clubs { display: grid; gap: 20px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+  .home-shelf { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 24px; }
+  .home-foot { grid-column: 1 / -1; justify-content: flex-start; margin-top: 0; padding-top: 14px; border-top: 1px solid var(--line); gap: 8px; }
+  .home-foot .btn:first-child { margin-left: -14px; }
+
+  .home-clubs .club-tile { height: 200px; transition: transform 380ms cubic-bezier(0.33, 0, 0.2, 1), box-shadow 380ms cubic-bezier(0.33, 0, 0.2, 1); }
+  .home-clubs .club-tile.has-about { height: auto; min-height: 200px; }
+  .club-tile-book { display: block; position: absolute; right: 18px; top: 18px; z-index: 1; transition: transform 380ms cubic-bezier(0.33, 0, 0.2, 1); }
+  .club-tile-cover { width: 66px; aspect-ratio: 2 / 3; height: auto; border-radius: 4px; overflow: hidden; box-shadow: 0 2px 4px rgb(0 0 0 / 0.3), 0 8px 20px rgb(0 0 0 / 0.35); }
+  .club-tile-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .home-clubs .club-tile:not(.has-about) .club-tile-text { left: 18px; right: 18px; bottom: 16px; flex-direction: column; align-items: flex-start; gap: 12px; }
+  .home-clubs .club-tile:not(.has-about) .club-tile-words { width: 100%; flex: none; }
+  .home-clubs .club-tile-name { font-size: 23px; }
+  .home-clubs .club-tile-sub { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin-top: 3px; }
+  .home-clubs .club-tile .card-chev { display: none; }
+  .home-clubs .club-tile .banner-scrim { background: linear-gradient(rgb(0 0 0 / 0.05) 30%, rgb(0 0 0 / 0.6)); }
+
+  .home-clubs .club-cta { height: 200px; flex-direction: column; gap: 10px; border-radius: 16px; color: var(--ink-2); transition: transform 380ms cubic-bezier(0.33, 0, 0.2, 1), border-color 200ms ease, background-color 200ms ease, color 200ms ease; }
+  .home-shelf .tbr-row, .home-shelf .vote-row { min-height: 60px; }
+
+  .club-tile:active, .club-cta:active { transition-duration: 120ms; }
+}
+@media (min-width: 900px) and (hover: hover) and (pointer: fine) {
+  .home-clubs .club-tile:hover { transform: translateY(-4px); box-shadow: 0 3px 8px rgb(var(--shadow-rgb) / 0.1), 0 18px 36px rgb(var(--shadow-rgb) / 0.22); }
+  .home-clubs .club-tile:hover .club-tile-book { transform: translateY(-3px); }
+  .home-clubs .club-tile:active { transform: translateY(-1px) scale(0.985); }
+  .home-clubs .club-cta:hover { transform: translateY(-2px); background: var(--surface); color: var(--ink); }
+}
+@media (min-width: 900px) and (prefers-reduced-motion: reduce) {
+  .home-clubs .club-tile, .club-tile-book, .home-clubs .club-cta { transition-duration: 1ms; }
+  .home-clubs .club-tile:hover, .home-clubs .club-tile:hover .club-tile-book, .home-clubs .club-cta:hover { transform: none; }
+}
+
+/* ---------- club first paint ---------- */
+/* The placeholders are the size of the real cards, so the page holds still while the club loads. */
+.book-reading.skeleton { min-height: 233px; }
+.add-skel { pointer-events: none; opacity: 0.6; }
+/* A cover that is still arriving is just its tint; it fades in when the picture lands. */
+.cover img { transition: opacity 380ms cubic-bezier(0.33, 0, 0.2, 1); }
+.cover.cover-wait img { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .cover img { transition-duration: 200ms; } }
+/* The board's heading keeps the height the filter button gives it, so it doesn't grow when the button arrives. */
+.section-head:has(#board-tabs) { min-height: 28px; }
+
+/* ---------- club-filter: find a suggestion ---------- */
+
+.section-head { position: relative; }
+/* A 44 px target that doesn't make the row taller. */
+.sf-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; margin: -5px -6px; color: var(--ink-3); }
+.sf-btn[hidden] { display: none; }
+.sf-btn[aria-expanded="true"] { color: var(--ink); background: var(--line); }
+/* Slides in from the button it belongs to, over the tabs, which fade behind it. */
+.sf {
+  position: absolute; left: 0; top: -5px; bottom: -5px; right: 0; z-index: 5;
+  display: flex; align-items: center; gap: 4px; padding: 0 0 0 10px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  opacity: 0; transform: translateX(16px); visibility: hidden;
+  transition: opacity 380ms cubic-bezier(0.33, 0, 0.2, 1), transform 380ms cubic-bezier(0.33, 0, 0.2, 1), visibility 0s 380ms;
+}
+.sf.open { opacity: 1; transform: none; visibility: visible; transition-delay: 0s; }
+/* The ring goes round the whole field, not the bare input. */
+.sf:focus-within { outline: 2px solid var(--focus); outline-offset: 0; border-color: transparent; }
+.sf .sf-input:focus { outline: none; }
+.sf-glass { flex: none; color: var(--ink-3); }
+/* 16 px keeps iPhone from zooming in. */
+.sf-input {
+  flex: 1; min-width: 0; height: 100%; padding: 0 4px; border: 0; background: transparent; color: var(--ink);
+  font: inherit; font-size: 16px; outline: none; appearance: none; -webkit-appearance: none;
+}
+.sf-input::placeholder { color: var(--ink-3); }
+.sf-close {
+  flex: none; display: grid; place-items: center; width: 44px; height: 100%; border: 0; background: none; color: var(--ink-3);
+  cursor: pointer; border-radius: var(--radius); -webkit-tap-highlight-color: transparent; transition: color 150ms ease, transform 140ms var(--ease-out);
+}
+.sf-close:active { transform: scale(0.94); }
+.sf-close:focus-visible, .sf-btn:focus-visible { outline: 2px solid var(--focus, var(--ink)); outline-offset: -2px; }
+.section-head .board-tabs { transition: opacity 380ms cubic-bezier(0.33, 0, 0.2, 1); }
+.section-head.finding .board-tabs { opacity: 0; }
+.sf-note { margin: 4px 0 16px; font-size: 15px; color: var(--ink-2); }
+.sf-note[hidden] { display: none; }
+.sf-clear {
+  font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; background: none; border: 0; padding: 10px 6px; margin: -10px 0 -10px -2px; cursor: pointer;
+}
+.sf-clear:focus-visible { outline: 2px solid var(--focus, var(--ink)); outline-offset: -2px; border-radius: 4px; }
+.sf-ghost { position: absolute; z-index: 1; margin: 0; pointer-events: none; }
+@media (hover: hover) and (pointer: fine) {
+  .sf-close:hover, .sf-btn:hover { color: var(--ink); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sf { transform: none; transition-duration: 160ms, 0s, 160ms; }
+  .section-head .board-tabs { transition-duration: 160ms; }
+}
+
+/* list-undo: a quiet, 44px Remove on the TBR and Read rows */
+.tbr-rm { position: relative; z-index: 2; flex: none; width: 44px; height: 44px; margin-right: -10px; display: grid; place-items: center;
+  border: 0; border-radius: 12px; background: none; color: var(--m-ink-3); cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: color 160ms ease, background-color 160ms ease, transform 160ms var(--ease-out); }
+.tbr-rm:active { transform: scale(0.94); background: var(--m-soft); }
+.tbr-rm:disabled { opacity: 0.4; }
+.tbr-rm:focus-visible { outline: 2px solid var(--m-gold); outline-offset: -2px; }
+.tbr-item.rich .tbr-rm { align-self: center; }
+@media (hover: hover) and (pointer: fine) { .tbr-rm:hover { color: var(--m-ink-2); background: var(--m-soft); } }
+@media (prefers-reduced-motion: reduce) { .tbr-rm { transition: none; } .tbr-rm:active { transform: none; } }
+
+/* ---------- dark-polish: Midnight, quieter and clearer ----------
+   Variables first. ink-3 was 3.8:1 on the page and 3.4:1 on cards, so voter names, labels and
+   empty slots were hard to read; lines were 1.25:1 and cards, covers and dashed edges melted away. */
+[data-theme="midnight"] {
+  --ink-3: #8f8c85;
+  --line: #363b48;
+  --star: #e2b250;
+  --focus: #9cc4f5;
+  --shadow-cover: 0 0 0 1px rgb(255 255 255 / 0.09), 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 18px rgb(0 0 0 / 0.35);
+  color-scheme: dark;
+}
+/* A faint edge keeps covers and photos from reading as flat patches on dark. */
+[data-theme="midnight"] img { outline: 1px solid rgb(255 255 255 / 0.08); outline-offset: -1px; }
+[data-theme="midnight"] :focus-visible { outline-color: var(--focus); }
+[data-theme="midnight"] .board-tab:focus-visible { outline-color: var(--focus); }
+[data-theme="midnight"] .voter.uncounted { color: var(--ink-2); border-color: color-mix(in srgb, var(--ink-3) 60%, transparent); }
+[data-theme="midnight"] .voter.uncounted .voter-pos { color: var(--ink); }
+
+/* tab-slide: one underline that glides to the active tab; the labels cross-fade */
+.board-tabs { position: relative; --line-x: 0px; --line-w: 0; }
+.board-tab::after { display: none; }
+.board-tabs::after {
+  content: ""; position: absolute; left: 0; bottom: 0; width: 1px; height: 2px; border-radius: 1px; background: var(--ink);
+  transform-origin: 0 50%; transform: translateX(var(--line-x)) scaleX(var(--line-w)); pointer-events: none;
+}
+.board-tabs[data-glide]::after { transition: transform 340ms cubic-bezier(0.33, 0, 0.2, 1); }
+.board-tabs[data-single]::after { display: none; }
+.board-tab { transition: color 340ms cubic-bezier(0.33, 0, 0.2, 1); }
+@media (prefers-reduced-motion: reduce) { .board-tabs[data-glide]::after, .board-tab { transition: none; } }
+
+/* ---------- press-feedback: every tappable surface answers a press ---------- */
+/* One recipe: sink a little on press (fast, ease-out), settle back on release. Cards sink
+   less than small controls because the same percentage moves more pixels. Hover is untouched. */
+:root { --press-scale: 0.97; --press-scale-card: 0.975; --press-ms: 140ms; }
+/* Cards, banners, covers: sink and lose their shadow, so the press reads under the finger. */
+.club-tile:active, .invite-tile:active { transform: scale(var(--press-scale-card)); box-shadow: 0 1px 2px rgb(40 30 20 / 0.1); transition-duration: var(--press-ms), var(--press-ms); }
+.book:has(.card-open:active) { transform: scale(var(--press-scale-card)); transition-duration: var(--press-ms); }
+.read-tile:has(.card-open:active) .cover-shelf { transform: scale(var(--press-scale)); transition-duration: var(--press-ms); }
+.fav-hit:active, button.fav-card:active { transform: scale(var(--press-scale-card)); }
+/* Small controls that had no press at all. */
+.board-tab, .pick, .more-toggle, .club-menu-btn, .mt-tab-add, .tbr-pick-btn, .toast-action, .sub-go, .sub-reset, .sheet-bring, .rate-vote, .rate-update, .fb-send, .hello-signin, .pri, .trio-label {
+  transition-property: transform, color, background-color, border-color, opacity, box-shadow;
+  transition-duration: var(--press-ms); transition-timing-function: var(--ease-out);
+}
+.board-tab:active, .pick:active, .more-toggle:active, .club-menu-btn:active, .mt-tab-add:active, .tbr-pick-btn:active, .toast-action:active, .sub-go:active, .sub-reset:active, .sheet-bring:active, .rate-vote:active, .rate-update:active, .fb-send:active, .hello-signin:active, .pri:active { transform: scale(var(--press-scale)); }
+/* Text-only links just dim. */
+.read-more:active, .link-edit:active, .link-field:active, .link-underlined:active, .manual-entry:active, .rate-remove:active, .meet-remove:active, .sheet-remove:active, .sheet-remove-past:active, .trim-remove:active, .rx-edit-btn:active, .rx-more:active, .se-lnk:active, .quiet:active { opacity: 0.6; }
+/* Rows and menu items already tint on press; give them the same quick release. */
+.row-open, .sheet-menu-item, .press-item, .club-person { transition-duration: var(--press-ms); }
+/* Taps fire at once and show no grey flash on anything tappable, drawn or not. */
+.club-tile, .invite-tile, .card-open, .row-open, .read-tile, .fav-hit, .fav-cover, .board-tab, .sheet-menu-item, .press-item, .pick, [role="tab"], [role="menuitem"], summary {
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+/* Cards that take a long press or a vertical pan keep their own touch-action. */
+.board > .book:not(.skeleton), .read-tile, .fav-cover { touch-action: pan-y; }
+@media (prefers-reduced-motion: reduce) {
+  .club-tile:active, .invite-tile:active, .book:has(.card-open:active), .fav-hit:active, button.fav-card:active,
+  .board-tab:active, .pick:active, .more-toggle:active, .club-menu-btn:active, .mt-tab-add:active, .tbr-pick-btn:active, .toast-action:active, .sub-go:active, .sub-reset:active, .sheet-bring:active, .rate-vote:active, .rate-update:active, .fb-send:active, .hello-signin:active, .pri:active { transform: none; opacity: 0.7; }
+  .read-tile:has(.card-open:active) .cover-shelf { transform: none; opacity: 0.8; }
+}
+
+/* ---------- empty states (empty-states) ---------- */
+/* Lists, the Top candidates tab, a search with no result and a bare club: a small drawn icon, a title, the one way forward. */
+.empty-state {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 20px 12px; text-align: center;
+  color: var(--m-ink-2, var(--ink-2));
+  animation: empty-in 380ms cubic-bezier(0.33, 0, 0.2, 1) both;
+}
+.empty-state.settled { animation: none; }
+.empty-icon { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 4px; border-radius: 50%;
+  color: var(--m-gold, var(--star)); background: var(--m-gold-faint, var(--star-soft)); }
+.empty-title { margin: 0; font-family: var(--serif); font-size: 22px; font-weight: 600; line-height: 1.2; color: var(--m-head, var(--ink)); text-wrap: balance; }
+.empty-text { margin: 0; max-width: 28ch; font-size: 15px; line-height: 1.45; color: var(--m-ink-2, var(--ink-2)); text-wrap: balance; }
+.empty-act {
+  margin-top: 12px; min-height: 44px; padding: 0 20px; border-radius: 22px; border: 0; cursor: pointer;
+  font: 600 15px var(--sans); background: var(--m-gold, var(--ink)); color: var(--m-on-gold, var(--bg));
+  transition: transform 160ms var(--ease-out), opacity 150ms ease;
+}
+.empty-act:active { transform: scale(0.97); }
+@media (hover: hover) and (pointer: fine) { .empty-act:hover { opacity: 0.9; } }
+/* A club with nothing yet sits on the page's own colours. */
+.empty-club { padding: 36px 20px 28px; --m-gold: var(--star); --m-gold-faint: var(--star-soft); --m-on-gold: var(--on-star); --m-ink-2: var(--ink-2); --m-head: var(--ink); }
+.empty-club .empty-act { background: var(--ink); color: var(--bg); }
+.tbr-found .empty-state { padding-top: 20px; }
+@keyframes empty-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .empty-state { animation-name: empty-fade; animation-duration: 200ms; } @keyframes empty-fade { from { opacity: 0; } } }
