@@ -7541,10 +7541,7 @@ function renderUsage() {
   byId("club-body").replaceChildren(
     el("div", { class: "member-field" },
       el("span", { class: "member-label", text: "What we see" }),
-      para("Which screens and buttons get used, and how a visit goes, so we can make Merly better. We link it to your account, not to your name.")),
-    el("div", { class: "member-field" },
-      el("span", { class: "member-label", text: "What we never see" }),
-      para("Your PIN, or anything you write: notes, pitches, quotes and messages stay hidden.")),
+      para("Which screens and buttons get used, and how a visit goes, to make Merly better for everyone.")),
     el("div", { class: "usage-switch-row" }, el("span", { id: "usage-switch-label", class: "usage-switch-label", text: "Help improve Merly" }), sw));
 }
 
