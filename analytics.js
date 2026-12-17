@@ -16,7 +16,7 @@ const OFF_KEY = "analytics-off";
 const MASKED_TEXT = [
   ".quote", ".quote-list", ".quote-by", ".pitch", ".pitch-text", ".sheet-pitch", ".person-bio",
   ".person-name", ".profile-username", ".voter-name", ".rx-who", ".mt-who", ".mt-task-who",
-  ".mt-face-name", ".admin-name", "[data-ph-mask]",
+  ".mt-face-name", ".admin-name", ".poll-q", ".poll-label", ".poll-names", "[data-ph-mask]",
 ].join(",");
 
 let ph = null;            // the library, once it has loaded

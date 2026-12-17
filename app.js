@@ -1,6 +1,6 @@
 import { createClient } from "./vendor/supabase.js?v=2.120.0";
 import { CONFIG } from "./config.js";
-import { startAnalytics, track, identify, forget, isOff, setOff } from "./analytics.js?v=20261216-1930";
+import { startAnalytics, track, identify, forget, isOff, setOff } from "./analytics.js?v=20261217-0530";
 import { meetFrom, meetRange as meetRangeText, meetingEvent, icsFile } from "./ics.js?v=20261215-1640";
 
 // How many places a list has, and the other settings a club's organisers choose (Club settings).
@@ -52,6 +52,7 @@ const state = {
   scores: new Map(),    // book id -> { average, ratings }, the club's score
   myRatings: new Map(), // book id -> { score, skipped }, this member's own
   meetings: [],         // the current book's meetings, oldest first (book_sessions)
+  polls: [],            // the club's polls, open ones first (club_polls)
   memberCount: 0,       // everyone with a name, for "3 of 6" quotes
   meetView: null,       // inside the reading sheet: { kind: "plan" | "quote", id }
 };
@@ -294,6 +295,7 @@ async function load() {
       .map((r) => [r.book_id, { score: r.score == null ? null : Number(r.score), skipped: r.skipped }]));
   }
   await loadMeetings();
+  await loadPolls();
   // The echo of your own change, a tab coming back to the front, a reload with
   // nothing new: the screen already shows this, so leave it alone. Rebuilding
   // it would restart covers and cut animations off halfway.
@@ -310,7 +312,7 @@ let freshSeen = false; // this club's fresh data has arrived at least once
 let renderedSig = null;
 const stateSig = () => JSON.stringify([
   state.club, state.canWrite, state.books, state.marks, state.member, state.ranking, [...state.suggesters],
-  [...state.scores], [...state.myRatings], state.meetings, state.memberCount,
+  [...state.scores], [...state.myRatings], state.meetings, state.memberCount, state.polls,
 ]);
 
 // The meetings of the book being read. Extra, like scores: the board still
@@ -504,6 +506,7 @@ function render() {
 
   renderHeader();
   renderTopbar();
+  renderPolls();
 
   const containers = [$("reading"), $("board"), $("shelf")];
 
@@ -5348,6 +5351,7 @@ const ICONS = {
   copy: "M6 6h7v7.5H6zM3 10.5V2.5h7",
   share: "M8 10V2.5M5 5l3-3 3 3M3.5 8v5.5h9V8",
   chat: "M2.5 3h11v7.5H8L5 13v-2.5H2.5z",
+  polls: "M3 4.5h.01M3 8h.01M3 11.5h.01M6 4.5h7M6 8h5M6 11.5h6.5",
 };
 
 const PHOTO_ICONS = {
@@ -5818,6 +5822,9 @@ function clearClub() {
   state.scores = new Map();
   state.myRatings = new Map();
   state.meetings = [];
+  state.polls = [];
+  pollView = null;
+  pollDraft = null;
   state.memberCount = 0;
   meetMembers = null;
   invited = null;
@@ -6759,7 +6766,7 @@ const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   return false;
 });
 const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", organiser: "Organiser" };
-const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", crop: "settings", admin: "profile", favourite: "profile", person: "members" };
+const TAB_PARENT = { members: "menu", history: "menu", settings: "menu", polls: "menu", poll: "polls", newpoll: "polls", crop: "settings", admin: "profile", favourite: "profile", person: "members" };
 let clubTab = "profile";
 let crop = null; // the photo being framed in Club settings, see openCrop
 let clubMembers = [];
@@ -6773,6 +6780,7 @@ function setClubTab(tab) {
   byId("club-title").textContent = {
     profile: "Profile", admin: "Admin", menu: state.club?.name || "", members: "Invite and members", history: "History", settings: "Club settings",
     crop: crop?.key === "badge" ? "Badge photo" : "Banner photo", favourite: "Favourite book", person: "Members",
+    polls: "Polls", poll: "Poll", newpoll: "New poll",
   }[tab];
   byId("club-back").hidden = !TAB_PARENT[tab];
   syncProfileMore();
@@ -6816,6 +6824,8 @@ function goTo(tab) {
   }
   else if (tab === "admin") renderAdmin();
   else if (tab === "settings") { clubDraft = null; settingsPane = "details"; renderSettings(); }
+  else if (tab === "polls") { renderPollList(); refreshPolls(); }
+  else if (tab === "newpoll") { pollDraft = newPollDraft(); renderNewPoll(); }
   byId("club-back").focus({ preventScroll: true });
 }
 
@@ -6843,7 +6853,294 @@ function openClubTab(tab) {
 }
 function renderMenu() {
   if (clubTab === "profile") renderProfile();
+  else if (clubTab === "polls") renderPollList();
   else renderClubMenu();
+}
+
+/* ---------- polls ---------- */
+
+// A question with 2 to 8 answers that the club votes on (supabase/2026-12-17-polls.sql). Moderators and
+// organisers make and close them; everyone votes, and can change their vote until it closes. A poll holds
+// its counts back until you have voted or it is closed. Open polls show as a card on the club page;
+// every poll is in Polls, in the club menu. Left out until the SQL has been run.
+let pollsReady = true;
+let pollView = null;  // the poll open in the sheet: { id, changing, picks, armed, busy, error, reveal }
+let pollDraft = null; // the poll being made
+
+async function loadPolls() {
+  if (!pollsReady) return;
+  const club = clubId();
+  const { data, error } = await db.rpc("club_polls", { p_club: club });
+  if (error) { if (error.code === "PGRST202" || error.code === "42883") pollsReady = false; return; }
+  if (clubId() !== club) return;
+  state.polls = data || [];
+}
+// After your own change, or when the sheet opens: fresh polls, then whatever shows them is redrawn.
+async function refreshPolls() {
+  await loadPolls();
+  if (stateSig() !== renderedSig) render();
+  if (!clubSheet.open) return;
+  if (clubTab === "polls") renderPollList();
+  else if (clubTab === "poll") renderPoll();
+}
+
+const pollEnds = (p) => new Date(Date.parse(p.closes_at) - 60000);
+function pollDay(date) {
+  const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((start(date) - start(new Date())) / 86400000);
+  return diff === 0 ? "today" : diff === 1 ? "tomorrow" : meetDate.format(date);
+}
+const pollWho = (p) => `${p.voters} of ${p.members} voted`;
+function pollSub(p) {
+  if (!p.open) return `${pollWho(p)} · closed ${dayMonth.format(new Date(p.closed_at))}`;
+  return p.closes_at ? `${pollWho(p)} · closes ${pollDay(pollEnds(p))}` : pollWho(p);
+}
+// Who is ahead, once the counts are in: the answers with the most votes, if anyone voted.
+function pollLeaders(p) {
+  const top = Math.max(0, ...p.options.map((o) => o.count ?? 0));
+  return top > 0 ? p.options.filter((o) => o.count === top) : [];
+}
+const pollResultLine = (p) => {
+  const lead = pollLeaders(p);
+  return !lead.length ? "no votes" : lead.length === 1 ? `${lead[0].label} won` : "a tie";
+};
+
+// The card on the club page for an open poll.
+const pollCards = new Map();
+function pollCard(p) {
+  const voted = p.mine.length > 0;
+  const sig = JSON.stringify([p.question, pollSub(p), voted]);
+  const kept = pollCards.get(p.id);
+  if (kept && kept.sig === sig) return kept.node;
+  const node = el("button", { class: "poll-card", type: "button", "data-id": p.id, "data-key": `poll-${p.id}`, onclick: () => openPoll(p.id) },
+    el("span", { class: "poll-card-text" },
+      el("span", { class: "poll-q", text: p.question }),
+      el("span", { class: "poll-sub", text: pollSub(p) })),
+    voted ? el("span", { class: "poll-go is-done" }, checkIcon(), "Voted") : el("span", { class: "poll-go", text: "Vote" }));
+  pollCards.set(p.id, { sig, node });
+  return node;
+}
+function renderPolls() {
+  const open = state.canWrite ? state.polls.filter((p) => p.open) : [];
+  $("poll-section").hidden = open.length === 0;
+  $("poll-title").textContent = open.length > 1 ? "Polls" : "Poll";
+  const keep = new Set(open.map((p) => p.id));
+  for (const id of pollCards.keys()) if (!keep.has(id)) pollCards.delete(id);
+  placeNodes($("polls-home"), open.map(pollCard));
+}
+
+function pollsRow() {
+  const open = state.polls.filter((p) => p.open).length;
+  const row = navRow("polls", "Polls", ICONS.polls);
+  if (open) row.querySelector(".club-nav-text").append(el("span", { class: "poll-count", text: `${open} open` }));
+  return row;
+}
+
+function openPoll(id) {
+  pollView = { id };
+  setClubTab("poll");
+  renderPoll();
+  clubSheet.show();
+  refreshPolls();
+}
+
+// Polls: the open ones, then the earlier ones, and New poll for people who manage the club.
+function renderPollList() {
+  const open = state.polls.filter((p) => p.open);
+  const done = state.polls.filter((p) => !p.open);
+  const row = (p) => el("button", { class: "poll-row", type: "button", "data-key": `poll-${p.id}`, onclick: () => {
+    pollView = { id: p.id };
+    setClubTab("poll");
+    renderPoll();
+    slideView(1);
+    byId("club-back").focus({ preventScroll: true });
+  } },
+    el("span", { class: "poll-row-text" },
+      el("span", { class: "poll-q", text: p.question }),
+      el("span", { class: "poll-sub", text: p.open ? pollSub(p) : `Closed ${dayMonth.format(new Date(p.closed_at))} · ${pollResultLine(p)}` })),
+    chevronIcon());
+  byId("club-body").replaceChildren(...[
+    open.length ? el("div", { class: "poll-list" }, ...open.map(row)) : null,
+    done.length ? el("p", { class: "member-label poll-earlier", text: "Earlier" }) : null,
+    done.length ? el("div", { class: "poll-list" }, ...done.map(row)) : null,
+    !state.polls.length ? el("p", { class: "rank-note", text: "No polls yet." }) : null,
+    isModerator() && state.canWrite
+      ? el("button", { class: "btn btn-primary poll-new", type: "button", "data-key": "poll-new", onclick: () => goTo("newpoll") }, "New poll")
+      : null].filter(Boolean));
+}
+
+// One poll: vote, or the result.
+function renderPoll() {
+  const p = state.polls.find((x) => x.id === pollView?.id);
+  if (!p) { setClubTab("polls"); renderPollList(); return; }
+  const v = pollView;
+  const voted = p.mine.length > 0;
+  const voting = p.open && state.canWrite && (!voted || v.changing);
+  if (voting && !v.picks) v.picks = new Set(p.mine);
+  const body = byId("club-body");
+  const msg = el("p", { class: "field-error poll-msg", role: "status", text: v.error || "" });
+
+  const options = voting
+    ? p.options.map((o) => {
+        const on = v.picks.has(o.id);
+        const b = el("button", { class: "poll-opt" + (on ? " on" : ""), type: "button", role: p.multi ? "checkbox" : "radio",
+          "aria-checked": String(on), "data-key": `poll-opt-${o.id}`, onclick: () => {
+            if (p.multi) { if (v.picks.has(o.id)) v.picks.delete(o.id); else v.picks.add(o.id); }
+            else v.picks = new Set([o.id]);
+            for (const [i, x] of p.options.entries()) {
+              const node = list.children[i];
+              node.classList.toggle("on", v.picks.has(x.id));
+              node.setAttribute("aria-checked", String(v.picks.has(x.id)));
+            }
+            go.disabled = !v.picks.size;
+          } },
+          el("span", { class: p.multi ? "poll-box" : "poll-radio", "aria-hidden": "true" }, p.multi ? checkIcon() : null),
+          el("span", { class: "poll-label", text: o.label }));
+        return b;
+      })
+    : (() => {
+        const lead = !p.open ? new Set(pollLeaders(p).map((o) => o.id)) : new Set();
+        const most = Math.max(1, p.voters);
+        return p.options.map((o, i) => {
+          const mine = p.mine.includes(o.id);
+          const bar = el("i", { class: "poll-bar", style: `--w: ${Math.min(1, (o.count || 0) / most)}` });
+          if (v.reveal && !reduceMotion.matches) {
+            bar.classList.add("from");
+            bar.style.transitionDelay = `${i * 50}ms`;
+            requestAnimationFrame(() => requestAnimationFrame(() => bar.classList.remove("from")));
+          }
+          return el("div", { class: "poll-opt res" + (mine ? " mine" : "") + (lead.has(o.id) ? " win" : "") },
+            bar,
+            el("span", { class: "poll-label" }, o.label, mine ? el("span", { class: "poll-mine", "aria-label": "Your vote" }, checkIcon()) : null,
+              o.names?.length ? el("span", { class: "poll-names", text: o.names.join(", ") }) : null),
+            el("span", { class: "poll-n", text: String(o.count ?? 0) }));
+        });
+      })();
+  const list = el("div", { class: "poll-opts", role: voting ? (p.multi ? "group" : "radiogroup") : "list", "aria-label": p.question }, ...options);
+  v.reveal = false;
+
+  const send = async () => {
+    if (!v.picks.size || v.busy) return;
+    v.busy = true;
+    go.disabled = true;
+    const { data, error } = await db.rpc("vote_poll", { p_poll: p.id, p_options: [...v.picks] });
+    v.busy = false;
+    if (error || !data?.ok) {
+      v.error = data?.error === "CLOSED" ? "This poll has just closed." : "Couldn't save your vote. Try again.";
+      await refreshPolls();
+      if (clubTab === "poll") renderPoll();
+      return;
+    }
+    track("poll_voted", { multi: p.multi });
+    v.changing = false; v.picks = null; v.error = ""; v.reveal = true;
+    await refreshPolls();
+  };
+  const go = el("button", { class: "btn btn-primary poll-go-btn", type: "button", "data-key": "poll-vote", disabled: !v.picks?.size, onclick: send }, voted ? "Update my vote" : "Vote");
+
+  const meta = voting
+    ? `${p.multi ? "Pick any" : "Pick one"}${p.closes_at ? ` · closes ${pollDay(pollEnds(p))}` : ""}`
+    : pollSub(p);
+  const act = async (name, then) => {
+    const { data, error } = await db.rpc(name, { p_poll: p.id });
+    if (error || !data?.ok) { v.armed = null; v.error = "Couldn't do that. Try again."; await refreshPolls(); return; }
+    await then();
+  };
+  const arm = (key, label, armedLabel, run) => el("button", {
+    class: "btn btn-quiet btn-sm sheet-remove" + (v.armed === key ? " armed" : ""), type: "button", "data-key": `poll-${key}`,
+    onclick: () => { if (v.armed !== key) { v.armed = key; renderPoll(); return; } v.armed = null; run(); },
+  }, v.armed === key ? armedLabel : label);
+  const manage = state.canWrite ? [
+    p.open && isModerator() ? arm("close", "Close poll", "Close it for everyone?", () => act("close_poll", async () => { track("poll_closed"); await refreshPolls(); })) : null,
+    isOrganiser() || (isModerator() && p.made_by_me) ? arm("delete", "Delete poll", "Delete it and its votes?", () => act("remove_poll", async () => {
+      pollView = null; setClubTab("polls"); await refreshPolls(); renderPollList(); slideView(-1);
+    })) : null,
+  ].filter(Boolean) : [];
+
+  body.replaceChildren(...[
+    el("h3", { class: "poll-title poll-q", text: p.question }),
+    list,
+    el("p", { class: "poll-meta", text: meta }),
+    msg,
+    voting ? el("div", { class: "poll-actions" }, go,
+      voted ? el("button", { class: "btn btn-quiet", type: "button", onclick: () => { v.changing = false; v.picks = null; renderPoll(); } }, "Cancel") : null)
+      : p.open && voted && state.canWrite
+        ? el("div", { class: "poll-actions" }, el("button", { class: "btn btn-quiet", type: "button", "data-key": "poll-change", onclick: () => { v.changing = true; v.picks = new Set(p.mine); renderPoll(); } }, "Change my vote"))
+        : null,
+    manage.length ? el("div", { class: "poll-manage" }, ...manage) : null].filter(Boolean));
+}
+
+// Making a poll.
+const newPollDraft = () => ({ question: "", answers: ["", ""], multi: false, show: false, dated: false, on: "", busy: false, error: "" });
+function pollDraftReady(d) {
+  const a = d.answers.map((x) => x.trim()).filter(Boolean);
+  return d.question.trim().length > 0 && a.length >= 2 && new Set(a.map((x) => x.toLowerCase())).size === a.length && (!d.dated || !!d.on);
+}
+function renderNewPoll(focusAt) {
+  const d = pollDraft;
+  const ready = () => { post.disabled = d.busy || !pollDraftReady(d); };
+  const seg = (opts, key, onPick) => {
+    const at = Math.max(0, opts.findIndex(([value]) => value === d[key]));
+    const group = el("div", { class: "seg seg-slide", role: "group", style: `--i: ${at}; --n: ${opts.length}` },
+      el("span", { class: "seg-thumb", "aria-hidden": "true" }),
+      ...opts.map(([value, label], i) => el("button", { type: "button", "aria-pressed": String(d[key] === value), onclick: (e) => {
+        d[key] = value;
+        group.style.setProperty("--i", i);
+        for (const b of group.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === e.currentTarget));
+        onPick?.();
+      } }, label)));
+    return group;
+  };
+  const field = (label, ...kids) => el("div", { class: "member-field" }, el("span", { class: "member-label", text: label }), ...kids);
+  const question = el("input", { id: "poll-question", maxlength: "120", autocomplete: "off", placeholder: "How often should we meet?", value: d.question,
+    "aria-label": "Question", oninput: (e) => { d.question = e.target.value; ready(); } });
+  const answers = d.answers.map((text, i) => {
+    const input = el("input", { maxlength: "60", autocomplete: "off", value: text, placeholder: `Answer ${i + 1}`, "aria-label": `Answer ${i + 1}`,
+      oninput: (e) => { d.answers[i] = e.target.value; ready(); } });
+    return d.answers.length > 2
+      ? el("div", { class: "poll-answer" }, input, el("button", { class: "poll-x", type: "button", "aria-label": `Remove answer ${i + 1}`, onclick: () => {
+          d.answers.splice(i, 1);
+          renderNewPoll(Math.max(0, i - 1));
+        } }, svgIcon("M4.5 4.5l7 7M11.5 4.5l-7 7", 14, 1.5)))
+      : el("div", { class: "poll-answer" }, input);
+  });
+  const date = el("input", { type: "date", class: "poll-date", value: d.on, min: new Date().toLocaleDateString("sv-SE"), max: "2099-12-31",
+    "aria-label": "Last day to vote", oninput: (e) => { d.on = e.target.value; ready(); } });
+  const dateBox = el("div", { class: "poll-date-box", hidden: !d.dated }, date);
+  const msg = el("p", { class: "field-error poll-msg", role: "status", text: d.error });
+  const post = el("button", { class: "btn btn-primary poll-go-btn", type: "button", "data-key": "poll-post", disabled: !pollDraftReady(d), onclick: async () => {
+    if (d.busy || !pollDraftReady(d)) return;
+    d.busy = true; ready();
+    const { data, error } = await db.rpc("create_poll", {
+      p_club: clubId(), p_question: d.question, p_options: d.answers, p_multi: d.multi, p_show_voters: d.show, p_closes_on: d.dated ? d.on : null });
+    d.busy = false;
+    if (error || !data?.ok) {
+      d.error = { DUPLICATE_OPTIONS: "Two answers are the same.", BAD_DATE: "Pick a day that's coming up.",
+        TOO_MANY: "There are already 5 open polls. Close one first.", NOT_ALLOWED: "Only moderators and organisers can make polls." }[data?.error]
+        || "Couldn't post the poll. Try again.";
+      say(msg, d.error, true); ready();
+      return;
+    }
+    track("poll_created", { multi: d.multi, answers: d.answers.filter((x) => x.trim()).length, names: d.show, dated: d.dated });
+    pollDraft = null;
+    pollView = { id: data.id };
+    await loadPolls();
+    setClubTab("poll");
+    if (stateSig() !== renderedSig) render();
+    renderPoll();
+    slideView(1);
+    byId("club-back").focus({ preventScroll: true });
+  } }, "Post poll");
+  byId("club-body").replaceChildren(...[
+    field("Question", question),
+    field("Answers", ...answers, d.answers.length < 8
+      ? el("button", { class: "btn btn-quiet btn-sm poll-add", type: "button", "data-key": "poll-add", onclick: () => { d.answers.push(""); renderNewPoll(d.answers.length - 1); } }, "+ Add an answer")
+      : null),
+    field("Pick", seg([[false, "One"], [true, "Several"]], "multi")),
+    field("Who voted", seg([[false, "Hidden"], [true, "Shown"]], "show")),
+    field("Closes", seg([[false, "When I close it"], [true, "On a date"]], "dated", () => { dateBox.hidden = !d.dated; ready(); }), dateBox),
+    msg,
+    el("div", { class: "poll-actions" }, post)].filter(Boolean));
+  if (focusAt != null) byId("club-body").querySelectorAll(".poll-answer input")[focusAt]?.focus();
 }
 
 // A short status under a field fades in, so a new message is noticed without a jump.
@@ -7024,6 +7321,7 @@ function renderClubMenu() {
   byId("club-body").replaceChildren(...[
     el("div", { class: "club-navs" },
       ...(suggestions().length ? [navRow("results", "Top candidates", ICONS.trophy, () => { clubSheet.close(); showCandidates(); })] : []),
+      ...(state.polls.length || (isModerator() && state.canWrite) ? [pollsRow()] : []),
       navRow("members", "Invite and members", ICONS.person),
       navRow("subscribe", "Subscribe to all meetings", ICONS.sync, (e) => openSubscribe(e.currentTarget)),
       navRow("feedback", "Send feedback", ICONS.chat, (e) => openFeedback(e.currentTarget, "club menu")),
