@@ -225,7 +225,9 @@ function showLastSeenClub() {
   state.meetings = c.meetings || [];
   state.memberCount = c.memberCount || 0;
   warmCovers();
+  fromCache = true;
   render();
+  fromCache = false;
   return true;
 }
 
@@ -490,6 +492,7 @@ const fmt = (f, iso) => (iso ? f.format(new Date(iso)) : "");
 
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let firstPaint = true;
+let fromCache = false;  // this draw is the last copy of the club, already settled in with the page
 let readingClub = null; // Reading now only eases in for the club already on screen
 let prevCounts = new Map();
 
@@ -497,6 +500,7 @@ function render() {
   pageStale = false;
   // The first cards of a club replace the placeholders in place: no fade up from empty.
   const fromSkeleton = $("board").hasAttribute("aria-busy");
+  const arriving = fromSkeleton && !fromCache;
   $("loading").hidden = true;
   $("reading").removeAttribute("aria-busy");
   $("board").removeAttribute("aria-busy");
@@ -529,13 +533,14 @@ function render() {
     : [chooseCard()]);
 
   // Suggestions in the order chosen above the board. Rankings stay private, so they never set the order.
-  const sorted = sortSuggestions(suggestions());
+  const all = sortSuggestions(suggestions());
+  const sorted = findFilter(all);
   const nodes = sorted.map((book) =>
     state.formOpen && state.editingId === book.id ? formCard : cardFor(book, rankOf.get(book.id) || 0, readers.get(book.id) || 0));
-  const shown = new Set(sorted.map((b) => b.id));
+  const shown = new Set(all.map((b) => b.id));
   for (const id of cardCache.keys()) if (!shown.has(id)) cardCache.delete(id);
   if (state.formOpen && !state.editingId) nodes.unshift(formCard);
-  else if (state.canWrite) nodes.unshift(addCard());
+  else if (state.canWrite && !findQuery) nodes.unshift(addCard());
   placeNodes($("board"), nodes);
 
   // Read shelf, newest first
@@ -547,6 +552,7 @@ function render() {
   if (focusKey) document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
   renderPast();
   if (!fromSkeleton) for (const c of containers) animateNodes(c, before, rankOf);
+  else if (arriving) arriveIn();
   prevCounts = rankOf;
   firstPaint = false;
   if (sheet.open) renderSheet();
@@ -595,6 +601,19 @@ function renderTopbar() {
     : left > 0 ? `Pick ${left} more` : "Done. Drag to reorder";
 }
 
+// A club's first paint: what replaced the placeholders rises in one soft sequence, top to bottom.
+// Only what is on screen takes part, and the space was reserved, so nothing moves once it is there.
+function arriveIn() {
+  const seen = (n) => n.getBoundingClientRect().top < innerHeight;
+  const parts = [...$("reading").children, ...$("board").children, $("shelf-section"), $("topbar")]
+    .filter((n) => !n.hidden && n.dataset.id !== "form" && seen(n));
+  const to = reduceMotion.matches ? "none" : "translateY(10px)";
+  parts.forEach((n, i) => {
+    n.animate([{ opacity: 0, transform: to }, { opacity: 1, transform: "none" }],
+      { duration: reduceMotion.matches ? 200 : 380, delay: Math.min(i, 6) * 55, easing: CALM, fill: "backwards" });
+  });
+}
+
 // Put nodes in order without detaching the form card, so typing never loses focus.
 function placeNodes(container, nodes) {
   const keep = new Set(nodes);
@@ -606,6 +625,23 @@ function placeNodes(container, nodes) {
   }
 }
 
+// An empty moment: a line-art icon, a short title, at most one sentence, and the one way forward.
+// Drawn on the same 16 grid as ICONS. `action` is { label, onclick, key }.
+const EMPTY_ICONS = {
+  book: "M3 2.5h7.5A2 2 0 0112.5 4.5v9H5A2 2 0 013 11.5zM3 11.5a2 2 0 012-2h7.5M6 5.5h3.5",
+  read: "M3 2.5h7.5A2 2 0 0112.5 4.5v9H5A2 2 0 013 11.5zM3 11.5a2 2 0 012-2h7.5M5.8 6.2l1.4 1.4 2.5-2.8",
+  search: "M7 12a5 5 0 100-10 5 5 0 000 10zM10.7 10.7l3 3",
+  suggest: "M2.5 13.5v-9a1.5 1.5 0 011.5-1.5h8a1.5 1.5 0 011.5 1.5v6a1.5 1.5 0 01-1.5 1.5H6zM8 5.5v3.5M6.25 7.25h3.5",
+  list: "M5 4h8M5 8h8M5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01",
+};
+function emptyState(icon, title, text, action, settle = false) {
+  return el("div", { class: "empty-state" + (settle ? " settled" : "") },
+    el("span", { class: "empty-icon" }, svgIcon(EMPTY_ICONS[icon], 30, 1.1)),
+    el("p", { class: "empty-title", text: title }),
+    text ? el("p", { class: "empty-text", text }) : null,
+    action ? el("button", { class: "empty-act", type: "button", "data-key": action.key, onclick: action.onclick, text: action.label }) : null);
+}
+
 function addCard() {
   // Already suggested: the card stays, quiet, and says why there is no plus.
   if (suggestionsUsedUp()) {
@@ -614,6 +650,13 @@ function addCard() {
       el("span", { class: "used-title", text: most === 1 ? "One suggestion each" : `${SUGGESTION_WORDS[most]} suggestions each` }),
       el("span", { class: "used-note", text: most === 1 ? "Remove yours to suggest another." : "Remove one of yours to suggest another." }),
     );
+  }
+  // A club with nothing suggested and nothing being read: a warm invitation in place of the bare dashed card.
+  if (!suggestions().length && !current()) {
+    const e = emptyState("suggest", "Nothing suggested yet", null, { label: "Suggest a book", key: "add", onclick: () => openForm() }, true);
+    e.dataset.id = "add";
+    e.classList.add("empty-club");
+    return e;
   }
   return el("button", {
     class: "add-card", type: "button", "data-id": "add", "data-key": "add",
@@ -723,6 +766,11 @@ function coverNode(url, title, cls = "cover", scope = null, book = null) {
     const eager = scope && /^(sheet|mini)-/.test(scope);
     const img = el("img", { src: url, alt: `Cover of ${title}`, decoding: "async", ...(eager ? {} : { loading: "lazy" }) });
     const wrap = el("div", { class: cls + " has-img" }, img);
+    // A cover still on its way fades in when it lands, instead of popping.
+    if (!eager && !img.complete) {
+      wrap.classList.add("cover-wait");
+      img.addEventListener("load", () => wrap.classList.remove("cover-wait"), { once: true });
+    }
     if (key) coverKeep.set(key, wrap);
     img.addEventListener("error", () => {
       wrap.classList.remove("has-img");
@@ -5503,6 +5551,8 @@ function clubTile(c) {
   return el("button", { class: "club-tile", type: "button", "data-key": `club-${c.slug}`,
     style: `--club: ${clubColour(c)}`, onclick: () => enterClub(c) },
     bannerArt(c, 64),
+    // The book being read, for wide screens (phones don't show it).
+    c.reading?.title ? el("span", { class: "club-tile-book", "aria-hidden": "true" }, coverNode(c.reading.cover_url, c.reading.title, "cover club-tile-cover", `home-${c.id}`, c.reading)) : null,
     el("span", { class: "club-tile-text" },
       clubBadge(c, 44, "club-badge ringed"),
       el("span", { class: "club-tile-words" },
@@ -5530,6 +5580,8 @@ function welcomeHello() {
   return hello;
 }
 
+const wideHome = matchMedia("(min-width: 900px)");
+wideHome.addEventListener("change", () => { if (!state.club && !homeEl.hidden) renderHome(); });
 function renderHome() {
   const signedIn = !!state.account;
   byId("home-title").textContent = signedIn ? "Your clubs" : CONFIG.siteName;
@@ -5537,14 +5589,16 @@ function renderHome() {
   byId("account-btn").hidden = !signedIn;
   if (signedIn) paintAccount();
   const focusKey = document.activeElement?.dataset?.key;
-  const items = state.clubs.map(clubTile);
+  let items = state.clubs.map(clubTile);
   if (signedIn) {
     if (!iconVote) loadIconVote();
-    items.push(iconVoteTile());
-    items.push(tbrTile());
-    items.push(readListTile());
-    items.push(el("button", { class: "club-cta", type: "button", "data-key": "club-start", onclick: openStart },
-      svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Start or join a club" })));
+    const vote = iconVoteTile(), tbr = tbrTile(), read = readListTile();
+    const start = el("button", { class: "club-cta", type: "button", "data-key": "club-start", onclick: openStart },
+      svgIcon(ICONS.plus, 16, 1.6), el("span", { text: "Start or join a club" }));
+    // Wide screens: the clubs and Start or join as one block, your shelves in a column beside it.
+    // Phones keep the one plain list.
+    if (wideHome.matches) items = [el("div", { class: "home-clubs" }, ...items, start), el("div", { class: "home-shelf" }, tbr, read, vote)];
+    else items.push(vote, tbr, read, start);
     loadNews();
     items.push(el("div", { class: "home-foot" },
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "home-feedback", onclick: (e) => openFeedback(e.currentTarget, "start page") }, "Send feedback"),
@@ -5805,6 +5859,7 @@ function settleIn(nodes, dx) {
 let firstView = true;
 
 function clearClub() {
+  closeClubFind(false);
   renderedSig = null;
   freshSeen = false;
   coverKeep.clear();
@@ -5852,6 +5907,8 @@ async function enterClub(c, { push = true } = {}) {
     $(id).setAttribute("aria-busy", "true");
     $(id).replaceChildren(...skeletons[id].map((n) => n.cloneNode(true)));
   }
+  // The Suggest card is there from the first paint (anyone who can write has it), so it is held a place too.
+  if (state.canWrite) $("board").prepend(el("div", { class: "add-card add-skel", "aria-hidden": "true" }));
   byId("shelf").replaceChildren();
   $("shelf-section").hidden = true;
   $("reading-section").hidden = false;
@@ -6015,21 +6072,21 @@ async function saveIconVote() {
    same invite page as a link would, where someone without an account makes one on the way in. */
 
 const findSheet = bottomSheet(byId("find"), "find-grip", "find-close", () => byId("club-list").querySelector(".club-cta")?.focus({ preventScroll: true }));
-const findInput = byId("find-input");
+const findField = byId("find-input");
 let findSeq = 0;
 let findTimer;
 function openFind() {
-  findInput.value = "";
+  findField.value = "";
   byId("find-results").replaceChildren();
   byId("find-note").textContent = "";
   findSheet.show();
   searchClubs();
 }
-findInput.addEventListener("input", () => {
+findField.addEventListener("input", () => {
   clearTimeout(findTimer);
   findTimer = setTimeout(searchClubs, 250);
 });
-findInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTimeout(findTimer); searchClubs(); } });
+findField.addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTimeout(findTimer); searchClubs(); } });
 
 const findSub = (c) => [memberLine(c.members || 0), c.reading?.title ? `Reading ${c.reading.title}` : null].filter(Boolean).join(" · ");
 function findTile(c) {
@@ -6051,7 +6108,7 @@ function clubTileText(c, sub, end = null, badge = 44) {
 }
 async function searchClubs() {
   const seq = ++findSeq;
-  const typed = findInput.value.trim();
+  const typed = findField.value.trim();
   const { data, error } = await db.rpc("search_clubs", { p_query: typed });
   if (seq !== findSeq) return; // a newer search is on its way
   const note = byId("find-note");
@@ -6597,11 +6654,13 @@ async function refreshCandidates() {
   renderLeaderboard(data || {});
 }
 
-function syncBoardTabs() {
+function syncBoardTabs({ panels = true } = {}) {
   const tabs = [byId("tab-suggestions"), byId("tab-candidates")];
   const single = byId("tab-candidates").hidden;
-  byId("board").hidden = candidatesView;
-  byId("candidates").hidden = !candidatesView;
+  if (panels) {
+    byId("board").hidden = candidatesView;
+    byId("candidates").hidden = !candidatesView;
+  }
   byId("board-tabs").toggleAttribute("data-single", single);
   tabs.forEach((tab, i) => {
     const on = candidatesView === (i === 1);
@@ -6611,6 +6670,38 @@ function syncBoardTabs() {
   if (single) byId("tab-suggestions").tabIndex = -1;
   sortWrap.hidden = candidatesView || suggestions().length < 2;
   if (candidatesView) closeSortMenu(false);
+  placeTabLine();
+}
+
+// One underline that glides: its place is measured from the active tab, so it follows resizes and hidden/shown tabs.
+let tabLineReady = false;
+function placeTabLine() {
+  const bar = byId("board-tabs");
+  const tab = byId(candidatesView && !byId("tab-candidates").hidden ? "tab-candidates" : "tab-suggestions");
+  if (!tab.offsetWidth) { tabLineReady = false; return; }
+  bar.style.setProperty("--line-x", tab.offsetLeft + "px");
+  bar.style.setProperty("--line-w", String(tab.offsetWidth));
+  // The first placement (and any after the tabs were hidden) jumps there; later ones glide.
+  if (!tabLineReady) { bar.removeAttribute("data-glide"); tabLineReady = true; requestAnimationFrame(() => bar.setAttribute("data-glide", "")); }
+}
+new ResizeObserver(placeTabLine).observe(byId("board-tabs"));
+document.fonts?.ready.then(placeTabLine);
+
+// Panels cross-fade: the one leaving fades out, then the new one fades in; a new tap settles whatever is running.
+let panelFade = 0;
+function settlePanels() { panelFade++; ["board", "candidates"].forEach((id) => byId(id).getAnimations().forEach((a) => a.cancel())); }
+function fadePanels(out, into, reveal) {
+  const id = ++panelFade;
+  const sec = out.parentElement;
+  sec.style.minHeight = sec.offsetHeight + "px"; // the page keeps its height while the panels trade places
+  const ease = "cubic-bezier(0.33, 0, 0.2, 1)";
+  out.animate({ opacity: [1, 0] }, { duration: 120, easing: ease, fill: "forwards" }).onfinish = () => {
+    if (id !== panelFade) return;
+    out.getAnimations().forEach((a) => a.cancel());
+    syncBoardTabs();
+    if (reveal?.()) { sec.style.minHeight = ""; return; }
+    into.animate({ opacity: [0, 1] }, { duration: 240, easing: ease }).onfinish = () => { if (id === panelFade) sec.style.minHeight = ""; };
+  };
 }
 
 function setBoardView(on, { animate = true, focus = false } = {}) {
@@ -6622,14 +6713,15 @@ function setBoardView(on, { animate = true, focus = false } = {}) {
     if (!candidatesSig) byId("candidates").replaceChildren(el("p", { class: "rank-note", text: "Loading…" }));
     refreshCandidates();
   }
-  syncBoardTabs();
-  const panel = on ? byId("candidates") : byId("board");
-  // The panel eases in; the one leaving is gone at once, so a tap never waits on motion.
-  if (animate) {
-    panel.animate(
-      reduceMotion.matches ? { opacity: [0, 1] } : { opacity: [0, 1], transform: ["translateY(6px)", "none"] },
-      { duration: reduceMotion.matches ? 150 : 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
-  }
+  settlePanels();
+  byId("board").parentElement.style.minHeight = "";
+  if (!on) stopCandidatesReveal();
+  // Rows bring their own entrance when the answer is new; otherwise the panel just fades in.
+  const reveal = () => on && animate && candidatesSig && !candidatesRevealed && revealCandidates();
+  if (animate && !reduceMotion.matches) {
+    syncBoardTabs({ panels: false });
+    fadePanels(byId(on ? "board" : "candidates"), byId(on ? "candidates" : "board"), reveal);
+  } else { syncBoardTabs(); reveal(); }
   if (focus) byId(on ? "tab-candidates" : "tab-suggestions").focus({ preventScroll: true });
 }
 
@@ -6654,6 +6746,9 @@ afterRender.push(() => {
   if (candidatesClub !== club) {
     candidatesClub = club;
     candidatesSig = "";
+    candidatesRevealed = false;
+    candidatesRevealAt = -1e9;
+    stopCandidatesReveal();
     byId("candidates").replaceChildren();
     if (candidatesView) setBoardView(false, { animate: false });
   }
@@ -6666,6 +6761,45 @@ afterRender.push(() => {
   else if (candidatesView) refreshCandidates();
   syncBoardTabs();
 });
+
+// Top candidates: a calm reveal the first time the tab is shown for this answer. Redraws,
+// realtime updates and a quick return to the tab stay still.
+let candidatesRevealed = false, candidatesRevealAt = -1e9, candidatesRun = [];
+function stopCandidatesReveal() {
+  candidatesRun.forEach((a) => a.cancel?.());
+  candidatesRun = [];
+}
+function revealCandidates() {
+  if (!candidatesView || candidatesRevealed || !candidatesSig) return false;
+  candidatesRevealed = true;
+  const recent = performance.now() - candidatesRevealAt < 4000;
+  candidatesRevealAt = performance.now();
+  const rows = [...byId("candidates").querySelectorAll(".lb-row")];
+  if (recent || reduceMotion.matches || !rows.length) return false;
+  stopCandidatesReveal();
+  const opts = (delay) => ({ duration: 380, delay, easing: CALM, fill: "backwards" });
+  rows.forEach((row, i) => {
+    const d = Math.min(i, 5) * 40;
+    candidatesRun.push(row.animate({ opacity: [0, 1], transform: ["translateY(8px)", "none"] }, opts(d)));
+    const bar = row.querySelector(".lb-bar span");
+    if (bar) candidatesRun.push(bar.animate({ transform: ["scaleX(0)", bar.style.transform || "none"] }, opts(d + 80)));
+    const num = row.querySelector(".lb-points strong");
+    const to = Number(num?.textContent);
+    if (num && Number.isFinite(to) && to > 0) {
+      const t0 = performance.now() + d + 80, token = {};
+      num.textContent = "0";
+      const tick = (now) => {
+        if (token.stop) return;
+        const t = Math.min(1, Math.max(0, (now - t0) / 380));
+        num.textContent = String(Math.round(to * (1 - (1 - t) ** 3)));
+        if (t < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      candidatesRun.push({ cancel: () => { token.stop = true; num.textContent = String(to); } });
+    }
+  });
+  return true;
+}
 
 function renderLeaderboard({ books = [], people = null, top: limit = topN() }) {
   const full = Array.isArray(people);
@@ -6721,7 +6855,8 @@ function renderLeaderboard({ books = [], people = null, top: limit = topN() }) {
   byId("candidates").replaceChildren(...[
     full ? el("h3", { class: "rank-pool-title", text: "Books" }) : null,
     books.length ? el("ol", { class: "lb-books" }, ...bookRows)
-      : el("p", { class: "rank-note", text: "No suggestions yet." }),
+      : emptyState("list", "No suggestions yet", null,
+        state.canWrite ? { label: "Suggest a book", key: "candidates-suggest", onclick: () => { setBoardView(false, { animate: false }); openForm(); } } : null, !!byId("candidates").querySelector(".empty-state")),
     full ? el("h3", { class: "rank-pool-title", text: people.length ? `People · ${done} of ${people.length} done` : "People" }) : null,
     !full ? null : people.length ? el("ul", { class: "lb-people" }, ...personRows)
       : el("p", { class: "rank-note", text: "Nobody has picked a name yet." }),
@@ -6730,6 +6865,10 @@ function renderLeaderboard({ books = [], people = null, top: limit = topN() }) {
           el("button", { class: "btn btn-quiet btn-sm sheet-remove", type: "button", "data-key": "clear-picks", onclick: clearPicks }, "Clear picks"))
       : null,
   ].filter(Boolean));
+  // A redraw while the tab is open stays still; one made out of sight is a new answer to reveal.
+  stopCandidatesReveal();
+  if (!candidatesView) candidatesRevealed = false;
+  else revealCandidates();
 }
 
 // A new round without starting a book. Organisers only; the database checks too.
@@ -10476,7 +10615,7 @@ function paintTbr() {
   if (!tbrUi) return;
   const list = state.tbr;
   const focusKey = tbrBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
-  tbrUi.sub.textContent = list == null ? "" : list.length ? tbrCount(list.length) : "Nothing here yet";
+  tbrUi.sub.textContent = list == null ? "" : list.length ? tbrCount(list.length) : "";
   paintTbrFound();
   paintTbrList();
   paintTbrClubs();
@@ -10599,39 +10738,65 @@ function tbrButton(book) {
   return b;
 }
 
-// Take it off the list: two taps, since a list is slow to build. The row closes up behind it.
+// Take it off the list: one tap, and the toast's Undo is the safety net (see listRemove).
 function removeButton(book) {
-  const label = "Remove";
-  const b = mtButton(label, { cls: "quiet tbr-act", key: `tbr-rm-${book.id}` });
-  b.setAttribute("aria-label", `Remove ${book.title} from your list`);
-  let timer = 0;
+  return listRemove(book, { key: `tbr-rm-${book.id}`, get: () => state.tbr, set: (v) => { state.tbr = v; },
+    rpcOut: "remove_from_tbr", rpcIn: "add_to_tbr", ui: () => tbrUi, says: tbrSays, changed: tbrChanged });
+}
+
+// Take a book off a list (TBR or Read): one tap. The row folds away, siblings glide up, and the toast's Undo puts
+// it back where it was. A fold is its own node animation, so removing several in a row never disturbs the others;
+// the list repaints once the last one has finished.
+let listFolding = 0;
+function foldRow(row, open) {
+  if (!row || reduceMotion.matches) return Promise.resolve();
+  const h = row.offsetHeight;
+  const gone = { height: "0px", opacity: 0, paddingTop: "0px", paddingBottom: "0px", borderBottomWidth: "0px" };
+  const here = { height: `${h}px`, opacity: 1 };
+  row.style.overflow = "hidden";
+  const anim = row.animate(open ? [gone, here] : [here, gone],
+    { duration: 380, easing: CALM, fill: open ? "none" : "forwards" });
+  return anim.finished.then(() => { if (open) row.style.overflow = ""; }, () => {});
+}
+
+function listRemove(book, L) {
+  const b = el("button", { class: "tbr-rm", type: "button", "data-key": L.key, "aria-label": `Remove ${book.title} from your list` },
+    svgIcon(PHOTO_ICONS.trash, 16, 1.4));
   b.addEventListener("click", async () => {
-    if (!b.classList.contains("armed")) {
-      b.classList.add("armed");
-      b.firstElementChild.textContent = "Sure?";
-      timer = setTimeout(() => { b.classList.remove("armed"); b.firstElementChild.textContent = label; }, 3000);
-      return;
-    }
-    clearTimeout(timer);
     b.disabled = true;
-    tbrSays("");
-    const { error } = await db.rpc("remove_from_tbr", { p_id: book.id });
+    L.says("");
+    const idx = (L.get() || []).findIndex((x) => x.id === book.id);
+    const row = b.closest(".tbr-item");
+    const wasFocus = row?.contains(document.activeElement) || document.activeElement === document.body;
+    const fold = foldRow(row, false);
+    const { error } = await db.rpc(L.rpcOut, { p_id: book.id });
     if (error) {
+      row?.getAnimations().forEach((a) => a.cancel());
+      if (row) row.style.overflow = "";
       b.disabled = false;
-      b.classList.remove("armed");
-      b.firstElementChild.textContent = label;
-      tbrSays("Couldn't remove it. Try again.", true);
+      L.says("Couldn't remove it. Try again.", true);
       return;
     }
-    const row = b.closest(".tbr-item");
-    if (row && !reduceMotion.matches) {
-      row.style.overflow = "hidden";
-      const h = row.offsetHeight;
-      await row.animate({ height: [`${h}px`, "0px"], opacity: [1, 0], paddingTop: [null, "0px"], paddingBottom: [null, "0px"] },
-        { duration: 220, easing: CALM, fill: "forwards" }).finished.catch(() => {});
-    }
-    state.tbr = (state.tbr || []).filter((x) => x.id !== book.id);
-    tbrChanged();
+    listFolding++;
+    const done = fold.then(() => {
+      const next = row?.nextElementSibling || row?.previousElementSibling;
+      L.set((L.get() || []).filter((x) => x.id !== book.id));
+      row?.remove();
+      if (wasFocus) next?.querySelector(".row-open")?.focus({ preventScroll: true });
+      if (--listFolding === 0) L.changed();
+      else if (L.ui()?.sub) L.ui().sub.textContent = L.get().length ? tbrCount(L.get().length) : "Nothing here yet";
+    });
+    toast(`Removed \u201c${book.title}\u201d`, { label: "Undo", run: async () => {
+      await done;
+      const { data, error: err } = await db.rpc(L.rpcIn, tbrParams(book));
+      if (err || !data) { toast("Couldn't undo that. Try again."); return; }
+      const list = (L.get() || []).filter((x) => x.id !== data);
+      list.splice(Math.min(idx < 0 ? 0 : idx, list.length), 0, { ...book, id: data });
+      L.set(list);
+      L.changed();
+      const back = L.ui()?.list.querySelector(`.tbr-item[data-id="${data}"]`);
+      if (back) foldRow(back, true);
+    } });
   });
   return b;
 }
@@ -10642,8 +10807,8 @@ function paintTbrList() {
   let body;
   if (list == null) body = el("p", { class: "tbr-empty", text: "Loading…" });
   else if (!list.length) {
-    body = el("p", { class: "tbr-empty", text: tbrClubBooks?.length
-      ? "Nothing here yet. Search for a book above, or add one your clubs have suggested." : "Nothing here yet. Search for a book above to add it." });
+    body = emptyState("book", "Nothing to read yet", null,
+      { label: "Find a book", key: "tbr-find", onclick: () => tbrUi.input.focus() }, !!tbrUi.list.querySelector(".empty-state"));
   } else body = el("div", { class: "tbr-items" }, ...list.map((b) => tbrBookRow(b, removeButton(b), { fresh: tbrFresh.has(b.id), key: `tbr-card-${b.id}` })));
   tbrUi.list.replaceChildren(title, body);
 }
@@ -10772,7 +10937,9 @@ function paintTbrFound() {
     if (rows.length) parts.push(el("h2", { class: "mt-label tbr-found-label", text: "Books" }));
   }
   if (rows.length) parts.push(el("div", { class: "tbr-items tbr-results" }, ...rows));
-  else if (!authors.length && f.note && !f.busy) parts.push(el("p", { class: "tbr-empty", text: f.note }));
+  else if (!authors.length && f.note && !f.busy) parts.push(/^No books found/.test(f.note)
+    ? emptyState("search", "No books found", f.note.replace("No books found. ", ""), null)
+    : el("p", { class: "tbr-empty", text: f.note }));
   tbrUi.found.replaceChildren(...parts);
   fitRichSoon(tbrUi.found);
 }
@@ -11480,7 +11647,7 @@ function paintRead() {
   if (!readUi) return;
   const list = state.readList;
   const focusKey = readBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
-  readUi.sub.textContent = list == null ? "" : list.length ? tbrCount(list.length) : "Nothing here yet";
+  readUi.sub.textContent = list == null ? "" : list.length ? tbrCount(list.length) : "";
   paintReadFound();
   paintReadList();
   paintReadClubs();
@@ -11527,41 +11694,10 @@ async function addToReadList(book, btn) {
   // The database has now marked any open book of yours in a club that matches; the club pages read it when opened.
 }
 
-// Take it off the list: two taps, since a list is slow to build. The row closes up behind it.
+// Same for the Read list.
 function readRemoveButton(book) {
-  const label = "Remove";
-  const b = mtButton(label, { cls: "quiet tbr-act", key: `read-rm-${book.id}` });
-  b.setAttribute("aria-label", `Remove ${book.title} from your list`);
-  let timer = 0;
-  b.addEventListener("click", async () => {
-    if (!b.classList.contains("armed")) {
-      b.classList.add("armed");
-      b.firstElementChild.textContent = "Sure?";
-      timer = setTimeout(() => { b.classList.remove("armed"); b.firstElementChild.textContent = label; }, 3000);
-      return;
-    }
-    clearTimeout(timer);
-    b.disabled = true;
-    readSays("");
-    const { error } = await db.rpc("remove_from_read_list", { p_id: book.id });
-    if (error) {
-      b.disabled = false;
-      b.classList.remove("armed");
-      b.firstElementChild.textContent = label;
-      readSays("Couldn't remove it. Try again.", true);
-      return;
-    }
-    const row = b.closest(".tbr-item");
-    if (row && !reduceMotion.matches) {
-      row.style.overflow = "hidden";
-      const h = row.offsetHeight;
-      await row.animate({ height: [`${h}px`, "0px"], opacity: [1, 0], paddingTop: [null, "0px"], paddingBottom: [null, "0px"] },
-        { duration: 220, easing: CALM, fill: "forwards" }).finished.catch(() => {});
-    }
-    state.readList = (state.readList || []).filter((x) => x.id !== book.id);
-    readChanged();
-  });
-  return b;
+  return listRemove(book, { key: `read-rm-${book.id}`, get: () => state.readList, set: (v) => { state.readList = v; },
+    rpcOut: "remove_from_read_list", rpcIn: "add_to_read_list", ui: () => readUi, says: readSays, changed: readChanged });
 }
 
 function paintReadList() {
@@ -11570,9 +11706,8 @@ function paintReadList() {
   let body;
   if (list == null) body = el("p", { class: "tbr-empty", text: "Loading…" });
   else if (!list.length) {
-    body = el("p", { class: "tbr-empty", text: readClubBooks?.length
-      ? "Nothing here yet. Search for a book above, or add one your clubs have read."
-      : "Nothing here yet. Search for a book above to add it." });
+    body = emptyState("read", "No books read yet", null,
+      { label: "Find a book", key: "read-find", onclick: () => readUi.input.focus() }, !!readUi.list.querySelector(".empty-state"));
   } else body = el("div", { class: "tbr-items" }, ...list.map((b) => tbrBookRow(b, readRemoveButton(b), { fresh: readFresh.has(b.id) })));
   readUi.list.replaceChildren(title, body);
 }
@@ -11624,7 +11759,9 @@ function paintReadFound() {
   if (!f) { readUi.found.replaceChildren(); return; }
   const rows = f.list.map((b, i) => tbrBookRow(b, readAddButton(b, `read-found-${i}`)));
   readUi.found.replaceChildren(...(rows.length ? [el("div", { class: "tbr-items tbr-results" }, ...rows)]
-    : f.note && !f.busy ? [el("p", { class: "tbr-empty", text: f.note })] : []));
+    : f.note && !f.busy ? [/^No books found/.test(f.note)
+      ? emptyState("search", "No books found", f.note.replace("No books found. ", ""), null)
+      : el("p", { class: "tbr-empty", text: f.note })] : []));
 }
 
 /* ---------- sorting the suggestions ---------- */
@@ -11705,6 +11842,119 @@ sortMenu.addEventListener("keydown", (e) => {
 document.addEventListener("pointerdown", (e) => { if (!sortWrap.contains(e.target)) closeSortMenu(false); });
 onKey("Escape", () => closeSortMenu());
 // Sorting one book is no sorting at all.
+
+/* ---------- finding a suggestion ---------- */
+
+// A big club collects many suggestions. From six up, a magnifier opens a field over the tab row
+// and the cards narrow as you type. Closing it, by any way, brings every card back.
+const FIND_MIN = 6;
+let findQuery = "";
+let findOpen = false;
+// Case and accents don't matter: "garcia" finds García Márquez.
+const plainText = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function findFilter(list) {
+  const words = plainText(findQuery).split(/\s+/).filter(Boolean);
+  if (!words.length) return list;
+  return list.filter((b) => { const hay = plainText(`${b.title} ${b.author}`); return words.every((w) => hay.includes(w)); });
+}
+
+const clubFind = el("input", {
+  class: "sf-input", type: "text", inputmode: "search", enterkeyhint: "search", autocomplete: "off", autocapitalize: "off",
+  spellcheck: "false", placeholder: "Title or author", "aria-label": "Find a suggestion", "aria-controls": "board",
+});
+const findClose = el("button", { class: "sf-close", type: "button", "aria-label": "Close search", onclick: () => closeClubFind() },
+  svgIcon("M4 4l8 8M12 4l-8 8", 16, 1.5));
+const findBox = el("div", { class: "sf", role: "search", inert: true },
+  svgIcon("M7 12.2a5.2 5.2 0 1 0 0-10.4 5.2 5.2 0 0 0 0 10.4zM10.8 10.8l3.4 3.4", 18, 1.4, "sf-glass"), clubFind, findClose);
+const findNote = el("p", { class: "sf-note", role: "status", hidden: true });
+const clubFindBtn = el("button", {
+  class: "btn btn-quiet btn-sm sf-btn", type: "button", "aria-label": "Find a suggestion", "aria-expanded": "false",
+  hidden: true, onclick: () => (findOpen ? closeClubFind() : openClubFind()),
+}, svgIcon("M7 12.2a5.2 5.2 0 1 0 0-10.4 5.2 5.2 0 0 0 0 10.4zM10.8 10.8l3.4 3.4", 18, 1.4));
+byId("board-tools").prepend(clubFindBtn);
+const findHead = byId("board-tools").parentElement;
+findHead.append(findBox);
+findHead.after(findNote);
+
+// The field stops where the buttons begin, so they stay in reach.
+function placeFind() {
+  const head = findHead.getBoundingClientRect();
+  findBox.style.right = `${Math.max(0, head.right - clubFindBtn.getBoundingClientRect().left - 4)}px`;
+}
+addEventListener("resize", () => { if (findOpen) placeFind(); });
+
+// Cards that drop out fade where they stood while the rest glide up on their own.
+const ghosts = new Set();
+function applyFind() {
+  const was = new Map();
+  if (!reduceMotion.matches) for (const n of $("board").children) was.set(n.dataset.id, n.getBoundingClientRect());
+  const old = [...$("board").children];
+  render();
+  if (!reduceMotion.matches) {
+    const kept = new Set([...$("board").children].map((n) => n.dataset.id));
+    for (const n of old) {
+      const r = was.get(n.dataset.id);
+      if (kept.has(n.dataset.id) || !r || !r.width || r.bottom < 0 || r.top > innerHeight) continue;
+      const g = n.cloneNode(true);
+      for (const x of [g, ...g.querySelectorAll("[data-key]")]) x.removeAttribute("data-key");
+      g.removeAttribute("data-id");
+      g.setAttribute("aria-hidden", "true");
+      g.inert = true;
+      g.classList.add("sf-ghost");
+      Object.assign(g.style, { left: `${r.left + scrollX}px`, top: `${r.top + scrollY}px`, width: `${r.width}px`, height: `${r.height}px` });
+      document.body.append(g);
+      ghosts.add(g);
+      const done = () => { ghosts.delete(g); g.remove(); };
+      g.animate({ opacity: [1, 0], transform: ["none", "scale(0.97)"] }, { duration: 260, easing: CALM }).onfinish = done;
+    }
+  }
+  const left = findFilter(suggestions()).length;
+  const none = findQuery.trim() && !left;
+  if (none) {
+    findNote.replaceChildren(`Nothing matches \u201c${findQuery.trim()}\u201d `,
+      el("button", { class: "sf-clear", type: "button", text: "Clear", onclick: () => { clubFind.value = ""; setFind(""); clubFind.focus({ preventScroll: true }); } }));
+  } else findNote.replaceChildren();
+  if (none && findNote.hidden && !reduceMotion.matches) findNote.animate({ opacity: [0, 1], transform: ["translateY(-4px)", "none"] }, { duration: 380, easing: CALM });
+  findNote.hidden = !none;
+}
+function setFind(q) {
+  if (q === findQuery) return;
+  findQuery = q;
+  applyFind();
+}
+
+function openClubFind() {
+  if (findOpen) return;
+  closeSortMenu(false);
+  findOpen = true;
+  placeFind();
+  findBox.inert = false;
+  findHead.classList.add("finding");
+  findBox.classList.add("open");
+  clubFindBtn.setAttribute("aria-expanded", "true");
+  clubFind.focus({ preventScroll: true });
+}
+function closeClubFind(refocus = true, redraw = refocus) {
+  if (!findOpen) return;
+  const had = findBox.contains(document.activeElement);
+  findOpen = false;
+  findBox.classList.remove("open");
+  findHead.classList.remove("finding");
+  findBox.inert = true;
+  clubFindBtn.setAttribute("aria-expanded", "false");
+  clubFind.value = "";
+  if (refocus && had) clubFindBtn.focus({ preventScroll: true });
+  if (findQuery) { findQuery = ""; if (redraw) applyFind(); }
+}
+clubFind.addEventListener("input", () => setFind(clubFind.value));
+// Enter puts the keyboard away and keeps the list narrowed.
+clubFind.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); clubFind.blur(); } });
+onKey("Escape", (e) => { if (findOpen && (findBox.contains(document.activeElement) || document.activeElement === clubFindBtn)) { e.preventDefault(); closeClubFind(); } });
+afterRender.push(() => {
+  const show = suggestions().length >= FIND_MIN && !candidatesView;
+  if (!show) closeClubFind(false, true);
+  clubFindBtn.hidden = !show;
+});
 
 /* ---------- start ---------- */
 
