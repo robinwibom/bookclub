@@ -625,6 +625,23 @@ function placeNodes(container, nodes) {
   }
 }
 
+// An empty moment: a line-art icon, a short title, at most one sentence, and the one way forward.
+// Drawn on the same 16 grid as ICONS. `action` is { label, onclick, key }.
+const EMPTY_ICONS = {
+  book: "M3 2.5h7.5A2 2 0 0112.5 4.5v9H5A2 2 0 013 11.5zM3 11.5a2 2 0 012-2h7.5M6 5.5h3.5",
+  read: "M3 2.5h7.5A2 2 0 0112.5 4.5v9H5A2 2 0 013 11.5zM3 11.5a2 2 0 012-2h7.5M5.8 6.2l1.4 1.4 2.5-2.8",
+  search: "M7 12a5 5 0 100-10 5 5 0 000 10zM10.7 10.7l3 3",
+  suggest: "M2.5 13.5v-9a1.5 1.5 0 011.5-1.5h8a1.5 1.5 0 011.5 1.5v6a1.5 1.5 0 01-1.5 1.5H6zM8 5.5v3.5M6.25 7.25h3.5",
+  list: "M5 4h8M5 8h8M5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01",
+};
+function emptyState(icon, title, text, action, settle = false) {
+  return el("div", { class: "empty-state" + (settle ? " settled" : "") },
+    el("span", { class: "empty-icon" }, svgIcon(EMPTY_ICONS[icon], 30, 1.1)),
+    el("p", { class: "empty-title", text: title }),
+    text ? el("p", { class: "empty-text", text }) : null,
+    action ? el("button", { class: "empty-act", type: "button", "data-key": action.key, onclick: action.onclick, text: action.label }) : null);
+}
+
 function addCard() {
   // Already suggested: the card stays, quiet, and says why there is no plus.
   if (suggestionsUsedUp()) {
@@ -633,6 +650,13 @@ function addCard() {
       el("span", { class: "used-title", text: most === 1 ? "One suggestion each" : `${SUGGESTION_WORDS[most]} suggestions each` }),
       el("span", { class: "used-note", text: most === 1 ? "Remove yours to suggest another." : "Remove one of yours to suggest another." }),
     );
+  }
+  // A club with nothing suggested and nothing being read: a warm invitation in place of the bare dashed card.
+  if (!suggestions().length && !current()) {
+    const e = emptyState("suggest", "Nothing suggested yet", null, { label: "Suggest a book", key: "add", onclick: () => openForm() }, true);
+    e.dataset.id = "add";
+    e.classList.add("empty-club");
+    return e;
   }
   return el("button", {
     class: "add-card", type: "button", "data-id": "add", "data-key": "add",
@@ -6831,7 +6855,8 @@ function renderLeaderboard({ books = [], people = null, top: limit = topN() }) {
   byId("candidates").replaceChildren(...[
     full ? el("h3", { class: "rank-pool-title", text: "Books" }) : null,
     books.length ? el("ol", { class: "lb-books" }, ...bookRows)
-      : el("p", { class: "rank-note", text: "No suggestions yet." }),
+      : emptyState("list", "No suggestions yet", null,
+        state.canWrite ? { label: "Suggest a book", key: "candidates-suggest", onclick: () => { setBoardView(false, { animate: false }); openForm(); } } : null, !!byId("candidates").querySelector(".empty-state")),
     full ? el("h3", { class: "rank-pool-title", text: people.length ? `People · ${done} of ${people.length} done` : "People" }) : null,
     !full ? null : people.length ? el("ul", { class: "lb-people" }, ...personRows)
       : el("p", { class: "rank-note", text: "Nobody has picked a name yet." }),
@@ -10576,7 +10601,7 @@ function paintTbr() {
   if (!tbrUi) return;
   const list = state.tbr;
   const focusKey = tbrBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
-  tbrUi.sub.textContent = list == null ? "" : list.length ? tbrCount(list.length) : "Nothing here yet";
+  tbrUi.sub.textContent = list == null ? "" : list.length ? tbrCount(list.length) : "";
   paintTbrFound();
   paintTbrList();
   paintTbrClubs();
@@ -10768,8 +10793,8 @@ function paintTbrList() {
   let body;
   if (list == null) body = el("p", { class: "tbr-empty", text: "Loading…" });
   else if (!list.length) {
-    body = el("p", { class: "tbr-empty", text: tbrClubBooks?.length
-      ? "Nothing here yet. Search for a book above, or add one your clubs have suggested." : "Nothing here yet. Search for a book above to add it." });
+    body = emptyState("book", "Nothing to read yet", null,
+      { label: "Find a book", key: "tbr-find", onclick: () => tbrUi.input.focus() }, !!tbrUi.list.querySelector(".empty-state"));
   } else body = el("div", { class: "tbr-items" }, ...list.map((b) => tbrBookRow(b, removeButton(b), { fresh: tbrFresh.has(b.id), key: `tbr-card-${b.id}` })));
   tbrUi.list.replaceChildren(title, body);
 }
@@ -10898,7 +10923,9 @@ function paintTbrFound() {
     if (rows.length) parts.push(el("h2", { class: "mt-label tbr-found-label", text: "Books" }));
   }
   if (rows.length) parts.push(el("div", { class: "tbr-items tbr-results" }, ...rows));
-  else if (!authors.length && f.note && !f.busy) parts.push(el("p", { class: "tbr-empty", text: f.note }));
+  else if (!authors.length && f.note && !f.busy) parts.push(/^No books found/.test(f.note)
+    ? emptyState("search", "No books found", f.note.replace("No books found. ", ""), null)
+    : el("p", { class: "tbr-empty", text: f.note }));
   tbrUi.found.replaceChildren(...parts);
   fitRichSoon(tbrUi.found);
 }
@@ -11606,7 +11633,7 @@ function paintRead() {
   if (!readUi) return;
   const list = state.readList;
   const focusKey = readBody.contains(document.activeElement) ? document.activeElement?.dataset?.key : null;
-  readUi.sub.textContent = list == null ? "" : list.length ? tbrCount(list.length) : "Nothing here yet";
+  readUi.sub.textContent = list == null ? "" : list.length ? tbrCount(list.length) : "";
   paintReadFound();
   paintReadList();
   paintReadClubs();
@@ -11665,9 +11692,8 @@ function paintReadList() {
   let body;
   if (list == null) body = el("p", { class: "tbr-empty", text: "Loading…" });
   else if (!list.length) {
-    body = el("p", { class: "tbr-empty", text: readClubBooks?.length
-      ? "Nothing here yet. Search for a book above, or add one your clubs have read."
-      : "Nothing here yet. Search for a book above to add it." });
+    body = emptyState("read", "No books read yet", null,
+      { label: "Find a book", key: "read-find", onclick: () => readUi.input.focus() }, !!readUi.list.querySelector(".empty-state"));
   } else body = el("div", { class: "tbr-items" }, ...list.map((b) => tbrBookRow(b, readRemoveButton(b), { fresh: readFresh.has(b.id) })));
   readUi.list.replaceChildren(title, body);
 }
@@ -11719,7 +11745,9 @@ function paintReadFound() {
   if (!f) { readUi.found.replaceChildren(); return; }
   const rows = f.list.map((b, i) => tbrBookRow(b, readAddButton(b, `read-found-${i}`)));
   readUi.found.replaceChildren(...(rows.length ? [el("div", { class: "tbr-items tbr-results" }, ...rows)]
-    : f.note && !f.busy ? [el("p", { class: "tbr-empty", text: f.note })] : []));
+    : f.note && !f.busy ? [/^No books found/.test(f.note)
+      ? emptyState("search", "No books found", f.note.replace("No books found. ", ""), null)
+      : el("p", { class: "tbr-empty", text: f.note })] : []));
 }
 
 /* ---------- sorting the suggestions ---------- */
