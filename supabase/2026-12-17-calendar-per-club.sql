@@ -1,5 +1,5 @@
 -- Calendar subscription for one club. Inside a club, "Subscribe" gives a link for that club's meetings
--- only; Settings keeps the link for every club. It is the same private token with the club's slug on
+-- only; there is no all-clubs link any more (an old one keeps working). It is the same private token with the club's slug on
 -- the end (.../calendar/<token>/<slug>.ics), so nobody gets a second secret to look after, and a new
 -- link (reset_calendar_link) stops both kinds at once.
 --
@@ -73,7 +73,10 @@ set search_path = ''
 as $$
   select coalesce((select f.last_fetched_at > now() - interval '3 days'
     from private.calendar_club_fetches f join public.clubs c on c.id = f.club_id
-    where f.member_id = public.current_member() and c.slug = p_club), false);
+    where f.member_id = public.current_member() and c.slug = p_club), false)
+    -- an all-clubs link made before this file (still working) covers every club too
+    or coalesce((select l.last_fetched_at > now() - interval '3 days'
+      from private.calendar_links l where l.member_id = public.current_member()), false);
 $$;
 
 -- A new link starts over for the club links too: the old calendars no longer follow.
