@@ -6943,7 +6943,7 @@ const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   return false;
 });
 const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", organiser: "Organiser" };
-const TAB_PARENT = { members: "menu", history: "settings", settings: "menu", polls: "menu", poll: "polls", newpoll: "polls", crop: "settings", account: "profile", admin: "account", favourite: "profile", person: "members" };
+const TAB_PARENT = { members: "menu", history: "settings", settings: "menu", polls: "menu", poll: "polls", newpoll: "polls", crop: "settings", account: "profile", usage: "account", admin: "account", favourite: "profile", person: "members" };
 let clubTab = "profile";
 let profileEdit = false; // Profile shows your card; Edit turns it into the form
 let crop = null; // the photo being framed in Club settings, see openCrop
@@ -6956,7 +6956,7 @@ function setClubTab(tab) {
   if (tab !== "crop" && crop) { crop.done(); crop = null; }
   clubTab = tab;
   byId("club-title").textContent = {
-    profile: profileEdit ? "Edit profile" : "Profile", account: "Account", admin: "Admin", menu: state.club?.name || "", members: "Invite and members", history: "History", settings: "Club settings",
+    profile: profileEdit ? "Edit profile" : "Profile", account: "Account", usage: "Help improve Merly", admin: "Admin", menu: state.club?.name || "", members: "Invite and members", history: "History", settings: "Club settings",
     crop: crop?.key === "badge" ? "Badge photo" : "Banner photo", favourite: "Favourite book", person: "Members",
     polls: "Polls", poll: "Poll", newpoll: "New poll",
   }[tab];
@@ -7003,6 +7003,7 @@ function goTo(tab) {
   }
   else if (tab === "admin") renderAdmin();
   else if (tab === "account") renderAccount();
+  else if (tab === "usage") renderUsage();
   else if (tab === "settings") { clubDraft = null; settingsPane = "details"; renderSettings(); }
   else if (tab === "polls") { renderPollList(); refreshPolls(); }
   else if (tab === "newpoll") { pollDraft = newPollDraft(); renderNewPoll(); }
@@ -7035,6 +7036,7 @@ function openClubTab(tab) {
 function renderMenu() {
   if (clubTab === "profile") renderProfile();
   else if (clubTab === "account") renderAccount();
+  else if (clubTab === "usage") renderUsage();
   else if (clubTab === "polls") renderPollList();
   else if (clubTab === "settings") { clubDraft = null; settingsPane = "details"; renderSettings(); }
   else renderClubMenu();
@@ -7521,24 +7523,29 @@ let pinOpen = false;
 let deleteOpen = false;
 let deleteInfo = null; // what deleting would do, from leave_info
 // What is counted, in a line, and a way to switch it off. Nothing here when no analytics key is set.
-// Usage counting: a row like the others, with On/Off where the chevron would be. Tap to switch.
+// Usage counting. The row in Account shows On/Off and opens a screen that says what is counted and holds the switch.
 function usageRow() {
   if (!CONFIG.posthogKey) return null;
-  const stateEl = el("span", { class: "club-nav-state" });
-  const row = navRow("usage", "Help improve Merly", ICONS.chart, () => {
-    setOff(!isOff());
-    paint();
-  });
-  const paint = () => {
-    const off = isOff();
-    stateEl.textContent = off ? "Off" : "On";
-    row.setAttribute("role", "switch");
-    row.setAttribute("aria-checked", String(!off));
-    row.dataset.on = off ? "false" : "true";
-  };
-  row.querySelector(".card-chev")?.replaceWith(stateEl);
-  paint();
+  const row = navRow("usage", "Help improve Merly", ICONS.chart, () => goTo("usage"));
+  const stateEl = el("span", { class: "club-nav-state", text: isOff() ? "Off" : "On" });
+  row.querySelector(".card-chev")?.before(stateEl);
   return row;
+}
+
+function renderUsage() {
+  const para = (text) => el("p", { class: "usage-text", text });
+  const sw = el("button", { class: "switch", type: "button", role: "switch", "data-key": "usage-switch", "aria-labelledby": "usage-switch-label" }, el("span", { class: "switch-knob" }));
+  const paint = () => sw.setAttribute("aria-checked", String(!isOff()));
+  sw.addEventListener("click", () => { setOff(!isOff()); paint(); });
+  paint();
+  byId("club-body").replaceChildren(
+    el("div", { class: "member-field" },
+      el("span", { class: "member-label", text: "What we see" }),
+      para("Which screens and buttons get used, and how a visit goes, so we can make Merly better. We link it to your account, not to your name.")),
+    el("div", { class: "member-field" },
+      el("span", { class: "member-label", text: "What we never see" }),
+      para("Your PIN, or anything you write: notes, pitches, quotes and messages stay hidden.")),
+    el("div", { class: "usage-switch-row" }, el("span", { id: "usage-switch-label", class: "usage-switch-label", text: "Help improve Merly" }), sw));
 }
 
 function renderAccount() {

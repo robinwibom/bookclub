@@ -16,7 +16,7 @@ The code is `analytics.js`; the rest of the app only calls `track()`, `identify(
   Add `data-ph-mask` to any new element that shows something written by a person, `data-ph-block` to hide one entirely.
 - Clicks are recorded as which element was tapped, not its text (`mask_all_text`).
 - Invite codes (`?join=`) are stripped from recorded addresses.
-- Browsers that send Do Not Track are left alone, and Profile has a **Visits** row to turn it off (`localStorage` `analytics-off`).
+- Browsers that send Do Not Track are left alone, and Profile, under Account, has a **Help improve Merly** screen to turn it off (`localStorage` `analytics-off`).
 - Event properties are ids, counts and choices, never what someone typed.
 
 ## Events
