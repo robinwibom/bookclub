@@ -18,14 +18,14 @@
     // the code has asked the database which club it is, so the page doesn't start blank.
     if (/[?&]club=/.test(location.search)) document.documentElement.classList.add("club-link");
   </script>
-  <link rel="modulepreload" href="app.js?v=20261217-1030">
+  <link rel="modulepreload" href="app.js?v=20261217-1130">
   <link rel="modulepreload" href="ics.js?v=20261217-1000">
   <link rel="modulepreload" href="vendor/supabase.js?v=2.120.0">
   <link rel="modulepreload" href="config.js">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261217-1030">
+  <link rel="stylesheet" href="style.css?v=20261217-1130">
 </head>
 <body>
   <!-- Your clubs: every club you're in, then a way to start or join one. -->
@@ -376,6 +376,21 @@
     </form>
   </dialog>
 
+  <dialog id="change-pin" class="confirm join" aria-labelledby="change-pin-title">
+    <form id="change-pin-form" novalidate>
+      <h2 id="change-pin-title">Change PIN</h2>
+      <div class="join-body">
+        <label>Current PIN <input id="change-pin-old" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••" class="pin-input"></label>
+        <label>New PIN <input id="change-pin-new" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••" class="pin-input"></label>
+      </div>
+      <div class="join-msg-wrap"><div><p id="change-pin-msg" class="join-msg" aria-live="polite"></p></div></div>
+      <div class="confirm-actions">
+        <button id="change-pin-cancel" class="btn btn-quiet" type="button">Cancel</button>
+        <button id="change-pin-ok" class="btn btn-primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="force-pin" class="confirm join" aria-labelledby="force-pin-title">
     <form id="force-pin-form" novalidate>
       <h2 id="force-pin-title">Choose a new PIN</h2>
@@ -483,6 +498,6 @@
     <button id="toast-action" class="toast-action" type="button" hidden></button>
   </div>
 
-  <script type="module" src="app.js?v=20261217-1030"></script>
+  <script type="module" src="app.js?v=20261217-1130"></script>
 </body>
 </html>
