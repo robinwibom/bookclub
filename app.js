@@ -5399,6 +5399,7 @@ const ICONS = {
   copy: "M6 6h7v7.5H6zM3 10.5V2.5h7",
   share: "M8 10V2.5M5 5l3-3 3 3M3.5 8v5.5h9V8",
   chat: "M2.5 3h11v7.5H8L5 13v-2.5H2.5z",
+  chart: "M3.5 13.5V8.5M8 13.5V3M12.5 13.5V6",
   polls: "M3 4.5h.01M3 8h.01M3 11.5h.01M6 4.5h7M6 8h5M6 11.5h6.5",
 };
 
@@ -7520,18 +7521,24 @@ let pinOpen = false;
 let deleteOpen = false;
 let deleteInfo = null; // what deleting would do, from leave_info
 // What is counted, in a line, and a way to switch it off. Nothing here when no analytics key is set.
-function usageField() {
+// Usage counting: a row like the others, with On/Off where the chevron would be. Tap to switch.
+function usageRow() {
   if (!CONFIG.posthogKey) return null;
-  const off = isOff();
-  const note = el("p", { class: "rank-note", text: off ? "Not counting your visits." : "We count which screens and buttons get used, never names, PINs or what you write." });
-  const btn = el("button", { class: "btn btn-quiet", type: "button", "data-key": "usage-toggle" }, off ? "Turn on" : "Turn off");
-  btn.addEventListener("click", () => {
-    const next = !isOff();
-    setOff(next);
-    btn.textContent = next ? "Turn on" : "Turn off";
-    note.textContent = next ? "Not counting your visits." : "We count which screens and buttons get used, never names, PINs or what you write.";
+  const stateEl = el("span", { class: "club-nav-state" });
+  const row = navRow("usage", "Help improve Merly", ICONS.chart, () => {
+    setOff(!isOff());
+    paint();
   });
-  return el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Visits" }), note, btn);
+  const paint = () => {
+    const off = isOff();
+    stateEl.textContent = off ? "Off" : "On";
+    row.setAttribute("role", "switch");
+    row.setAttribute("aria-checked", String(!off));
+    row.dataset.on = off ? "false" : "true";
+  };
+  row.querySelector(".card-chev")?.replaceWith(stateEl);
+  paint();
+  return row;
 }
 
 function renderAccount() {
@@ -7584,10 +7591,10 @@ function renderAccount() {
     el("div", { class: "club-navs" },
       navRow("subscribe", "Subscribe to all meetings", ICONS.sync, (e) => openSubscribe(e.currentTarget)),
       navRow("feedback", "Send feedback", ICONS.chat, (e) => openFeedback(e.currentTarget, "profile")),
-      newsRow()),
+      newsRow(),
+      usageRow()),
     state.isAdmin ? el("div", { class: "club-navs" }, navRow("admin", "Admin", ICONS.person)) : null,
     deleteSection(),
-    usageField(),
     el("div", { class: "club-foot" },
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "log-out", onclick: logOut }, "Log out")),
   ].filter(Boolean));

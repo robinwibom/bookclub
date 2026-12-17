@@ -1935,6 +1935,8 @@ button.fav-card:focus-visible, .fav-hit:focus-visible { outline: 2px solid var(-
   padding: 14px 0; border: 0; border-bottom: 1px solid var(--line); background: transparent;
   font: inherit; font-size: 16px; font-weight: 500; color: var(--ink); cursor: pointer; text-align: left;
 }
+.club-nav-state { font-size: 15px; font-weight: 500; color: var(--ink-3); }
+.club-nav[data-on="true"] .club-nav-state { color: var(--ink-2); }
 .club-nav .card-chev { position: static; translate: none; transition: translate 160ms var(--ease-out); }
 @media (hover: hover) and (pointer: fine) { .club-nav:hover .card-chev { translate: 3px 0; stroke: var(--ink-2); } }
 .club-navs.compact .club-nav { padding: 0; height: 48px; }
