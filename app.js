@@ -7548,7 +7548,8 @@ function renderUsage() {
 
 function renderAccount() {
   if (!state.account) return;
-  const pinOpenBtn = el("button", { class: "btn", type: "button", "data-key": "profile-pin-open", onclick: (e) => openChangePin(e.currentTarget) }, "Change PIN");
+  const pinRow = el("button", { class: "club-nav set-nav", type: "button", "data-key": "profile-pin-open", onclick: (e) => openChangePin(e.currentTarget) },
+    el("span", { class: "club-nav-text", text: "PIN" }), el("span", { class: "club-nav-state", text: "Change PIN" }), chevronIcon());
 
   const usernameText = el("span", { class: "profile-username", text: state.username || "" });
   if (state.username === undefined) {
@@ -7564,7 +7565,7 @@ function renderAccount() {
     el("span", { class: "set-label", text: "Sign-in" }),
     el("div", { class: "set-group" },
       el("div", { class: "set-row" }, el("span", { text: "Username" }), usernameText),
-      el("div", { class: "set-row" }, el("span", { text: "PIN" }), pinOpenBtn)),
+      pinRow),
     el("span", { class: "set-label", text: "Meetings" }),
     el("div", { class: "club-navs" }, navRow("subscribe", "Subscribe to all meetings", ICONS.sync, (e) => openSubscribe(e.currentTarget))),
     el("span", { class: "set-label", text: "Help" }),
