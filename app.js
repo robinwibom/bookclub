@@ -6943,7 +6943,7 @@ const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   return false;
 });
 const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", organiser: "Organiser" };
-const TAB_PARENT = { members: "menu", history: "settings", settings: "menu", polls: "menu", poll: "polls", newpoll: "polls", crop: "settings", account: "profile", usage: "account", admin: "account", favourite: "profile", person: "members" };
+const TAB_PARENT = { members: "menu", history: "settings", settings: "menu", polls: "menu", poll: "polls", newpoll: "polls", crop: "settings", account: "profile", reading: "profile", usage: "account", admin: "account", favourite: "profile", person: "members" };
 let clubTab = "profile";
 let profileEdit = false; // Profile shows your card; Edit turns it into the form
 let crop = null; // the photo being framed in Club settings, see openCrop
@@ -6956,7 +6956,7 @@ function setClubTab(tab) {
   if (tab !== "crop" && crop) { crop.done(); crop = null; }
   clubTab = tab;
   byId("club-title").textContent = {
-    profile: profileEdit ? "Edit profile" : "Profile", account: "Account", usage: "Help improve Merly", admin: "Admin", menu: state.club?.name || "", members: "Invite and members", history: "History", settings: "Club settings",
+    profile: profileEdit ? "Edit profile" : "Profile", account: "Settings", reading: "Your reading", usage: "Help improve Merly", admin: "Admin", menu: state.club?.name || "", members: "Invite and members", history: "History", settings: "Club settings",
     crop: crop?.key === "badge" ? "Badge photo" : "Banner photo", favourite: "Favourite book", person: "Members",
     polls: "Polls", poll: "Poll", newpoll: "New poll",
   }[tab];
@@ -6979,7 +6979,7 @@ byId("club-back").addEventListener("click", () => {
   setClubTab(TAB_PARENT[clubTab] || "menu");
   renderMenu();
   slideView(-1);
-  byId("club-body").querySelector(`[data-key="nav-${from}"]`)?.focus({ preventScroll: true });
+  (byId("club-body").querySelector(`[data-key="nav-${from}"]`) || (from === "account" ? profileGear : null))?.focus({ preventScroll: true });
 });
 
 // Going deeper slides the view in from the right, and Back returns it from the
@@ -7004,6 +7004,7 @@ function goTo(tab) {
   else if (tab === "admin") renderAdmin();
   else if (tab === "account") renderAccount();
   else if (tab === "usage") renderUsage();
+  else if (tab === "reading") renderReading();
   else if (tab === "settings") { clubDraft = null; settingsPane = "details"; renderSettings(); }
   else if (tab === "polls") { renderPollList(); refreshPolls(); }
   else if (tab === "newpoll") { pollDraft = newPollDraft(); renderNewPoll(); }
@@ -7037,6 +7038,7 @@ function renderMenu() {
   if (clubTab === "profile") renderProfile();
   else if (clubTab === "account") renderAccount();
   else if (clubTab === "usage") renderUsage();
+  else if (clubTab === "reading") renderReading();
   else if (clubTab === "polls") renderPollList();
   else if (clubTab === "settings") { clubDraft = null; settingsPane = "details"; renderSettings(); }
   else renderClubMenu();
@@ -7585,18 +7587,20 @@ function renderAccount() {
   }
 
   byId("club-body").replaceChildren(...[
-    el("div", { class: "member-field" },
-      el("span", { class: "member-label", text: "Username" }),
-      usernameText),
-    el("div", { class: "member-field" },
-      el("span", { class: "member-label", text: "PIN" }),
-      pinOpen ? el("div", { class: "member-pin settle-in" }, oldPin, newPin, pinSave) : pinOpenBtn,
+    el("span", { class: "set-label", text: "Sign-in" }),
+    el("div", { class: "set-group" },
+      el("div", { class: "set-row" }, el("span", { text: "Username" }), usernameText),
+      el("div", { class: "set-row" }, el("span", { text: "PIN" }), pinOpen ? null : pinOpenBtn),
+      pinOpen ? el("div", { class: "member-pin set-pin settle-in" }, oldPin, newPin, pinSave) : null,
       pinOpen ? pinMsg : null),
+    el("span", { class: "set-label", text: "Meetings" }),
+    el("div", { class: "club-navs" }, navRow("subscribe", "Subscribe to all meetings", ICONS.sync, (e) => openSubscribe(e.currentTarget))),
+    el("span", { class: "set-label", text: "Help" }),
     el("div", { class: "club-navs" },
-      navRow("subscribe", "Subscribe to all meetings", ICONS.sync, (e) => openSubscribe(e.currentTarget)),
       navRow("feedback", "Send feedback", ICONS.chat, (e) => openFeedback(e.currentTarget, "profile")),
       newsRow(),
       usageRow()),
+    state.isAdmin ? el("span", { class: "set-label", text: "Admin" }) : null,
     state.isAdmin ? el("div", { class: "club-navs" }, navRow("admin", "Admin", ICONS.person)) : null,
     deleteSection(),
     el("div", { class: "club-foot" },
@@ -7605,8 +7609,24 @@ function renderAccount() {
   syncProfileMore();
 }
 
-// Profile: your card, as the people in your clubs see it. Edit in the corner turns it into the form; Done turns
-// it back. Your reading is only yours, and Account (username, PIN, feedback, Log out) is one tap further in.
+// Your reading: one row under your card that opens its own page. Only you see it.
+function readingRow() {
+  const s = state.stats;
+  if (s === null) return null;
+  const sum = s ? [tbrCount(Number(s.books_read)), `${Number(s.pages_read).toLocaleString("en-GB")} pages`, s.average != null ? `${oneDecimal(s.average)} ★` : null].filter(Boolean).join(" · ") : "–";
+  return el("button", { class: "reading-row", type: "button", "data-key": "nav-reading", onclick: () => goTo("reading") },
+    el("span", { class: "reading-text" }, el("span", { class: "reading-title", text: "Your reading" }), el("span", { class: "reading-sum", text: sum })),
+    el("span", { class: "only-you" }, svgIcon("M4 7.2h8v5.6H4zM5.8 7.2V5.4a2.2 2.2 0 014.4 0v1.8", 12, 1.4), "Only you"),
+    chevronIcon());
+}
+function renderReading() {
+  byId("club-body").replaceChildren(statsSection(false, true));
+  syncProfileMore();
+  syncProfileAct();
+}
+
+// Profile: your card, as the people in your clubs see it. The pencil in the corner turns it into the form and Done
+// turns it back; the gear opens Settings (sign-in, meetings, help, Log out). Your reading is one row that opens its own page.
 const myName = () => state.clubs[0]?.name_here || state.username || "";
 function renderProfile() {
   if (!state.account) return;
@@ -7632,23 +7652,26 @@ function renderProfile() {
     p.bio ? el("p", { class: "person-bio", text: p.bio }) : null,
     favs.length ? personFavourites(favs) : null,
     nothing && p.bio !== undefined ? el("p", { class: "person-empty", text: "Nothing here yet. Tap Edit to add a line about you." }) : null,
-    statsSection(),
-    el("div", { class: "club-navs" }, navRow("account", "Account", ICONS.person)),
+    readingRow(),
   ]).filter(Boolean));
   paintProfileHero();
   syncProfileMore();
   syncProfileAct();
 }
 
-// The Edit / Done pill in Profile's heading. Edit and Done sit in the same spot, so nothing jumps.
-const profileAct = el("button", { class: "profile-act", type: "button", "data-key": "profile-edit", hidden: true });
-byId("club-title").after(profileAct);
+// The pencil and the gear in Profile's heading. Editing swaps the pencil for Done, in the same spot, and hides the gear.
+const GEAR = "M12.22 2h-.44a2 2 0 00-2 2v.18a2 2 0 01-1 1.73l-.43.25a2 2 0 01-2 0l-.15-.08a2 2 0 00-2.73.73l-.22.38a2 2 0 00.73 2.73l.15.1a2 2 0 011 1.72v.51a2 2 0 01-1 1.74l-.15.09a2 2 0 00-.73 2.73l.22.38a2 2 0 002.73.73l.15-.08a2 2 0 012 0l.43.25a2 2 0 011 1.73V20a2 2 0 002 2h.44a2 2 0 002-2v-.18a2 2 0 011-1.73l.43-.25a2 2 0 012 0l.15.08a2 2 0 002.73-.73l.22-.39a2 2 0 00-.73-2.73l-.15-.08a2 2 0 01-1-1.74v-.5a2 2 0 011-1.74l.15-.09a2 2 0 00.73-2.73l-.22-.38a2 2 0 00-2.73-.73l-.15.08a2 2 0 01-2 0l-.43-.25a2 2 0 01-1-1.73V4a2 2 0 00-2-2zM15 12a3 3 0 11-6 0 3 3 0 016 0z";
+const profileAct = el("button", { class: "profile-act", type: "button", "data-key": "profile-edit" });
+const profileGear = el("button", { class: "profile-act", type: "button", "data-key": "profile-settings", "aria-label": "Settings", onclick: () => goTo("account") }, svgIcon(GEAR, 18, 1.8, "", 24));
+const profileActs = el("div", { class: "profile-acts", hidden: true }, profileAct, profileGear);
+byId("club-title").after(profileActs);
 function syncProfileAct() {
   const show = clubTab === "profile" && !state.club && !!state.account;
-  profileAct.hidden = !show;
+  profileActs.hidden = !show;
   if (!show) return;
   profileAct.classList.toggle("is-done", profileEdit);
-  profileAct.textContent = profileEdit ? "Done" : "Edit";
+  profileGear.hidden = profileEdit;
+  profileAct.replaceChildren(...(profileEdit ? ["Done"] : [svgIcon(ICONS.pen, 16, 1.5)]));
   profileAct.setAttribute("aria-label", profileEdit ? "Done editing" : "Edit profile");
 }
 profileAct.addEventListener("click", async () => {
@@ -8152,15 +8175,19 @@ function loadStats() {
     statsLoading = false;
     const first = state.stats === undefined;
     state.stats = error || !data ? (first ? null : state.stats) : data;
-    if (clubTab !== "profile" || state.club) return;
-    const old = byId("club-body")?.querySelector(".profile-stats");
-    if (old) old.replaceWith(statsSection(first));
+    if (state.club) return;
+    if (clubTab === "reading") {
+      byId("club-body")?.querySelector(".profile-stats")?.replaceWith(statsSection(first, true));
+    } else if (clubTab === "profile" && !profileEdit) {
+      const row = readingRow(), old = byId("club-body")?.querySelector(".reading-row");
+      if (old && row) old.replaceWith(row); else if (!old && row) byId("club-body")?.append(row);
+    }
   });
 }
 
-function statsSection(fadeIn = false) {
+function statsSection(fadeIn = false, page = false) {
   const s = state.stats;
-  const root = el("div", { class: "profile-stats" });
+  const root = el("div", { class: "profile-stats" + (page ? " is-page" : "") });
   if (s === null) return root; // not available yet (the database hasn't got it): leave the section out
   const loaded = s !== undefined;
   const num = (n) => (loaded ? Number(n).toLocaleString("en-GB") : "–");
@@ -8174,7 +8201,7 @@ function statsSection(fadeIn = false) {
     tile(num(s?.pages_read), "Pages read"),
     tile(avg, "Average stars", loaded ? (s.rated ? `from ${countText(s.rated, "rating")}` : "No ratings yet") : " ", avg === "–" ? null : starGlyph()),
     tile(num(s?.suggestions_read), "Your suggestions", loaded ? "read by your clubs" : " "));
-  root.append(el("div", { class: "stats-head" }, el("span", { class: "member-label", text: "Your reading" }),
+  root.append(el("div", { class: "stats-head" }, page ? null : el("span", { class: "member-label", text: "Your reading" }),
     el("span", { class: "member-label only-you" }, svgIcon("M4 7.2h8v5.6H4zM5.8 7.2V5.4a2.2 2.2 0 014.4 0v1.8", 12, 1.4), "Only you")), tiles);
   if (loaded && !s.books_read) {
     root.append(el("p", { class: "stat-note", text: "Books your clubs finish while you're a member add up here." }));
