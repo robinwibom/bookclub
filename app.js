@@ -533,13 +533,14 @@ function render() {
     : [chooseCard()]);
 
   // Suggestions in the order chosen above the board. Rankings stay private, so they never set the order.
-  const sorted = sortSuggestions(suggestions());
+  const all = sortSuggestions(suggestions());
+  const sorted = findFilter(all);
   const nodes = sorted.map((book) =>
     state.formOpen && state.editingId === book.id ? formCard : cardFor(book, rankOf.get(book.id) || 0, readers.get(book.id) || 0));
-  const shown = new Set(sorted.map((b) => b.id));
+  const shown = new Set(all.map((b) => b.id));
   for (const id of cardCache.keys()) if (!shown.has(id)) cardCache.delete(id);
   if (state.formOpen && !state.editingId) nodes.unshift(formCard);
-  else if (state.canWrite) nodes.unshift(addCard());
+  else if (state.canWrite && !findQuery) nodes.unshift(addCard());
   placeNodes($("board"), nodes);
 
   // Read shelf, newest first
@@ -5834,6 +5835,7 @@ function settleIn(nodes, dx) {
 let firstView = true;
 
 function clearClub() {
+  closeClubFind(false);
   renderedSig = null;
   freshSeen = false;
   coverKeep.clear();
@@ -6046,21 +6048,21 @@ async function saveIconVote() {
    same invite page as a link would, where someone without an account makes one on the way in. */
 
 const findSheet = bottomSheet(byId("find"), "find-grip", "find-close", () => byId("club-list").querySelector(".club-cta")?.focus({ preventScroll: true }));
-const findInput = byId("find-input");
+const findField = byId("find-input");
 let findSeq = 0;
 let findTimer;
 function openFind() {
-  findInput.value = "";
+  findField.value = "";
   byId("find-results").replaceChildren();
   byId("find-note").textContent = "";
   findSheet.show();
   searchClubs();
 }
-findInput.addEventListener("input", () => {
+findField.addEventListener("input", () => {
   clearTimeout(findTimer);
   findTimer = setTimeout(searchClubs, 250);
 });
-findInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTimeout(findTimer); searchClubs(); } });
+findField.addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTimeout(findTimer); searchClubs(); } });
 
 const findSub = (c) => [memberLine(c.members || 0), c.reading?.title ? `Reading ${c.reading.title}` : null].filter(Boolean).join(" · ");
 function findTile(c) {
@@ -6082,7 +6084,7 @@ function clubTileText(c, sub, end = null, badge = 44) {
 }
 async function searchClubs() {
   const seq = ++findSeq;
-  const typed = findInput.value.trim();
+  const typed = findField.value.trim();
   const { data, error } = await db.rpc("search_clubs", { p_query: typed });
   if (seq !== findSeq) return; // a newer search is on its way
   const note = byId("find-note");
@@ -11722,6 +11724,119 @@ sortMenu.addEventListener("keydown", (e) => {
 document.addEventListener("pointerdown", (e) => { if (!sortWrap.contains(e.target)) closeSortMenu(false); });
 onKey("Escape", () => closeSortMenu());
 // Sorting one book is no sorting at all.
+
+/* ---------- finding a suggestion ---------- */
+
+// A big club collects many suggestions. From six up, a magnifier opens a field over the tab row
+// and the cards narrow as you type. Closing it, by any way, brings every card back.
+const FIND_MIN = 6;
+let findQuery = "";
+let findOpen = false;
+// Case and accents don't matter: "garcia" finds García Márquez.
+const plainText = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function findFilter(list) {
+  const words = plainText(findQuery).split(/\s+/).filter(Boolean);
+  if (!words.length) return list;
+  return list.filter((b) => { const hay = plainText(`${b.title} ${b.author}`); return words.every((w) => hay.includes(w)); });
+}
+
+const clubFind = el("input", {
+  class: "sf-input", type: "text", inputmode: "search", enterkeyhint: "search", autocomplete: "off", autocapitalize: "off",
+  spellcheck: "false", placeholder: "Title or author", "aria-label": "Find a suggestion", "aria-controls": "board",
+});
+const findClose = el("button", { class: "sf-close", type: "button", "aria-label": "Close search", onclick: () => closeClubFind() },
+  svgIcon("M4 4l8 8M12 4l-8 8", 16, 1.5));
+const findBox = el("div", { class: "sf", role: "search", inert: true },
+  svgIcon("M7 12.2a5.2 5.2 0 1 0 0-10.4 5.2 5.2 0 0 0 0 10.4zM10.8 10.8l3.4 3.4", 18, 1.4, "sf-glass"), clubFind, findClose);
+const findNote = el("p", { class: "sf-note", role: "status", hidden: true });
+const clubFindBtn = el("button", {
+  class: "btn btn-quiet btn-sm sf-btn", type: "button", "aria-label": "Find a suggestion", "aria-expanded": "false",
+  hidden: true, onclick: () => (findOpen ? closeClubFind() : openClubFind()),
+}, svgIcon("M7 12.2a5.2 5.2 0 1 0 0-10.4 5.2 5.2 0 0 0 0 10.4zM10.8 10.8l3.4 3.4", 18, 1.4));
+byId("board-tools").prepend(clubFindBtn);
+const findHead = byId("board-tools").parentElement;
+findHead.append(findBox);
+findHead.after(findNote);
+
+// The field stops where the buttons begin, so they stay in reach.
+function placeFind() {
+  const head = findHead.getBoundingClientRect();
+  findBox.style.right = `${Math.max(0, head.right - clubFindBtn.getBoundingClientRect().left - 4)}px`;
+}
+addEventListener("resize", () => { if (findOpen) placeFind(); });
+
+// Cards that drop out fade where they stood while the rest glide up on their own.
+const ghosts = new Set();
+function applyFind() {
+  const was = new Map();
+  if (!reduceMotion.matches) for (const n of $("board").children) was.set(n.dataset.id, n.getBoundingClientRect());
+  const old = [...$("board").children];
+  render();
+  if (!reduceMotion.matches) {
+    const kept = new Set([...$("board").children].map((n) => n.dataset.id));
+    for (const n of old) {
+      const r = was.get(n.dataset.id);
+      if (kept.has(n.dataset.id) || !r || !r.width || r.bottom < 0 || r.top > innerHeight) continue;
+      const g = n.cloneNode(true);
+      for (const x of [g, ...g.querySelectorAll("[data-key]")]) x.removeAttribute("data-key");
+      g.removeAttribute("data-id");
+      g.setAttribute("aria-hidden", "true");
+      g.inert = true;
+      g.classList.add("sf-ghost");
+      Object.assign(g.style, { left: `${r.left + scrollX}px`, top: `${r.top + scrollY}px`, width: `${r.width}px`, height: `${r.height}px` });
+      document.body.append(g);
+      ghosts.add(g);
+      const done = () => { ghosts.delete(g); g.remove(); };
+      g.animate({ opacity: [1, 0], transform: ["none", "scale(0.97)"] }, { duration: 260, easing: CALM }).onfinish = done;
+    }
+  }
+  const left = findFilter(suggestions()).length;
+  const none = findQuery.trim() && !left;
+  if (none) {
+    findNote.replaceChildren(`Nothing matches \u201c${findQuery.trim()}\u201d `,
+      el("button", { class: "sf-clear", type: "button", text: "Clear", onclick: () => { clubFind.value = ""; setFind(""); clubFind.focus({ preventScroll: true }); } }));
+  } else findNote.replaceChildren();
+  if (none && findNote.hidden && !reduceMotion.matches) findNote.animate({ opacity: [0, 1], transform: ["translateY(-4px)", "none"] }, { duration: 380, easing: CALM });
+  findNote.hidden = !none;
+}
+function setFind(q) {
+  if (q === findQuery) return;
+  findQuery = q;
+  applyFind();
+}
+
+function openClubFind() {
+  if (findOpen) return;
+  closeSortMenu(false);
+  findOpen = true;
+  placeFind();
+  findBox.inert = false;
+  findHead.classList.add("finding");
+  findBox.classList.add("open");
+  clubFindBtn.setAttribute("aria-expanded", "true");
+  clubFind.focus({ preventScroll: true });
+}
+function closeClubFind(refocus = true, redraw = refocus) {
+  if (!findOpen) return;
+  const had = findBox.contains(document.activeElement);
+  findOpen = false;
+  findBox.classList.remove("open");
+  findHead.classList.remove("finding");
+  findBox.inert = true;
+  clubFindBtn.setAttribute("aria-expanded", "false");
+  clubFind.value = "";
+  if (refocus && had) clubFindBtn.focus({ preventScroll: true });
+  if (findQuery) { findQuery = ""; if (redraw) applyFind(); }
+}
+clubFind.addEventListener("input", () => setFind(clubFind.value));
+// Enter puts the keyboard away and keeps the list narrowed.
+clubFind.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); clubFind.blur(); } });
+onKey("Escape", (e) => { if (findOpen && (findBox.contains(document.activeElement) || document.activeElement === clubFindBtn)) { e.preventDefault(); closeClubFind(); } });
+afterRender.push(() => {
+  const show = suggestions().length >= FIND_MIN && !candidatesView;
+  if (!show) closeClubFind(false, true);
+  clubFindBtn.hidden = !show;
+});
 
 /* ---------- start ---------- */
 
