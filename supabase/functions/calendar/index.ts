@@ -13,7 +13,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { icsFile, meetingEvent } from "../_shared/ics.js";
 
 // Where "Open in the app" in an event points.
-const SITE = Deno.env.get("SITE_URL") ?? "https://robinwibom.github.io/bookclub/";
+const SITE = Deno.env.get("SITE_URL") ?? "https://merlyreads.com/";
 const REFRESH = "PT1H"; // how often a calendar app is asked to look again; Apple follows it, Google decides for itself
 
 const plain = (body: string, status: number) =>
