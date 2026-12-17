@@ -5399,6 +5399,7 @@ const ICONS = {
   copy: "M6 6h7v7.5H6zM3 10.5V2.5h7",
   share: "M8 10V2.5M5 5l3-3 3 3M3.5 8v5.5h9V8",
   chat: "M2.5 3h11v7.5H8L5 13v-2.5H2.5z",
+  chart: "M3.5 13.5V8.5M8 13.5V3M12.5 13.5V6",
   polls: "M3 4.5h.01M3 8h.01M3 11.5h.01M6 4.5h7M6 8h5M6 11.5h6.5",
 };
 
@@ -6942,7 +6943,7 @@ const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   return false;
 });
 const ROLE_NAMES = { reader: "Reader", moderator: "Moderator", organiser: "Organiser" };
-const TAB_PARENT = { members: "menu", history: "settings", settings: "menu", polls: "menu", poll: "polls", newpoll: "polls", crop: "settings", account: "profile", admin: "account", favourite: "profile", person: "members" };
+const TAB_PARENT = { members: "menu", history: "settings", settings: "menu", polls: "menu", poll: "polls", newpoll: "polls", crop: "settings", account: "profile", usage: "account", admin: "account", favourite: "profile", person: "members" };
 let clubTab = "profile";
 let profileEdit = false; // Profile shows your card; Edit turns it into the form
 let crop = null; // the photo being framed in Club settings, see openCrop
@@ -6955,7 +6956,7 @@ function setClubTab(tab) {
   if (tab !== "crop" && crop) { crop.done(); crop = null; }
   clubTab = tab;
   byId("club-title").textContent = {
-    profile: profileEdit ? "Edit profile" : "Profile", account: "Account", admin: "Admin", menu: state.club?.name || "", members: "Invite and members", history: "History", settings: "Club settings",
+    profile: profileEdit ? "Edit profile" : "Profile", account: "Account", usage: "Help improve Merly", admin: "Admin", menu: state.club?.name || "", members: "Invite and members", history: "History", settings: "Club settings",
     crop: crop?.key === "badge" ? "Badge photo" : "Banner photo", favourite: "Favourite book", person: "Members",
     polls: "Polls", poll: "Poll", newpoll: "New poll",
   }[tab];
@@ -7002,6 +7003,7 @@ function goTo(tab) {
   }
   else if (tab === "admin") renderAdmin();
   else if (tab === "account") renderAccount();
+  else if (tab === "usage") renderUsage();
   else if (tab === "settings") { clubDraft = null; settingsPane = "details"; renderSettings(); }
   else if (tab === "polls") { renderPollList(); refreshPolls(); }
   else if (tab === "newpoll") { pollDraft = newPollDraft(); renderNewPoll(); }
@@ -7034,6 +7036,7 @@ function openClubTab(tab) {
 function renderMenu() {
   if (clubTab === "profile") renderProfile();
   else if (clubTab === "account") renderAccount();
+  else if (clubTab === "usage") renderUsage();
   else if (clubTab === "polls") renderPollList();
   else if (clubTab === "settings") { clubDraft = null; settingsPane = "details"; renderSettings(); }
   else renderClubMenu();
@@ -7520,18 +7523,26 @@ let pinOpen = false;
 let deleteOpen = false;
 let deleteInfo = null; // what deleting would do, from leave_info
 // What is counted, in a line, and a way to switch it off. Nothing here when no analytics key is set.
-function usageField() {
+// Usage counting. The row in Account shows On/Off and opens a screen that says what is counted and holds the switch.
+function usageRow() {
   if (!CONFIG.posthogKey) return null;
-  const off = isOff();
-  const note = el("p", { class: "rank-note", text: off ? "Not counting your visits." : "We count which screens and buttons get used, never names, PINs or what you write." });
-  const btn = el("button", { class: "btn btn-quiet", type: "button", "data-key": "usage-toggle" }, off ? "Turn on" : "Turn off");
-  btn.addEventListener("click", () => {
-    const next = !isOff();
-    setOff(next);
-    btn.textContent = next ? "Turn on" : "Turn off";
-    note.textContent = next ? "Not counting your visits." : "We count which screens and buttons get used, never names, PINs or what you write.";
-  });
-  return el("div", { class: "member-field" }, el("span", { class: "member-label", text: "Visits" }), note, btn);
+  const row = navRow("usage", "Help improve Merly", ICONS.chart, () => goTo("usage"));
+  const stateEl = el("span", { class: "club-nav-state", text: isOff() ? "Off" : "On" });
+  row.querySelector(".card-chev")?.before(stateEl);
+  return row;
+}
+
+function renderUsage() {
+  const para = (text) => el("p", { class: "usage-text", text });
+  const sw = el("button", { class: "switch", type: "button", role: "switch", "data-key": "usage-switch", "aria-labelledby": "usage-switch-label" }, el("span", { class: "switch-knob" }));
+  const paint = () => sw.setAttribute("aria-checked", String(!isOff()));
+  sw.addEventListener("click", () => { setOff(!isOff()); paint(); });
+  paint();
+  byId("club-body").replaceChildren(
+    el("div", { class: "member-field" },
+      el("span", { class: "member-label", text: "What we see" }),
+      para("Which screens and buttons get used, and how a visit goes, to make Merly better for everyone.")),
+    el("div", { class: "usage-switch-row" }, el("span", { id: "usage-switch-label", class: "usage-switch-label", text: "Help improve Merly" }), sw));
 }
 
 function renderAccount() {
@@ -7584,10 +7595,10 @@ function renderAccount() {
     el("div", { class: "club-navs" },
       navRow("subscribe", "Subscribe to all meetings", ICONS.sync, (e) => openSubscribe(e.currentTarget)),
       navRow("feedback", "Send feedback", ICONS.chat, (e) => openFeedback(e.currentTarget, "profile")),
-      newsRow()),
+      newsRow(),
+      usageRow()),
     state.isAdmin ? el("div", { class: "club-navs" }, navRow("admin", "Admin", ICONS.person)) : null,
     deleteSection(),
-    usageField(),
     el("div", { class: "club-foot" },
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "log-out", onclick: logOut }, "Log out")),
   ].filter(Boolean));
