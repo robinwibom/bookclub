@@ -6594,7 +6594,7 @@ async function openClubBySlug(slug) {
 
 // The tour lives in its own file and only loads when someone asks for it.
 async function openTour() {
-  const { startTour } = await import("./tour.js?v=20261217-0730");
+  const { startTour } = await import("./tour.js?v=20261217-0755");
   startTour({ el, svgIcon, clubBadge, personAvatar, track,
     onInvite: () => openJoinFlow("code"), onFind: openFind, onOwn: () => openJoinFlow("create") });
 }

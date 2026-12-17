@@ -203,8 +203,8 @@ export function startTour({ el, svgIcon, clubBadge, personAvatar, onInvite, onFi
       el("div", { class: "tr-match" }, cover(BOOKS.dune, 34), el("div", {}, el("strong", { text: "Pages 1–200" }), el("span", { text: "Dune" }))),
       el("div", { class: "tr-quote", text: "“Bring a quote”" }),
       el("div", { class: "tr-rsvp" },
-        btn("I'm coming", () => { s.going = true; show([club(), card("Nice, you're on the list. See you there.", 4, { next: () => step(5), at: "top" })], { lit: ["meeting"], press: ["next"] }); }, "btn-primary"),
-        btn("Can't make it", () => {})),
+        btn("Can't make it", () => {}),
+        btn("I'm coming", () => { s.going = true; show([club(), card("Nice, you're on the list. See you there.", 4, { next: () => step(5), at: "top" })], { lit: ["meeting"], press: ["next"] }); }, "btn-primary")),
     ])], { press: [".tr-rsvp .btn-primary"] });
     draw();
   }
