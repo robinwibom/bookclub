@@ -6594,7 +6594,7 @@ async function openClubBySlug(slug) {
 
 // The tour lives in its own file and only loads when someone asks for it.
 async function openTour() {
-  const { startTour } = await import("./tour.js?v=20261217-0755");
+  const { startTour } = await import("./tour.js?v=20261217-0820");
   startTour({ el, svgIcon, clubBadge, personAvatar, track,
     onInvite: () => openJoinFlow("code"), onFind: openFind, onOwn: () => openJoinFlow("create") });
 }
@@ -6762,7 +6762,7 @@ function setBoardView(on, { animate = true, focus = false } = {}) {
   }
   settlePanels();
   byId("board").parentElement.style.minHeight = "";
-  if (!on) stopCandidatesReveal();
+  if (!on) { stopCandidatesReveal(); candidatesRevealed = false; } // leaving re-arms the reveal: every visit plays it
   // Rows bring their own entrance when the answer is new; otherwise the panel just fades in.
   const reveal = () => on && animate && candidatesSig && !candidatesRevealed && revealCandidates();
   if (animate && !reduceMotion.matches) {
@@ -6794,7 +6794,6 @@ afterRender.push(() => {
     candidatesClub = club;
     candidatesSig = "";
     candidatesRevealed = false;
-    candidatesRevealAt = -1e9;
     stopCandidatesReveal();
     byId("candidates").replaceChildren();
     if (candidatesView) setBoardView(false, { animate: false });
@@ -6809,9 +6808,9 @@ afterRender.push(() => {
   syncBoardTabs();
 });
 
-// Top candidates: a calm reveal the first time the tab is shown for this answer. Redraws,
-// realtime updates and a quick return to the tab stay still.
-let candidatesRevealed = false, candidatesRevealAt = -1e9, candidatesRun = [];
+// Top candidates: a calm reveal every time the tab is shown. Redraws and realtime
+// updates while it stays open stay still.
+let candidatesRevealed = false, candidatesRun = [];
 function stopCandidatesReveal() {
   candidatesRun.forEach((a) => a.cancel?.());
   candidatesRun = [];
@@ -6819,10 +6818,8 @@ function stopCandidatesReveal() {
 function revealCandidates() {
   if (!candidatesView || candidatesRevealed || !candidatesSig) return false;
   candidatesRevealed = true;
-  const recent = performance.now() - candidatesRevealAt < 4000;
-  candidatesRevealAt = performance.now();
   const rows = [...byId("candidates").querySelectorAll(".lb-row")];
-  if (recent || reduceMotion.matches || !rows.length) return false;
+  if (reduceMotion.matches || !rows.length) return false;
   stopCandidatesReveal();
   const opts = (delay) => ({ duration: 380, delay, easing: CALM, fill: "backwards" });
   rows.forEach((row, i) => {
