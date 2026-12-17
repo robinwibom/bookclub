@@ -5608,12 +5608,16 @@ function renderHome() {
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "home-feedback", onclick: (e) => openFeedback(e.currentTarget, "start page") }, "Send feedback"),
       el("button", { class: "btn btn-quiet", type: "button", "data-key": "home-news", onclick: openNews }, "What's new", newsDot())));
   } else {
-    // No account on this browser yet: say what this is, then come in with a code, start a club, or sign in.
+    // No account on this browser yet: say what this is, then look around first (a tour of a made-up club,
+    // nothing to fill in), come in with an invite, or start a club or sign in.
     items.push(welcomeHello());
     items.push(el("div", { class: "welcome-actions" },
-      el("button", { class: "btn btn-primary", type: "button", "data-key": "welcome-join", onclick: () => openJoinFlow("code") }, "Join an existing club"),
-      el("button", { class: "btn", type: "button", "data-key": "welcome-create", "aria-label": "Start your own club", onclick: () => openJoinFlow("create") }, "Start your own"),
-      el("button", { class: "btn btn-quiet hello-signin", type: "button", "data-key": "welcome-signin", onclick: () => openJoinFlow("signin") }, "or sign in")));
+      el("button", { class: "btn btn-primary", type: "button", "data-key": "welcome-tour", onclick: openTour }, "Look around first"),
+      el("button", { class: "btn", type: "button", "data-key": "welcome-join", onclick: () => openJoinFlow("code") }, "I have an invite"),
+      el("p", { class: "hello-more" },
+        el("button", { class: "btn btn-quiet hello-signin", type: "button", "data-key": "welcome-create", "aria-label": "Start your own club", onclick: () => openJoinFlow("create") }, "Start your own"),
+        el("span", { "aria-hidden": "true", text: "·" }),
+        el("button", { class: "btn btn-quiet hello-signin", type: "button", "data-key": "welcome-signin", onclick: () => openJoinFlow("signin") }, "Sign in"))));
   }
   byId("club-list").replaceChildren(...items);
   if (focusKey) document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
@@ -6259,6 +6263,20 @@ async function addNewClubPhotos(f, clubId) {
   }
 }
 
+// Who is in the club, for the welcome on the invite page: their faces, then a line naming a few of them.
+function inviteWelcome(p) {
+  const faces = p.faces || [];
+  const total = Math.max(p.members || 0, faces.length);
+  const shown = faces.map((x) => x.name).slice(0, total > 3 ? 2 : 3);
+  const rest = total - shown.length;
+  const who = !shown.length ? "" : rest > 0 ? `${shown.join(", ")} and ${rest === 1 ? "1 other" : `${rest} others`}`
+    : shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}`;
+  const line = [who ? `${who} ${total === 1 ? "is" : "are"} in.` : "", p.reading?.title ? `${total === 1 ? "They're" : "They're"} reading ${p.reading.title}.` : ""].filter(Boolean).join(" ");
+  return el("div", { class: "invite-welcome" },
+    faces.length ? el("div", { class: "invite-faces" }, ...faces.map((x) => personAvatar(x, "invite-face"))) : null,
+    line ? el("p", { class: "invite-who", text: line }) : null);
+}
+
 function renderFlow() {
   const f = flow;
   const signedIn = !!state.account;
@@ -6276,28 +6294,32 @@ function renderFlow() {
       el("button", { class: "link-underlined", type: "button", "data-key": "join-find", onclick: () => { joinEl.close(); openFind(); } }, "Find a public club")));
     joinMessage("Ask your friends for an invite code.");
   } else if (f.mode === "invite") {
-    // Two steps for someone without an account: username and PIN (a new username makes an account,
-    // an existing one signs in), then the name they go by in this club.
+    // Three steps for someone new: an account (username and PIN; an existing username signs in),
+    // a welcome to the club with who is in it, then the name they go by here, filled in from the username.
+    // Someone who already has an account starts at the welcome.
     const p = f.preview;
-    const first = !p.member && !signedIn;
-    title.textContent = p.member ? p.name : first ? `Before joining ${p.name}` : "What should the members of the club call you?";
-    ok.textContent = p.member ? "Open" : first ? "Continue" : "Join";
+    const step = p.member ? "open" : !signedIn ? "account" : f.step === "name" ? "name" : "welcome";
+    title.textContent = { open: p.name, account: "Create your account", welcome: `Welcome to ${p.name}`, name: "Who should we say has joined?" }[step];
+    ok.textContent = { open: "Open", account: "Continue", welcome: "Continue", name: "Join" }[step];
     const tile = el("div", { class: "invite-tile" + (p.description ? " has-about" : ""), style: `--club: ${clubColour(p)}` }, bannerArt(p, 48),
       clubTileText(p, clubSub(p), null, 40));
-    body.replaceChildren(...(first ? [
-      el("p", { class: "join-lede", text: "Let's create your account" }),
-      field("Username", usernameInput("join-username")),
-      field("4-digit PIN", pinInput("join-pin")),
-      tile,
-      // Not the point of this screen, so it stays quiet. Typing an existing username and its PIN above also works.
-      el("p", { class: "join-alt" }, "Already have an account? ",
-        el("button", { class: "link-underlined", type: "button", "data-key": "join-signin", onclick: () => {
-          flow = { mode: "signin", code: f.code };
-          renderFlow();
-          joinEl.querySelector("input")?.focus();
-        } }, "Sign in")),
-    ].filter(Boolean) : [tile, !p.member ? field("Your name", nameInput("join-name", p.my_name || "")) : null].filter(Boolean)));
-
+    if (step === "account") {
+      body.replaceChildren(tile,
+        field("Username", usernameInput("join-username")),
+        field("4-digit PIN", pinInput("join-pin")),
+        // Not the point of this screen, so it stays quiet. Typing an existing username and its PIN above also works.
+        el("p", { class: "join-alt" }, "Already have an account? ",
+          el("button", { class: "link-underlined", type: "button", "data-key": "join-signin", onclick: () => {
+            flow = { mode: "signin", code: f.code };
+            renderFlow();
+            joinEl.querySelector("input")?.focus();
+          } }, "Sign in")));
+    } else if (step === "welcome") {
+      body.replaceChildren(tile, inviteWelcome(p));
+    } else if (step === "name") {
+      body.replaceChildren(tile, field("Your name", nameInput("join-name", f.myName || p.my_name || "")),
+        el("p", { class: "join-hint", text: "That's the name the others will see." }));
+    } else body.replaceChildren(tile);
   } else if (f.mode === "profile") {
     // Step one of starting a club: who you are. The club comes next.
     title.textContent = "Create your profile";
@@ -6360,7 +6382,8 @@ function renderFlow() {
     // Step two of starting a club: the name your friends see. The club details come next.
     title.textContent = "What should the members of the club call you?";
     ok.textContent = "Continue";
-    body.replaceChildren(field("Your name", nameInput("join-name", f.myName || "")));
+    body.replaceChildren(field("Your name", nameInput("join-name", f.myName || "")),
+      el("p", { class: "join-hint", text: "That's the name the others will see." }));
   } else if (f.mode === "forgot") {
     title.textContent = "Forgot your PIN?";
     ok.textContent = "Ask my organisers";
@@ -6477,6 +6500,14 @@ byId("join-form").addEventListener("submit", async (e) => {
     return;
   }
   if (f.mode === "invite" && f.preview.member) { if (flowStarted) flowStarted.done = true; track("join_flow_done", { mode: "invite" }); joinEl.close(); await openClubBySlug(f.preview.slug); return; }
+  if (f.mode === "invite" && state.account && f.step !== "name") {
+    // The welcome is read: on to the name, ready to keep or change.
+    f.step = "name";
+    renderFlow();
+    byId("join-name")?.focus();
+    byId("join-name")?.select();
+    return;
+  }
   if (f.mode === "forgot") {
     if (!USERNAME_RE.test(username)) { joinMessage(FLOW_ERRORS.BAD_USERNAME, true, "join-username"); byId("join-username").focus(); return; }
     btn.disabled = true;
@@ -6524,8 +6555,10 @@ byId("join-form").addEventListener("submit", async (e) => {
   }
   track("join_step_done", { mode: f.mode });
   if ((f.mode === "invite" && needPin) || (f.mode === "signin" && f.code)) {
-    // Signed in or signed up. On to your name in this club.
+    // Signed in or signed up. On to the welcome, then your name in this club, which starts as your username.
     await loadClubs().catch(() => {});
+    f.myName = username;
+    f.step = "welcome";
     if (!(await loadPreview(f.code))) { flow = { mode: "code" }; renderFlow(); joinMessage("That invite doesn't work anymore. Ask for a new link.", true, "join-code"); return; }
     joinEl.querySelector("input")?.focus();
     return;
@@ -6533,7 +6566,7 @@ byId("join-form").addEventListener("submit", async (e) => {
   if (f.mode === "profile") {
     // The profile exists and this phone is signed in. On to your name.
     await loadClubs().catch(() => {});
-    flow = { mode: "myname", myName: "" };
+    flow = { mode: "myname", myName: username };
     renderFlow();
     joinEl.querySelector("input")?.focus();
     return;
@@ -6557,6 +6590,13 @@ async function openClubBySlug(slug) {
   if (!state.clubs.some((c) => c.slug === slug)) await loadClubs().catch(() => {});
   const c = state.clubs.find((x) => x.slug === slug);
   if (c) await enterClub(c);
+}
+
+// The tour lives in its own file and only loads when someone asks for it.
+async function openTour() {
+  const { startTour } = await import("./tour.js?v=20261217-0755");
+  startTour({ el, svgIcon, clubBadge, personAvatar, track,
+    onInvite: () => openJoinFlow("code"), onFind: openFind, onOwn: () => openJoinFlow("create") });
 }
 
 /* ---------- welcome for first-time visitors ---------- */
