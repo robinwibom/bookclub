@@ -65,12 +65,14 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: |
-          # Only the functions whose folder changed in this push (a change to _shared redeploys them all).
+          # A push deploys only the functions whose folder changed (a change to _shared redeploys them
+          # all). A run started by hand, or the first push of a branch, deploys every function: that is
+          # how a new staging project gets them.
           if [ "${{ github.event_name }}" != "push" ] || [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
-            echo "Not a normal push: functions are left as they are. Deploy them by hand if needed."
-            exit 0
+            changed="_shared"
+          else
+            changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- supabase/functions | cut -d/ -f3 | sort -u)
           fi
-          changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- supabase/functions | cut -d/ -f3 | sort -u)
           if [ -z "$changed" ]; then echo "No function changed."; exit 0; fi
           if echo "$changed" | grep -qx "_shared"; then
             changed=$(ls supabase/functions | grep -v '^_')
