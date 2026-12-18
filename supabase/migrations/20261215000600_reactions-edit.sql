@@ -1,6 +1,6 @@
 -- Reactions board, part three: an author can edit their own note.
 --
--- Run after 2026-12-14-reactions-spoilers.sql.
+-- Run after 20261214001600_reactions-spoilers.sql.
 
 -- Change the words of your own note (140 characters at most). Moderators can mark a note as a spoiler
 -- or remove it, but not rewrite it.

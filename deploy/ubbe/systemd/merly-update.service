@@ -1,0 +1,9 @@
+[Unit]
+Description=Update the Merly sites from GitHub
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=merly
+ExecStart=/srv/merly/bin/update-site.sh

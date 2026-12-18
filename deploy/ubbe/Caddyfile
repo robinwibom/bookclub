@@ -1,0 +1,35 @@
+# Caddy serves the two sites on Ubbe, on local ports only. Cloudflare Tunnel brings visitors in
+# (cloudflared.yml), so nothing is open to the internet and HTTPS is Cloudflare's job.
+{
+	auto_https off
+	admin off
+}
+
+(merly) {
+	encode zstd gzip
+	file_server
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		X-Frame-Options "DENY"
+		-Server
+	}
+	# Pages and scripts without a ?v= are checked every time; files with ?v= can be kept.
+	@html path / *.html /config.js
+	header @html Cache-Control "no-cache"
+	@versioned query v=*
+	header @versioned Cache-Control "public, max-age=31536000, immutable"
+}
+
+http://127.0.0.1:8080 {
+	root * /srv/merly/sites/main
+	import merly
+}
+
+http://127.0.0.1:8081 {
+	root * /srv/merly/sites/dev
+	import merly
+	# keep the dev site out of search results
+	header X-Robots-Tag "noindex, nofollow"
+}

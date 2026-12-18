@@ -5,7 +5,7 @@
 -- "Subscribed" instead of offering the one-off Add to calendar file. A new link starts over: the
 -- old calendar no longer follows, so the answer is false until the new link is asked for.
 --
--- Run after 2026-12-15-meeting-place.sql: calendar_feed here carries each meeting's place too, so running this
+-- Run after 20261215000500_meeting-place.sql: calendar_feed here carries each meeting's place too, so running this
 -- file never takes the place out of the feed.
 
 alter table private.calendar_links add column if not exists last_fetched_at timestamp with time zone;

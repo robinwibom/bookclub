@@ -1,4 +1,4 @@
--- Checks that removing someone from a club keeps their account (supabase/2026-12-17-remove-keeps-account.sql).
+-- Checks that removing someone from a club keeps their account (supabase/migrations/20261217000400_remove-keeps-account.sql).
 -- Run against the throwaway database from docs/screenshots (setup-db.sh, then seed.js), never the live project:
 --   psql -h /tmp/nr-demo -p 5544 -U postgres -d nr -v ON_ERROR_STOP=1 -f supabase/tests/remove-keeps-account.sql
 -- Everything runs in one transaction that is rolled back at the end. Prints "ok" lines, and stops at the first failure.

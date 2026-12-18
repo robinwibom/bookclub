@@ -1,4 +1,4 @@
--- Checks the poll functions (supabase/2026-12-17-polls.sql).
+-- Checks the poll functions (supabase/migrations/20261217000300_polls.sql).
 -- Run against the throwaway database from docs/screenshots (setup-db.sh, then seed.js), never the live project:
 --   psql -h /tmp/nr-demo -p 5544 -U postgres -d nr -v ON_ERROR_STOP=1 -f supabase/tests/polls.sql
 -- Everything runs in one transaction that is rolled back at the end. Stops at the first failure.

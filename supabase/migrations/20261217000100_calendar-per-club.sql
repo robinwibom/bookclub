@@ -8,7 +8,7 @@
 -- screen can say "Subscribed" for that club; a visit to the all-clubs link is noted as before.
 -- club_calendar_subscribed(p_club) answers true when that club's link was asked for in the last 3 days.
 --
--- Run after 2026-12-15-meeting-place.sql. The calendar function must be deployed again
+-- Run after 20261215000500_meeting-place.sql. The calendar function must be deployed again
 -- (supabase functions deploy calendar --no-verify-jwt); until then the old function keeps serving the
 -- all-clubs link, because calendar_feed still answers a call with only the token.
 

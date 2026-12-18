@@ -1,4 +1,4 @@
--- Checks the feedback functions and the screenshots bucket's rules (supabase/2026-12-15-feedback.sql).
+-- Checks the feedback functions and the screenshots bucket's rules (supabase/migrations/20261215000300_feedback.sql).
 -- Run against the throwaway database from docs/screenshots (setup-db.sh, then seed.js), never the live project:
 --   psql -h /tmp/nr-demo -p 5544 -U postgres -d nr -v ON_ERROR_STOP=1 -f supabase/tests/feedback.sql
 -- Everything runs in one transaction that is rolled back at the end. Stops at the first failure.

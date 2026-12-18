@@ -1,7 +1,7 @@
 -- Reactions board, part two: a note can be marked as a spoiler (the app blurs it until someone taps it),
 -- by its author or by a moderator or organiser, and the ten-notes-each limit is gone.
 --
--- Run after 2026-12-14-reactions-board.sql.
+-- Run after 20261214001500_reactions-board.sql.
 
 alter table public.session_reactions add column spoiler boolean default false not null;
 

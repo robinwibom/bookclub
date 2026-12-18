@@ -22,3 +22,9 @@ Once a pull request is merged, clean up after it as standard practice:
 - Remove any worktree made for it (`git worktree remove <path>`, then `git worktree prune`).
 - Before deleting, confirm the branch tip matches the merged PR head or is an ancestor of `main`. Anything unmerged stays until the owner decides.
 - Run `git fetch --prune` so stale remote-tracking branches disappear.
+
+## Database changes
+
+Never change the live database by hand. Add a new file to `supabase/migrations/` named
+`<YYYYMMDDHHMMSS>_<name>.sql` and never edit an applied one. Work goes into `dev` (applied to
+staging); `main` is applied to production after Robin approves. See `docs/database.md`.

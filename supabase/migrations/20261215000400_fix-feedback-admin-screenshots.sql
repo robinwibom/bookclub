@@ -1,4 +1,4 @@
--- Fix for supabase/2026-12-15-feedback.sql: the Admin screen could not open feedback screenshots (every one showed
+-- Fix for supabase/migrations/20261215000300_feedback.sql: the Admin screen could not open feedback screenshots (every one showed
 -- "Gone") and Done on a note with screenshots failed, because the two Admin storage rules called `admin_ok()`,
 -- which signed-in people are not allowed to run. They now ask `feedback_admin_ok()`, which they may.
 -- Safe to run more than once. Nothing is deleted: the screenshots already sent are still in the bucket.

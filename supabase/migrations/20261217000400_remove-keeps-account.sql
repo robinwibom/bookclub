@@ -5,7 +5,7 @@
 -- says, and it is not what Leave club does: leave_club keeps the account. Now both keep it, so the person
 -- can still sign in, then join or start another club.
 --
--- Only the last "delete the account" step is dropped; everything else is as in 2026-12-14-protect-founder.sql.
+-- Only the last "delete the account" step is dropped; everything else is as in 20261214001400_protect-founder.sql.
 
 create or replace function public.remove_member(p_club uuid, p_member uuid)
 returns void

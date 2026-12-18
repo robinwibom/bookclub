@@ -1,0 +1,86 @@
+name: Database and functions
+
+# Applies new files in supabase/migrations (and changed Edge Functions) to Supabase:
+#   push to dev  -> the staging project, straight away
+#   push to main -> production, after Robin taps Approve (the "production" environment asks for it)
+# Setup and the one-time history repair are in docs/database.md. Until an environment has its
+# SUPABASE_PROJECT_REF variable, the job says so and does nothing.
+
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/functions/**"
+      - "supabase/config.jsonc"
+      - ".github/workflows/database.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: database-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+    steps:
+      - name: Check setup
+        id: setup
+        run: |
+          if [ -z "$PROJECT_REF" ] || [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$SUPABASE_DB_PASSWORD" ]; then
+            echo "::notice::This environment is not set up yet (see docs/database.md). Nothing was changed."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.setup.outputs.ready == 'true'
+        with:
+          fetch-depth: 0
+
+      - uses: supabase/setup-cli@v1
+        if: steps.setup.outputs.ready == 'true'
+        with:
+          version: 3.7.0
+
+      - name: Migrations waiting to be applied
+        if: steps.setup.outputs.ready == 'true'
+        run: supabase db push --dry-run --remote="$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+
+      - name: Apply migrations
+        if: steps.setup.outputs.ready == 'true'
+        run: supabase db push --yes --remote="$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+
+      - name: Deploy changed Edge Functions
+        if: steps.setup.outputs.ready == 'true'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A push deploys only the functions whose folder changed (a change to _shared redeploys them
+          # all). A run started by hand, or the first push of a branch, deploys every function: that is
+          # how a new staging project gets them.
+          if [ "${{ github.event_name }}" != "push" ] || [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            changed="_shared"
+          else
+            changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- supabase/functions | cut -d/ -f3 | sort -u)
+          fi
+          if [ -z "$changed" ]; then echo "No function changed."; exit 0; fi
+          if echo "$changed" | grep -qx "_shared"; then
+            changed=$(ls supabase/functions | grep -v '^_')
+          fi
+          for fn in $changed; do
+            [ -f "supabase/functions/$fn/index.ts" ] || continue
+            echo "Deploying $fn"
+            # Every Merly function checks the caller itself, and the calendar is read by calendar apps
+            # that can't sign in, so none of them use Supabase's JWT gate.
+            supabase functions deploy "$fn" --remote="$PROJECT_REF" --use-api --no-verify-jwt --yes
+          done

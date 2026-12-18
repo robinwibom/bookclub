@@ -2,7 +2,7 @@
 -- ('favourite' gets an 'id'). The app reads the rest of the book (pages, description, links) from its club's
 -- shelf with that id, as every club member may. Nothing else in the answer changes.
 --
--- Read-only, like the original (2026-12-14-reading-stats.sql). Safe to run before or after the app that calls it:
+-- Read-only, like the original (20261214001700_reading-stats.sql). Safe to run before or after the app that calls it:
 -- until it has run, the card still opens, with the cover, title and author only.
 
 create or replace function public.my_reading_stats()

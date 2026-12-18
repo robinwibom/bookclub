@@ -1,0 +1,9 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  // Settings for the Supabase CLI. GitHub uses it to apply supabase/migrations to staging (dev branch)
+  // and production (main), see docs/database.md. Everything else stays as Supabase's defaults.
+  "project_id": "merly",
+  "db": {
+    "major_version": 17
+  }
+}

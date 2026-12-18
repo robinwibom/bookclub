@@ -5,7 +5,7 @@
 --   * Taking the mark off removes the entry again, but only when ALL of these hold:
 --       - the entry was made by a mark, so one you added yourself (search, link, "from a club") stays;
 --       - no other mark of yours, on any phone or computer, still points at the same book (title and
---         author, as in 2026-12-15-read-list.sql), so a book you also marked in another club stays;
+--         author, as in 20261215000700_read-list.sql), so a book you also marked in another club stays;
 --       - the club book still exists. Deleting a book from a club clears its marks as a side effect,
 --         and that is not you saying you haven't read it.
 --   * Adding a book to the list yourself later takes it over: from then on a mark coming off leaves it.
