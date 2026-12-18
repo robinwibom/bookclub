@@ -5,3 +5,6 @@
 /data.sql
 *.sql.gpg
 *.tar.gz.gpg
+
+# Supabase CLI working files
+supabase/.temp/

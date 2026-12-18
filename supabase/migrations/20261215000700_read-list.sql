@@ -10,7 +10,7 @@
 --      "You've read it", and taking a book off the list later does not remove it.
 --   2. Club-mates can see the list when they open that person from Members (member_read_list).
 --
--- Like the TBR (2026-12-14-tbr.sql) the list holds the same details a suggestion does. Writes go
+-- Like the TBR (20261214002100_tbr.sql) the list holds the same details a suggestion does. Writes go
 -- through the functions below; the table itself can only be read, and only your own rows.
 
 create table public.read_list_books (

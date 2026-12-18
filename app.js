@@ -234,7 +234,7 @@ function showLastSeenClub() {
 }
 
 
-// The columns of a book the page reads. Series, genres and cover style (supabase/2026-12-14-book-facts.sql)
+// The columns of a book the page reads. Series, genres and cover style (supabase/migrations/20261214000200_book-facts.sql)
 // are asked for too, and left out if the database doesn't have them yet, so the page works
 // whether the SQL or the update goes live first.
 const BOOK_COLS = "id,title,author,pages,description,pitch,link,cover_url,cover_color,added_by,created_at,status,started_at,finished_at,hc_rating,hc_ratings_count,hc_url";
@@ -336,7 +336,7 @@ function putMeetings(list) {
   if (state.lookback) state.lookback.stash = list; else state.meetings = list;
 }
 const nowMeetings = () => (state.lookback ? state.lookback.stash : state.meetings);
-// Where each meeting is (supabase/2026-12-15-meeting-place.sql), read from the table like the pages.
+// Where each meeting is (supabase/migrations/20261215000500_meeting-place.sql), read from the table like the pages.
 // Left out if the column isn't there yet.
 let placeReady = true;
 async function loadMeetingPlaces(bookId) {
@@ -349,7 +349,7 @@ async function loadMeetingPlaces(bookId) {
 }
 // A map search for a place, which opens the maps app on a phone.
 const mapsUrl = (place) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`;
-// The pages a chapters meeting reads (supabase/2026-12-14-meeting-pages.sql), read from the table so
+// The pages a chapters meeting reads (supabase/migrations/20261214000500_meeting-pages.sql), read from the table so
 // book_sessions stays as it is. Left out if the columns aren't there yet.
 let pagesReady = true;
 // The meetings held for a book id: the current book's, or the read book's being looked back on.
@@ -2298,7 +2298,7 @@ function calendarFile(items) {
 }
 // Whether this person's calendar app is following the subscription (the database notes each time the feed
 // is asked for). Asked each time the meeting screen opens; until it is answered the button stays as it was.
-let calClubSubscribed = null; // the slug of the club whose calendar link is being followed (supabase/2026-12-17-calendar-per-club.sql)
+let calClubSubscribed = null; // the slug of the club whose calendar link is being followed (supabase/migrations/20261217000100_calendar-per-club.sql)
 async function loadCalSubscribed() {
   if (!state.account || !state.club) return;
   const { data, error } = await db.rpc("club_calendar_subscribed", { p_club: state.club.slug });
@@ -3527,7 +3527,7 @@ function planWhen(list) {
 
 // The highest To there can be: the book's last page, while reading pages.
 const planMax = (d, book, from) => (d.unit === "pages" && book.pages >= from ? book.pages : null);
-// Nobody reads past this many pages or chapters; the database refuses more (2026-12-16-input-limits.sql).
+// Nobody reads past this many pages or chapters; the database refuses more (20261216000200_input-limits.sql).
 const MAX_PAGES = 20000, MAX_CHAPTERS = 999;
 const planCap = (d) => (d.unit === "chapters" ? MAX_CHAPTERS : MAX_PAGES);
 // A number field holds only as many digits as its top value has, so a long run of 9s can't be typed or pasted.
@@ -4112,7 +4112,7 @@ function chooseCard() {
 
 /* ---------- past suggestions ---------- */
 
-// Starting a book moves the other suggestions here (`supabase/2026-12-14-past-suggestions.sql`).
+// Starting a book moves the other suggestions here (`supabase/migrations/20261214001100_past-suggestions.sql`).
 // Anyone can bring one back: it becomes their own suggestion again, so it needs a free one.
 let pastOpen = false;
 let pastSig = "";
@@ -6087,7 +6087,7 @@ byId("start-find").addEventListener("click", () => { startSheet.close(); openFin
 
 /* Icon vote (temporary): everyone picks up to three of nine icons for the app, in order, and the points
    work like the top 3 books (10, 8, 5), shown 0-100. Scores show once you've voted.
-   supabase/2026-12-16-icon-vote.sql */
+   supabase/migrations/20261216000100_icon-vote.sql */
 
 const VOTE_ICONS = ["k1", "k2", "k3", "h1y", "h2y", "j1y", "h1d", "h2d", "j1d"];
 const voteIconSrc = (id) => `icons/vote/${id}.svg`;
@@ -7037,7 +7037,7 @@ async function clearPicks() {
 // One sheet with depth. On Your clubs it's your Profile (PIN, log out). In a
 // club, ··· opens the club menu: Top candidates, Invite and your name there for
 // everyone; Members, History and Club settings for people who manage the club.
-// Every action is checked again in the database (supabase/2026-12-13-baseline.sql).
+// Every action is checked again in the database (supabase/migrations/20261213000000_baseline.sql).
 const clubSheet = bottomSheet(byId("club"), "club-grip", "club-close", () =>
   (state.club ? byId("club-menu-btn") : byId("account-btn")).focus({ preventScroll: true }), null, () => {
   if (!settingsOpen() || !settingsChanged()) return true;
@@ -7148,7 +7148,7 @@ function renderMenu() {
 
 /* ---------- polls ---------- */
 
-// A question with 2 to 8 answers that the club votes on (supabase/2026-12-17-polls.sql). Moderators and
+// A question with 2 to 8 answers that the club votes on (supabase/migrations/20261217000300_polls.sql). Moderators and
 // organisers make and close them; everyone votes, and can change their vote until it closes. A poll holds
 // its counts back until you have voted or it is closed. Open polls show as a card on the club page;
 // every poll is in Polls, in the club menu. Left out until the SQL has been run.
@@ -7802,7 +7802,7 @@ byId("club").addEventListener("pointerdown", (e) => {
 });
 
 // Links to your Hardcover and Goodreads profiles. They're private for now: you see them on your own Profile,
-// and nobody else in a club does (members.hardcover_url and goodreads_url, supabase/2026-12-14-profile-links.sql).
+// and nobody else in a club does (members.hardcover_url and goodreads_url, supabase/migrations/20261214001200_profile-links.sql).
 // A link has to be on that site and is saved as https. The section stays out until the database returns `links`.
 const PROFILE_SITES = [
   { key: "hardcover", label: "Hardcover", host: /^(www\.)?hardcover\.app$/, example: "hardcover.app/@yourname" },
@@ -7866,7 +7866,7 @@ function linksSection() {
 }
 
 // What a person adds to their profile (About, favourite books, links) is shown to the people in their clubs,
-// through member_profile, and to nobody else. supabase/2026-12-14-profile-pages.sql. These parts stay out of
+// through member_profile, and to nobody else. supabase/migrations/20261214001300_profile-pages.sql. These parts stay out of
 // Profile until my_clubs returns them, so the page works before that file has been run.
 // My own About, favourite books and links, from my_profile (not from my_clubs, which other changes rewrite).
 // Kept in state.profileExtra so a fresh my_clubs answer doesn't drop them. Not in the last-seen copy: they
@@ -8239,7 +8239,7 @@ async function loadPersonRead(p, box, listed) {
 
 // Your reading, under your photo: what the books you read with your clubs add up to.
 // my_reading_stats counts a book only when its club finished it after you joined, so
-// joining a club never adds the books it read before you (supabase/2026-12-14-reading-stats.sql).
+// joining a club never adds the books it read before you (supabase/migrations/20261214001700_reading-stats.sql).
 // Only you see it: the stars in it are your private ratings.
 let statsLoading = false;
 function loadStats() {
@@ -10590,7 +10590,7 @@ async function saveForm(event) {
     link: link || null,
     cover_url: isCoverUrl(form.cover) ? form.cover : null,
   };
-  // Series, genres and cover style need their columns (supabase/2026-12-14-book-facts.sql).
+  // Series, genres and cover style need their columns (supabase/migrations/20261214000200_book-facts.sql).
   if (factsReady) {
     row.series_name = form.series?.name || null;
     row.series_position = form.series?.name ? form.series.position ?? null : null;
@@ -10693,7 +10693,7 @@ onKey("Escape", () => { if (state.formOpen) closeForm(); });
 // `calendar` Edge Function, which builds the calendar from the club's meetings each time the calendar
 // app asks, so a moved or cancelled meeting follows without anyone doing anything.
 // Opens from the meeting screen and the club menu; Back returns to wherever it came from.
-// `supabase/2026-12-14-calendar-feed.sql`, `supabase/functions/calendar/`.
+// `supabase/migrations/20261214000300_calendar-feed.sql`, `supabase/functions/calendar/`.
 const subEl = byId("subscribe");
 const subBody = byId("subscribe-body");
 let subLink = undefined;   // your link's token: undefined while asking, null when it couldn't be had
@@ -10805,7 +10805,7 @@ function paintSubscribe() {
 // closing the page by accident loses nothing. Screenshots are shrunk in the browser (1600 px on the long side,
 // a JPEG under 900 KB), uploaded to the private `feedback-screenshots` bucket under your own folder, and only
 // then does `send_feedback` save the note with their paths. If saving fails the uploads are removed again.
-// The admin reads them on the Admin screen. `supabase/2026-12-15-feedback.sql`.
+// The admin reads them on the Admin screen. `supabase/migrations/20261215000300_feedback.sql`.
 const fbEl = byId("feedback");
 const fbBody = byId("feedback-body");
 const FB_KINDS = [
@@ -11035,7 +11035,7 @@ async function removeFeedbackShots() {
 // A list of books you want to read, kept on your account, so it follows you into every club.
 // It opens from Your clubs as a page of its own. Search for a book or paste a Goodreads or
 // Hardcover link to add it, or add one a club has suggested. Suggesting a book to a club
-// can start from it (Pick from my TBR). Only you can see it. `supabase/2026-12-14-tbr.sql`.
+// can start from it (Pick from my TBR). Only you can see it. `supabase/migrations/20261214002100_tbr.sql`.
 const tbrEl = byId("tbr");
 const authorEl = byId("author");
 const authorBody = byId("author-body");
@@ -12073,7 +12073,7 @@ afterRender.push(() => { if (cardMenu && !cardMenu.node.isConnected) closeCardMe
 // Books you have already read, kept on your account, so they follow you into every club. It opens
 // from Your clubs as a page beside the TBR, filled the same way: search for a book, paste a
 // Goodreads or Hardcover link, or add one a club of yours has read. A book on it that one of your
-// clubs suggests shows as read for you; the database sets that mark (`supabase/2026-12-15-read-list.sql`).
+// clubs suggests shows as read for you; the database sets that mark (`supabase/migrations/20261215000700_read-list.sql`).
 // People in your clubs see the list when they open you from Members.
 const readEl = byId("readlist");
 const readBody = byId("readlist-body");

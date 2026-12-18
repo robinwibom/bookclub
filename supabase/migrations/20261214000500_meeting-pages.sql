@@ -8,7 +8,7 @@
 -- straight from the table (members can already read their club's meetings). Safe to run before or after the
 -- app update: without the columns the page just doesn't show or ask for pages.
 --
--- Also takes out book-level chapters from supabase/2026-12-14-book-facts.sql, which was dropped in favour
+-- Also takes out book-level chapters from supabase/migrations/20261214000200_book-facts.sql, which was dropped in favour
 -- of this before it was ever used.
 
 alter table public.books drop constraint if exists books_chapters_shape;

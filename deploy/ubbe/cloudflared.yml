@@ -1,0 +1,13 @@
+# /etc/cloudflared/config.yml on Ubbe. Replace <TUNNEL-ID> with the id that
+# `cloudflared tunnel create merly` printed (deploy/ubbe/README.md, step 4).
+tunnel: <TUNNEL-ID>
+credentials-file: /etc/cloudflared/<TUNNEL-ID>.json
+
+ingress:
+  - hostname: merlyreads.com
+    service: http://127.0.0.1:8080
+  - hostname: www.merlyreads.com
+    service: http://127.0.0.1:8080
+  - hostname: dev.merlyreads.com
+    service: http://127.0.0.1:8081
+  - service: http_status:404

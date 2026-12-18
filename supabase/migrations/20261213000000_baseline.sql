@@ -5,8 +5,8 @@
 -- and it was run on an empty scratch Postgres and compared with production (same tables, columns,
 -- constraints, indexes, policies, triggers, grants and function bodies).
 --
--- New database changes go in NEW files placed after this one, named with their date
--- (for example 2026-12-14-rsvp-names.sql), run in date order in the Supabase SQL editor.
+-- New database changes go in NEW migration files placed after this one (see docs/database.md).
+-- GitHub applies them: the dev branch to staging, main to production after approval.
 -- Never edit this file again for a change that is already live.
 --
 -- A new project needs, after running this once:

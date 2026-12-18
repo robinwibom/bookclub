@@ -1,4 +1,4 @@
--- The subscribed calendar and tasks. A meeting's tasks moved to session_tasks (2026-12-14-meeting-tasks.sql),
+-- The subscribed calendar and tasks. A meeting's tasks moved to session_tasks (20261214000600_meeting-tasks.sql),
 -- so calendar_feed no longer reads sessions.ask_text, which is empty now. Each meeting carries `tasks`, the
 -- text of each task in the order they were planned, and ics.js puts them in the event's description (the same
 -- as Add to calendar). Names are left out, as before. Nothing else changes.

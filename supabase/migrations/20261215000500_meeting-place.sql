@@ -2,7 +2,7 @@
 -- "Café Rosa, Storgatan 4"). The meeting screen shows it with a link that opens it in a map, and it goes into
 -- the calendar event's location (Add to calendar and the subscription).
 --
--- save_session and book_sessions are left as they are, like the meeting pages (2026-12-14-meeting-pages.sql):
+-- save_session and book_sessions are left as they are, like the meeting pages (20261214000500_meeting-pages.sql):
 -- the place is written by set_session_place and read straight from the table. Safe to run before or after the
 -- app update: without the column the page just doesn't show or ask for a place.
 -- calendar_feed is replaced to carry it; the only change is the `place` line.
@@ -36,7 +36,7 @@ revoke all on function public.set_session_place(uuid, text) from public, anon, a
 grant execute on function public.set_session_place(uuid, text) to authenticated;
 grant select (place) on table public.sessions to authenticated;
 
--- The subscribed calendar, with each meeting's place. Same as 2026-12-15-calendar-feed-tasks.sql otherwise.
+-- The subscribed calendar, with each meeting's place. Same as 20261215000100_calendar-feed-tasks.sql otherwise.
 create or replace function public.calendar_feed(p_token text)
 returns json
 language plpgsql

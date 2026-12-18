@@ -1,6 +1,6 @@
 -- A person can add links to their own Hardcover and Goodreads profiles, and Profile shows them.
 -- members has row level security and no client grants, so nothing reads them directly. The account reads its own
--- through my_profile() and the people in its clubs through member_profile() (both in 2026-12-14-profile-pages.sql).
+-- through my_profile() and the people in its clubs through member_profile() (both in 20261214001300_profile-pages.sql).
 -- Deleting the account removes them with the row.
 
 alter table public.members add column if not exists hardcover_url text;

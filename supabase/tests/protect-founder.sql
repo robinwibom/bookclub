@@ -1,4 +1,4 @@
--- Checks that the founder of a club is protected (supabase/2026-12-14-protect-founder.sql).
+-- Checks that the founder of a club is protected (supabase/migrations/20261214001400_protect-founder.sql).
 -- Run against the throwaway database from docs/screenshots (setup-db.sh, then seed.js), never the live project:
 --   psql -h /tmp/nr-demo -p 5544 -U postgres -d nr -v ON_ERROR_STOP=1 -f supabase/tests/protect-founder.sql
 -- Everything runs in one transaction that is rolled back at the end. Prints "ok" lines, and stops at the first failure.

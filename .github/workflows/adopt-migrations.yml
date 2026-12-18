@@ -1,0 +1,55 @@
+name: Adopt migration history (run once per project)
+
+# Production was built by hand before supabase/migrations existed, so its migration history lists
+# 48 old entries and none of the files in supabase/migrations, although every one of them is live
+# (checked on 2026-12-18 by comparing the schema they build with production's).
+# This marks the old entries as reverted and the files as applied. It changes only that history
+# table (supabase_migrations.schema_migrations), no tables or data. Run it once from the Actions
+# tab, then pushes to main apply new migrations as normal. A new, empty staging project does not
+# need it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Which project"
+        type: choice
+        options: [production]
+        default: production
+
+permissions:
+  contents: read
+
+jobs:
+  adopt:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Mark the old hand-made history entries as reverted
+        run: |
+          supabase migration repair --yes --status reverted \
+            20261211073845 20261211075517 20261211075819 20261211083203 20261211083323 20261211133838 \
+            20261211142107 20261211143454 20261211181250 20261211185230 20261211190258 20261211190420 \
+            20261211194818 20261211195332 20261211195501 20261211213916 20261212091920 20261212102033 \
+            20261212103156 20261212103353 20261212123752 20261212124018 20261212174707 20261213073448 \
+            20261213074444 20261213074643 20261213083337 20261213084933 20261213090325 20261213092244 \
+            20261213093705 20261213154744 20261213180057 20261213180141 20261214194308 20261215050312 \
+            20261215072833 20261215163417 20261215163447 20261215163448 20261215163450 20261216051853 \
+            20261216072946 20261216193058 20261217060019 20261217065129 20261217113508 20261217131527 \
+            --remote="$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+      - name: Mark the files that are already live as applied
+        run: |
+          # Every file up to and including 20261217000400 was live on 2026-12-18. Anything newer is left
+          # for the normal deploy to apply.
+          versions=$(ls supabase/migrations | sed 's/_.*//' | awk '$1 <= 20261217000400')
+          supabase migration repair --yes --status applied $versions --remote="$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+      - name: Check
+        run: supabase db push --dry-run --remote="$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"

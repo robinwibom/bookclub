@@ -3,7 +3,7 @@
 -- Members opens it. What a person adds here is shown to the people in their clubs, and nobody else:
 -- the tables have no client grants, and member_profile only answers a member of a club that
 -- both people are in. The username, PIN and reading stats are never part of it.
--- Run after 2026-12-14-profile-links.sql. The app leaves the new sections out until my_profile() answers.
+-- Run after 20261214001200_profile-links.sql. The app leaves the new sections out until my_profile() answers.
 
 alter table public.members add column if not exists bio text;
 alter table public.members drop constraint if exists members_bio_check;

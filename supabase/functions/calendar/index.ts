@@ -8,7 +8,7 @@
 //
 // Calendar apps can't sign in, so deploy it without the JWT check:
 //   supabase functions deploy calendar --no-verify-jwt
-// The token is the only key. calendar_feed() (supabase/2026-12-14-calendar-feed.sql) knows what to
+// The token is the only key. calendar_feed() (supabase/migrations/20261214000300_calendar-feed.sql) knows what to
 // hand out for it. No secrets are needed beyond the ones every function gets.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { icsFile, meetingEvent } from "../_shared/ics.js";
